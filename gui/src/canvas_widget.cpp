@@ -80,6 +80,9 @@ void CanvasWidget::set_selected_id(core::ObjectId id) {
         return;
     }
     selected_id_ = id;
+    if (secondary_id_ == selected_id_ || !id.is_valid()) {
+        secondary_id_ = {};
+    }
     active_node_idx_.reset();
     emit selection_changed(selected_id_);
     update();
@@ -368,6 +371,13 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
 
     if (tool_ == ToolMode::Select) {
         const auto hit = hit_test({doc_pt.x(), doc_pt.y()});
+        if ((event->modifiers() & Qt::ShiftModifier) != 0 && hit.is_valid() &&
+            selected_id_.is_valid() && hit != selected_id_) {
+            secondary_id_ = hit;
+            emit status_hint(tr("2 objects selected — ready for Boolean operation"));
+            update();
+            return;
+        }
         set_selected_id(hit);
         if (hit.is_valid()) {
             if (const auto* obj = doc_->find_object(hit)) {

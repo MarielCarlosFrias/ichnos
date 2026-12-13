@@ -1,6 +1,7 @@
 add_library(ichnos-geom STATIC
     src/rdp.cpp
     src/bezier_fit.cpp
+    src/primitive_fit.cpp
 )
 
 add_library(Ichnos::Geom ALIAS ichnos-geom)

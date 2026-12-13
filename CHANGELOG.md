@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 10 (Logo Post-Processing, Primitives & GUI Booleans):**
+  - `ichnos-geom`: automatic primitive detection (`detect_primitive` for axis-aligned rectangles, circles, and ellipses) and near-axis corner alignment (`snap_near_axis_corners`).
+  - `ichnos-trace`: integrated primitive replacement and corner alignment into color logo tracing (`detect_primitives`).
+  - `ichnos-gui`: added `Shift+Click` secondary selection and **Object** menu with Boolean operations (`Union`, `Subtract`, `Intersect`, `XOR`), `Align Center`, and `Mirror Horizontal/Vertical`.
+  - Unit tests for primitive detection and corner alignment passing under ASan/UBSan.
 - **Phase 9 (Optional Offline AI Module):**
   - `ichnos-ai`: Optional, disabled-by-default AI engine with dynamic ONNX Runtime probing (`dlopen`/`LoadLibrary`, zero build-time ORT dependency), SHA-256 model integrity verification before loading, 1024 px input dimension cap, memory usage estimation, and atomic offline `.onnx` import.
   - `ManageModelsDialog` in `ichnos-gui` ("AI (Optional) -> Manage Offline Models...").

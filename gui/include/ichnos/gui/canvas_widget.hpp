@@ -43,6 +43,9 @@ public:
     [[nodiscard]] core::ObjectId selected_id() const noexcept {
         return selected_id_;
     }
+    [[nodiscard]] core::ObjectId secondary_id() const noexcept {
+        return secondary_id_;
+    }
 
     void set_active_fill(core::Color color);
     void set_active_stroke(core::Paint stroke);
@@ -81,6 +84,7 @@ private:
 
     ToolMode tool_{ToolMode::Select};
     core::ObjectId selected_id_{};
+    core::ObjectId secondary_id_{};
     core::Color active_fill_{56, 189, 248, 255};
     core::Paint active_stroke_{core::NoPaint{}};
 

@@ -8,6 +8,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainterPath>
 #include <QStatusBar>
 #include <QUrl>
 
@@ -181,6 +182,24 @@ void MainWindow::setup_actions() {
         ManageModelsDialog dlg(this);
         dlg.exec();
     }));
+
+    // Object Menu (Booleans, Align, Mirror)
+    QMenu* obj_menu = menuBar()->addMenu(tr("&Object"));
+    register_action(obj_menu->addAction(tr("Boolean &Union"), this,
+                                        [this]() { on_boolean_op("union"); }));
+    register_action(obj_menu->addAction(tr("Boolean &Subtract"), this,
+                                        [this]() { on_boolean_op("subtract"); }));
+    register_action(obj_menu->addAction(tr("Boolean &Intersect"), this,
+                                        [this]() { on_boolean_op("intersect"); }));
+    register_action(obj_menu->addAction(tr("Boolean E&xclude (XOR)"), this,
+                                        [this]() { on_boolean_op("xor"); }));
+    obj_menu->addSeparator();
+    register_action(obj_menu->addAction(tr("Align &Center on Canvas"), this,
+                                        &MainWindow::on_align_center));
+    register_action(obj_menu->addAction(tr("Mirror &Horizontal"), this,
+                                        [this]() { on_mirror(true); }));
+    register_action(obj_menu->addAction(tr("Mirror &Vertical"), this,
+                                        [this]() { on_mirror(false); }));
 
     // Tools
     tool_group_ = new QActionGroup(this);
@@ -395,6 +414,115 @@ void MainWindow::on_delete_selected() {
 void MainWindow::on_command_palette() {
     CommandPalette dlg(palette_actions_, this);
     dlg.exec();
+}
+
+void MainWindow::on_boolean_op(const QString& op) {
+    const core::ObjectId a_id = canvas_->selected_id();
+    const core::ObjectId b_id = canvas_->secondary_id();
+    const auto* obj_a = doc_.find_object(a_id);
+    const auto* obj_b = doc_.find_object(b_id);
+    if (obj_a == nullptr || obj_b == nullptr) {
+        QMessageBox::information(
+            this, tr("Boolean Operation"),
+            tr("Select two objects first (click the first, then Shift+Click the second)."));
+        return;
+    }
+
+    auto to_qpath = [](const core::SceneObject& obj) -> QPainterPath {
+        QPainterPath qp;
+        if (const auto* r = std::get_if<core::RectGeometry>(&obj.geometry)) {
+            qp.addRect(QRectF(r->x, r->y, r->width, r->height));
+        } else if (const auto* e = std::get_if<core::EllipseGeometry>(&obj.geometry)) {
+            qp.addEllipse(QPointF(e->cx, e->cy), e->rx, e->ry);
+        } else if (const auto* p = std::get_if<core::PathData>(&obj.geometry)) {
+            for (const auto& seg : p->segments()) {
+                if (seg.command == core::PathCommand::MoveTo) qp.moveTo(seg.p1.x, seg.p1.y);
+                else if (seg.command == core::PathCommand::LineTo) qp.lineTo(seg.p1.x, seg.p1.y);
+                else if (seg.command == core::PathCommand::QuadTo)
+                    qp.quadTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y);
+                else if (seg.command == core::PathCommand::CubicTo)
+                    qp.cubicTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, seg.p3.x, seg.p3.y);
+                else if (seg.command == core::PathCommand::Close) qp.closeSubpath();
+            }
+        }
+        if (!obj.transform.is_identity()) {
+            const auto& t = obj.transform;
+            qp = QTransform(t.a, t.b, t.c, t.d, t.e, t.f).map(qp);
+        }
+        return qp;
+    };
+
+    const QPainterPath pa = to_qpath(*obj_a);
+    const QPainterPath pb = to_qpath(*obj_b);
+    QPainterPath out;
+    if (op == "union") out = pa.united(pb);
+    else if (op == "subtract") out = pa.subtracted(pb);
+    else if (op == "intersect") out = pa.intersected(pb);
+    else out = pa.united(pb).subtracted(pa.intersected(pb));
+
+    core::PathData pd;
+    const int n = out.elementCount();
+    int i = 0;
+    while (i < n) {
+        const auto el = out.elementAt(i);
+        if (el.type == QPainterPath::MoveToElement) {
+            pd.move_to({el.x, el.y});
+            ++i;
+        } else if (el.type == QPainterPath::LineToElement) {
+            pd.line_to({el.x, el.y});
+            ++i;
+        } else if (el.type == QPainterPath::CurveToElement && i + 2 < n) {
+            const auto c2 = out.elementAt(i + 1);
+            const auto end = out.elementAt(i + 2);
+            pd.cubic_to({el.x, el.y}, {c2.x, c2.y}, {end.x, end.y});
+            i += 3;
+        } else {
+            ++i;
+        }
+    }
+
+    core::SceneObject res_obj;
+    res_obj.name = "boolean_" + op.toStdString();
+    res_obj.style = obj_a->style;
+    res_obj.geometry = std::move(pd);
+    if (history_.execute(doc_, std::make_unique<core::AddObjectCommand>(std::move(res_obj)))) {
+        sync_after_edit();
+    }
+}
+
+void MainWindow::on_align_center() {
+    const core::ObjectId id = canvas_->selected_id();
+    const auto* obj = doc_.find_object(id);
+    if (obj == nullptr) {
+        return;
+    }
+    const core::Rect bb = doc_.object_bounds(id);
+    const double dx = (doc_.width() - bb.width) * 0.5 - bb.x;
+    const double dy = (doc_.height() - bb.height) * 0.5 - bb.y;
+    const core::Transform next =
+        core::Transform::translation(dx, dy).multiplied(obj->transform);
+    if (history_.execute(doc_, std::make_unique<core::ModifyTransformCommand>(id, next))) {
+        sync_after_edit();
+    }
+}
+
+void MainWindow::on_mirror(bool horizontal) {
+    const core::ObjectId id = canvas_->selected_id();
+    const auto* obj = doc_.find_object(id);
+    if (obj == nullptr) {
+        return;
+    }
+    const core::Rect bb = doc_.object_bounds(id);
+    const double cx = bb.x + bb.width * 0.5;
+    const double cy = bb.y + bb.height * 0.5;
+    const core::Transform flip =
+        core::Transform::translation(cx, cy)
+            .multiplied(core::Transform::scaling(horizontal ? -1.0 : 1.0, horizontal ? 1.0 : -1.0))
+            .multiplied(core::Transform::translation(-cx, -cy));
+    const core::Transform next = flip.multiplied(obj->transform);
+    if (history_.execute(doc_, std::make_unique<core::ModifyTransformCommand>(id, next))) {
+        sync_after_edit();
+    }
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event) {

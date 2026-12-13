@@ -9,6 +9,7 @@
 
 #include "contour.hpp"
 #include "ichnos/geom/geom.hpp"
+#include "ichnos/geom/primitive_fit.hpp"
 #include "pixel_art.hpp"
 #include "quantize.hpp"
 
@@ -242,30 +243,12 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         }
 
         core::PathData layer_path;
-        for (const auto& poly : *contours_res) {
-            if (is_cancelled(cancel_flag)) {
-                return core::Unexpected(
-                    core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
-            }
-            const auto simplified = geom::simplify_rdp(poly, options.rdp_epsilon, true);
-            if (simplified.size() < 3) {
-                continue;
-            }
-            auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
-            if (!bez_res) {
-                return core::Unexpected(bez_res.error());
-            }
-            const std::size_t seg_nodes = bez_res->node_count();
-            if (total_nodes + seg_nodes > options.max_nodes) {
-                break;
-            }
-            total_nodes += seg_nodes;
-            for (const auto& seg : bez_res->segments()) {
-                layer_path.add_segment(seg);
-            }
+        std::optional<geom::DetectedPrimitive> detected_prim;
+        if (options.detect_primitives && contours_res->size() == 1) {
+            detected_prim = geom::detect_primitive((*contours_res)[0], options.bezier_max_error);
         }
 
-        if (!layer_path.empty()) {
+        if (detected_prim.has_value()) {
             const core::Color col = palette[color_idx];
             core::SceneObject grp;
             grp.name = "color_" + col.to_hex();
@@ -275,18 +258,72 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
                 return core::Unexpected(grp_res.error());
             }
 
-            core::SceneObject path_obj;
-            path_obj.name = "layer_" + std::to_string(idx);
-            path_obj.style.fill = col;
-            path_obj.style.stroke = core::NoPaint{};
-            path_obj.style.fill_rule = core::FillRule::EvenOdd;
-            path_obj.geometry = std::move(layer_path);
-            auto add_res = result.document.add_object(std::move(path_obj), *grp_res);
+            core::SceneObject prim_obj;
+            prim_obj.name = "primitive_" + std::to_string(idx);
+            prim_obj.style.fill = col;
+            prim_obj.style.stroke = core::NoPaint{};
+            if (const auto* r = std::get_if<core::RectGeometry>(&*detected_prim)) {
+                prim_obj.geometry = *r;
+            } else if (const auto* e = std::get_if<core::EllipseGeometry>(&*detected_prim)) {
+                prim_obj.geometry = *e;
+            }
+            auto add_res = result.document.add_object(std::move(prim_obj), *grp_res);
             if (!add_res) {
                 return core::Unexpected(add_res.error());
             }
+            total_nodes += 4;
             ++result.stats.path_count;
             ++result.stats.color_count;
+        } else {
+            for (const auto& poly : *contours_res) {
+                if (is_cancelled(cancel_flag)) {
+                    return core::Unexpected(
+                        core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+                }
+                auto simplified = geom::simplify_rdp(poly, options.rdp_epsilon, true);
+                if (simplified.size() < 3) {
+                    continue;
+                }
+                if (options.detect_primitives) {
+                    simplified = geom::snap_near_axis_corners(simplified);
+                }
+                auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
+                if (!bez_res) {
+                    return core::Unexpected(bez_res.error());
+                }
+                const std::size_t seg_nodes = bez_res->node_count();
+                if (total_nodes + seg_nodes > options.max_nodes) {
+                    break;
+                }
+                total_nodes += seg_nodes;
+                for (const auto& seg : bez_res->segments()) {
+                    layer_path.add_segment(seg);
+                }
+            }
+
+            if (!layer_path.empty()) {
+                const core::Color col = palette[color_idx];
+                core::SceneObject grp;
+                grp.name = "color_" + col.to_hex();
+                grp.geometry = core::GroupGeometry{};
+                auto grp_res = result.document.add_object(std::move(grp));
+                if (!grp_res) {
+                    return core::Unexpected(grp_res.error());
+                }
+
+                core::SceneObject path_obj;
+                path_obj.name = "layer_" + std::to_string(idx);
+                path_obj.style.fill = col;
+                path_obj.style.stroke = core::NoPaint{};
+                path_obj.style.fill_rule = core::FillRule::EvenOdd;
+                path_obj.geometry = std::move(layer_path);
+                auto add_res = result.document.add_object(std::move(path_obj), *grp_res);
+                if (!add_res) {
+                    return core::Unexpected(add_res.error());
+                }
+                ++result.stats.path_count;
+                ++result.stats.color_count;
+            }
         }
 
         if (!order.empty()) {

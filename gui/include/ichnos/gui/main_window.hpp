@@ -104,6 +104,9 @@ private:
     void on_redo();
     void on_delete_selected();
     void on_command_palette();
+    void on_boolean_op(const QString& op);
+    void on_align_center();
+    void on_mirror(bool horizontal);
 };
 
 }  // namespace ichnos::gui

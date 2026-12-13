@@ -1,4 +1,5 @@
 #include "ichnos/geom/geom.hpp"
+#include "ichnos/geom/primitive_fit.hpp"
 #include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/image.hpp"
 #include "ichnos/trace/trace.hpp"
@@ -244,4 +245,32 @@ TEST_CASE("PixelArt upscaled grid detection, crispEdges, Scale2x, and spriteshee
     REQUIRE(frames->size() == 2);
     CHECK(ichnos::test::approx_equal((*frames)[0].document.width(), 4.0));
     CHECK(ichnos::test::approx_equal((*frames)[1].document.width(), 5.0));
+}
+
+TEST_CASE("Primitive detection for rectangles, circles, and corner alignment") {
+    const std::vector<Point> rect_poly{{10.0, 20.0}, {60.0, 20.3}, {59.8, 70.0}, {10.2, 69.9}};
+    auto rect_prim = detect_primitive(rect_poly, 1.0);
+    REQUIRE(rect_prim.has_value());
+    REQUIRE(std::holds_alternative<RectGeometry>(*rect_prim));
+    const auto& rg = std::get<RectGeometry>(*rect_prim);
+    CHECK(ichnos::test::approx_equal(rg.width, 50.0, 1.0));
+    CHECK(ichnos::test::approx_equal(rg.height, 50.0, 1.0));
+
+    std::vector<Point> circle_poly;
+    for (int i = 0; i < 36; ++i) {
+        const double ang = 2.0 * std::numbers::pi * static_cast<double>(i) / 36.0;
+        circle_poly.push_back({50.0 + 20.0 * std::cos(ang), 50.0 + 20.0 * std::sin(ang)});
+    }
+    auto ell_prim = detect_primitive(circle_poly, 1.0);
+    REQUIRE(ell_prim.has_value());
+    REQUIRE(std::holds_alternative<EllipseGeometry>(*ell_prim));
+    const auto& eg = std::get<EllipseGeometry>(*ell_prim);
+    CHECK(ichnos::test::approx_equal(eg.rx, 20.0, 1.0));
+    CHECK(ichnos::test::approx_equal(eg.ry, 20.0, 1.0));
+
+    // Near-axis corner snapping
+    const std::vector<Point> wobbly{{0.0, 0.0}, {40.0, 0.5}, {40.2, 40.0}};
+    const auto snapped = snap_near_axis_corners(wobbly, 3.0);
+    CHECK(ichnos::test::approx_equal(snapped[0].y, snapped[1].y, 1e-6));
+    CHECK(ichnos::test::approx_equal(snapped[1].x, snapped[2].x, 1e-6));
 }
