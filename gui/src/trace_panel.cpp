@@ -1,0 +1,391 @@
+#include "ichnos/gui/trace_panel.hpp"
+
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <algorithm>
+#include <cmath>
+
+#include "ichnos/render/render.hpp"
+#include "ichnos/svg/svg_io.hpp"
+
+namespace ichnos::gui {
+
+namespace {
+
+[[nodiscard]] QImage buffer_to_qimage(const trace::ImageBuffer& buf) {
+    QImage img(static_cast<int>(buf.width()), static_cast<int>(buf.height()),
+               QImage::Format_RGBA8888);
+    for (std::uint32_t y = 0; y < buf.height(); ++y) {
+        std::memcpy(img.scanLine(static_cast<int>(y)),
+                    buf.data().data() + static_cast<std::size_t>(y) * buf.width() * 4U,
+                    static_cast<std::size_t>(buf.width()) * 4U);
+    }
+    return img.copy();
+}
+
+[[nodiscard]] trace::ImageBuffer downsample_preview(const trace::ImageBuffer& src,
+                                                    std::uint32_t max_side) {
+    const std::uint32_t w = src.width();
+    const std::uint32_t h = src.height();
+    const std::uint32_t longest = std::max(w, h);
+    if (longest <= max_side) {
+        return src;
+    }
+    const double scale = static_cast<double>(max_side) / static_cast<double>(longest);
+    const auto nw = std::max(1U, static_cast<std::uint32_t>(std::round(w * scale)));
+    const auto nh = std::max(1U, static_cast<std::uint32_t>(std::round(h * scale)));
+    auto dst_res = trace::ImageBuffer::create(nw, nh, core::Color::transparent());
+    if (!dst_res) {
+        return src;
+    }
+    trace::ImageBuffer dst = std::move(*dst_res);
+    for (std::uint32_t y = 0; y < nh; ++y) {
+        const std::uint32_t sy = std::min((y * h) / nh, h - 1U);
+        for (std::uint32_t x = 0; x < nw; ++x) {
+            const std::uint32_t sx = std::min((x * w) / nw, w - 1U);
+            dst.set_pixel(x, y, src.pixel(sx, sy));
+        }
+    }
+    return dst;
+}
+
+}  // namespace
+
+BeforeAfterPreview::BeforeAfterPreview(QWidget* parent) : QWidget(parent) {
+    setMinimumHeight(180);
+    setAccessibleName(tr("Before and After Vectorization Preview"));
+}
+
+void BeforeAfterPreview::set_images(const QImage& before_img, const QImage& after_img) {
+    before_ = before_img;
+    after_ = after_img;
+    update();
+}
+
+void BeforeAfterPreview::set_split_ratio(double ratio) {
+    split_ratio_ = std::clamp(ratio, 0.0, 1.0);
+    update();
+}
+
+void BeforeAfterPreview::paintEvent(QPaintEvent* /*event*/) {
+    QPainter p(this);
+    p.fillRect(rect(), QColor("#0D0E10"));
+
+    if (before_.isNull()) {
+        p.setPen(QColor("#94A3B8"));
+        p.drawText(rect(), Qt::AlignCenter, tr("Open or drop an image to vectorize"));
+        return;
+    }
+
+    const QSize target_sz = before_.size().scaled(size() - QSize(8, 8), Qt::KeepAspectRatio);
+    const QRect target((width() - target_sz.width()) / 2, (height() - target_sz.height()) / 2,
+                       target_sz.width(), target_sz.height());
+
+    // Checkerboard background for transparent images
+    p.fillRect(target, Qt::white);
+
+    const int split_x = target.left() + static_cast<int>(target.width() * split_ratio_);
+
+    // Left: Before (original raster)
+    p.save();
+    p.setClipRect(QRect(target.left(), target.top(), split_x - target.left(), target.height()));
+    p.drawImage(target, before_);
+    p.restore();
+
+    // Right: After (traced vector)
+    p.save();
+    p.setClipRect(QRect(split_x, target.top(), target.right() - split_x + 1, target.height()));
+    if (!after_.isNull()) {
+        p.drawImage(target, after_);
+    } else {
+        p.drawImage(target, before_);
+    }
+    p.restore();
+
+    // Divider line & handle
+    p.setPen(QPen(QColor("#38BDF8"), 2.0));
+    p.drawLine(split_x, target.top(), split_x, target.bottom());
+    p.setBrush(QColor("#38BDF8"));
+    p.drawEllipse(QPoint(split_x, target.center().y()), 5, 5);
+}
+
+void BeforeAfterPreview::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && width() > 0) {
+        set_split_ratio(event->position().x() / static_cast<double>(width()));
+    }
+}
+
+void BeforeAfterPreview::mouseMoveEvent(QMouseEvent* event) {
+    if ((event->buttons() & Qt::LeftButton) != 0 && width() > 0) {
+        set_split_ratio(event->position().x() / static_cast<double>(width()));
+    }
+}
+
+TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
+    qRegisterMetaType<std::uint64_t>("std::uint64_t");
+    qRegisterMetaType<std::shared_ptr<ichnos::trace::TraceResult>>(
+        "std::shared_ptr<ichnos::trace::TraceResult>");
+    qRegisterMetaType<std::shared_ptr<ichnos::trace::ImageBuffer>>(
+        "std::shared_ptr<ichnos::trace::ImageBuffer>");
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setSpacing(8);
+
+    preview_ = new BeforeAfterPreview(this);
+    layout->addWidget(preview_);
+
+    auto* form = new QFormLayout();
+    form->setSpacing(6);
+
+    mode_combo_ = new QComboBox(this);
+    mode_combo_->addItem(tr("Color (Logo / Illustration)"),
+                         static_cast<int>(trace::TraceMode::Color));
+    mode_combo_->addItem(tr("Monochrome (B&W)"),
+                         static_cast<int>(trace::TraceMode::Monochrome));
+    mode_combo_->addItem(tr("Pixel Art / Sprite"),
+                         static_cast<int>(trace::TraceMode::PixelArt));
+    form->addRow(tr("Mode:"), mode_combo_);
+
+    preset_combo_ = new QComboBox(this);
+    preset_combo_->addItem(tr("Logo"), static_cast<int>(trace::TracePreset::Logo));
+    preset_combo_->addItem(tr("Icon"), static_cast<int>(trace::TracePreset::Icon));
+    preset_combo_->addItem(tr("Sprite"), static_cast<int>(trace::TracePreset::Sprite));
+    preset_combo_->addItem(tr("Sketch"), static_cast<int>(trace::TracePreset::Sketch));
+    form->addRow(tr("Preset:"), preset_combo_);
+
+    auto_colors_cb_ = new QCheckBox(tr("Auto-detect colors"), this);
+    auto_colors_cb_->setChecked(true);
+    form->addRow(QString(), auto_colors_cb_);
+
+    auto* colors_row = new QHBoxLayout();
+    colors_slider_ = new QSlider(Qt::Horizontal, this);
+    colors_slider_->setRange(2, 32);
+    colors_slider_->setValue(8);
+    colors_val_ = new QLabel("8", this);
+    colors_row->addWidget(colors_slider_);
+    colors_row->addWidget(colors_val_);
+    form->addRow(tr("Max Colors:"), colors_row);
+
+    auto* detail_row = new QHBoxLayout();
+    detail_slider_ = new QSlider(Qt::Horizontal, this);
+    detail_slider_->setRange(1, 20);  // maps to 0.2 .. 4.0
+    detail_slider_->setValue(6);
+    detail_val_ = new QLabel("1.2", this);
+    detail_row->addWidget(detail_slider_);
+    detail_row->addWidget(detail_val_);
+    form->addRow(tr("Smoothness:"), detail_row);
+
+    auto_thresh_cb_ = new QCheckBox(tr("Auto threshold (Otsu)"), this);
+    auto_thresh_cb_->setChecked(true);
+    form->addRow(QString(), auto_thresh_cb_);
+
+    thresh_slider_ = new QSlider(Qt::Horizontal, this);
+    thresh_slider_->setRange(1, 254);
+    thresh_slider_->setValue(128);
+    thresh_slider_->setEnabled(false);
+    form->addRow(tr("Threshold:"), thresh_slider_);
+
+    scale2x_cb_ = new QCheckBox(tr("Scale2x (EPX) smoothing"), this);
+    form->addRow(QString(), scale2x_cb_);
+
+    layout->addLayout(form);
+
+    progress_bar_ = new QProgressBar(this);
+    progress_bar_->setRange(0, 100);
+    progress_bar_->setValue(0);
+    progress_bar_->hide();
+    layout->addWidget(progress_bar_);
+
+    metrics_label_ = new QLabel(tr("Nodes: — | Colors: — | Size: —"), this);
+    layout->addWidget(metrics_label_);
+
+    auto* btn_row = new QHBoxLayout();
+    cancel_btn_ = new QPushButton(tr("Cancel"), this);
+    cancel_btn_->setEnabled(false);
+    apply_btn_ = new QPushButton(tr("Apply to Editor"), this);
+    apply_btn_->setObjectName("primaryButton");
+    apply_btn_->setEnabled(false);
+    btn_row->addWidget(cancel_btn_);
+    btn_row->addWidget(apply_btn_);
+    layout->addLayout(btn_row);
+    layout->addStretch();
+
+    connect(this, &TracePanel::worker_progress, this,
+            [this](std::uint64_t job_id, double p) {
+                if (job_id == active_job_id_.load(std::memory_order_acquire)) {
+                    progress_bar_->setValue(static_cast<int>(p * 100.0));
+                }
+            },
+            Qt::QueuedConnection);
+
+    connect(this, &TracePanel::worker_done, this, &TracePanel::on_worker_done,
+            Qt::QueuedConnection);
+
+    auto connect_slider = [this](QSlider* slider) {
+        connect(slider, &QSlider::sliderPressed, this, [this]() { slider_dragging_ = true; });
+        connect(slider, &QSlider::sliderReleased, this, [this]() {
+            slider_dragging_ = false;
+            schedule_trace(false);
+        });
+        connect(slider, &QSlider::valueChanged, this, [this]() {
+            if (slider_dragging_) {
+                schedule_trace(true);
+            } else {
+                schedule_trace(false);
+            }
+        });
+    };
+
+    connect(colors_slider_, &QSlider::valueChanged, this,
+            [this](int v) { colors_val_->setText(QString::number(v)); });
+    connect(detail_slider_, &QSlider::valueChanged, this,
+            [this](int v) { detail_val_->setText(QString::number(v * 0.2, 'f', 1)); });
+
+    connect_slider(colors_slider_);
+    connect_slider(detail_slider_);
+    connect_slider(thresh_slider_);
+
+    connect(mode_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this]() { schedule_trace(false); });
+    connect(preset_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
+        const auto preset = static_cast<trace::TracePreset>(preset_combo_->currentData().toInt());
+        const auto opts = trace::TraceOptions::from_preset(preset);
+        if (preset == trace::TracePreset::Sprite) {
+            mode_combo_->setCurrentIndex(2);
+        }
+        detail_slider_->setValue(static_cast<int>(std::round(opts.bezier_max_error / 0.2)));
+        schedule_trace(false);
+    });
+    connect(auto_colors_cb_, &QCheckBox::toggled, this, [this]() { schedule_trace(false); });
+    connect(auto_thresh_cb_, &QCheckBox::toggled, this, [this](bool on) {
+        thresh_slider_->setEnabled(!on);
+        schedule_trace(false);
+    });
+    connect(scale2x_cb_, &QCheckBox::toggled, this, [this]() { schedule_trace(false); });
+
+    connect(cancel_btn_, &QPushButton::clicked, this, &TracePanel::cancel_worker);
+    connect(apply_btn_, &QPushButton::clicked, this, [this]() {
+        if (latest_doc_.has_value()) {
+            emit trace_applied(*latest_doc_);
+        }
+    });
+}
+
+TracePanel::~TracePanel() {
+    cancel_worker();
+}
+
+void TracePanel::set_source_image(trace::ImageBuffer image) {
+    cancel_worker();
+    full_image_ = std::move(image);
+    preview_image_ = downsample_preview(*full_image_, 256U);
+    source_qimage_ = buffer_to_qimage(*full_image_);
+    latest_doc_.reset();
+    apply_btn_->setEnabled(false);
+    preview_->set_images(source_qimage_, {});
+    schedule_trace(false);
+}
+
+trace::TraceOptions TracePanel::current_options() const noexcept {
+    const auto preset = static_cast<trace::TracePreset>(preset_combo_->currentData().toInt());
+    trace::TraceOptions opts = trace::TraceOptions::from_preset(preset);
+    opts.mode = static_cast<trace::TraceMode>(mode_combo_->currentData().toInt());
+    opts.auto_colors = auto_colors_cb_->isChecked();
+    opts.max_colors = static_cast<std::size_t>(colors_slider_->value());
+    opts.bezier_max_error = static_cast<double>(detail_slider_->value()) * 0.2;
+    opts.rdp_epsilon = std::max(0.25, opts.bezier_max_error * 0.6);
+    opts.auto_threshold = auto_thresh_cb_->isChecked();
+    opts.threshold = static_cast<std::uint8_t>(thresh_slider_->value());
+    opts.pixel_scale2x = scale2x_cb_->isChecked();
+    return opts;
+}
+
+void TracePanel::cancel_worker() {
+    cancel_flag_.store(true, std::memory_order_release);
+    std::lock_guard<std::mutex> lock(thread_mutex_);
+    if (worker_thread_.joinable()) {
+        worker_thread_.join();
+    }
+    running_.store(false, std::memory_order_release);
+}
+
+void TracePanel::schedule_trace(bool low_res) {
+    if (!full_image_.has_value()) {
+        return;
+    }
+    cancel_worker();
+
+    const std::uint64_t job_id = active_job_id_.fetch_add(1, std::memory_order_acq_rel) + 1;
+    cancel_flag_.store(false, std::memory_order_release);
+    running_.store(true, std::memory_order_release);
+
+    progress_bar_->setValue(0);
+    progress_bar_->show();
+    cancel_btn_->setEnabled(true);
+
+    const trace::ImageBuffer img_copy =
+        (low_res && preview_image_.has_value()) ? *preview_image_ : *full_image_;
+    const trace::TraceOptions opts = current_options();
+
+    std::lock_guard<std::mutex> lock(thread_mutex_);
+    worker_thread_ = std::thread([this, job_id, img_copy, opts]() {
+        auto trace_res = trace::trace_image(
+            img_copy, opts, &cancel_flag_,
+            [this, job_id](double p) { emit worker_progress(job_id, p); });
+        if (!trace_res) {
+            emit worker_done(job_id, false, QString::fromStdString(trace_res.error().message),
+                             nullptr, nullptr, 0);
+            return;
+        }
+
+        auto svg_res = svg::write_svg(trace_res->document);
+        const std::size_t svg_bytes = svg_res ? svg_res->size() : 0U;
+        auto ren_res = render::render_document(trace_res->document, 0, 0, core::Color::white());
+        if (!ren_res) {
+            emit worker_done(job_id, false, QString::fromStdString(ren_res.error().message),
+                             nullptr, nullptr, 0);
+            return;
+        }
+
+        auto res_ptr = std::make_shared<trace::TraceResult>(std::move(*trace_res));
+        auto ren_ptr = std::make_shared<trace::ImageBuffer>(std::move(*ren_res));
+        emit worker_done(job_id, true, {}, std::move(res_ptr), std::move(ren_ptr), svg_bytes);
+    });
+}
+
+void TracePanel::on_worker_done(std::uint64_t job_id, bool ok, const QString& error_msg,
+                                std::shared_ptr<trace::TraceResult> result,
+                                std::shared_ptr<trace::ImageBuffer> rendered,
+                                std::size_t svg_bytes) {
+    if (job_id != active_job_id_.load(std::memory_order_acquire)) {
+        return;
+    }
+    running_.store(false, std::memory_order_release);
+    progress_bar_->hide();
+    cancel_btn_->setEnabled(false);
+
+    if (!ok || !result || !rendered) {
+        if (!cancel_flag_.load(std::memory_order_acquire)) {
+            emit trace_error(error_msg);
+        }
+        return;
+    }
+
+    latest_doc_ = std::move(result->document);
+    preview_->set_images(source_qimage_, buffer_to_qimage(*rendered));
+    apply_btn_->setEnabled(true);
+
+    const double kb = static_cast<double>(svg_bytes) / 1024.0;
+    metrics_label_->setText(tr("Nodes: %1 | Colors: %2 | Size: %3 KB")
+                                .arg(result->stats.node_count)
+                                .arg(result->stats.color_count)
+                                .arg(kb, 0, 'f', 1));
+    emit trace_finished(result->stats.node_count, result->stats.color_count, svg_bytes);
+}
+
+}  // namespace ichnos::gui

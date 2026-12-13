@@ -17,6 +17,7 @@
 #include "ichnos/gui/canvas_widget.hpp"
 #include "ichnos/gui/design_tokens.hpp"
 #include "ichnos/gui/panels.hpp"
+#include "ichnos/gui/trace_panel.hpp"
 
 namespace ichnos::gui {
 
@@ -40,6 +41,9 @@ public:
     [[nodiscard]] CanvasWidget* canvas() const noexcept {
         return canvas_;
     }
+    [[nodiscard]] TracePanel* trace_panel() const noexcept {
+        return trace_panel_;
+    }
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -60,6 +64,7 @@ private:
     QTabWidget* right_tabs_{nullptr};
     LayersPanel* layers_panel_{nullptr};
     PropertiesPanel* props_panel_{nullptr};
+    TracePanel* trace_panel_{nullptr};
     QToolBar* tool_bar_{nullptr};
     QLabel* zoom_label_{nullptr};
     QLabel* hint_label_{nullptr};

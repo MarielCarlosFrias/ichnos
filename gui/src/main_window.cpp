@@ -57,8 +57,10 @@ void MainWindow::setup_ui() {
 
     layers_panel_ = new LayersPanel(right_tabs_);
     props_panel_ = new PropertiesPanel(right_tabs_);
+    trace_panel_ = new TracePanel(right_tabs_);
     right_tabs_->addTab(layers_panel_, tr("Layers"));
     right_tabs_->addTab(props_panel_, tr("Properties"));
+    right_tabs_->addTab(trace_panel_, tr("Vectorize"));
     right_dock->setWidget(right_tabs_);
     addDockWidget(Qt::RightDockWidgetArea, right_dock);
 
@@ -91,6 +93,27 @@ void MainWindow::setup_ui() {
     connect(props_panel_, &PropertiesPanel::document_modified, this, &MainWindow::sync_after_edit);
     connect(props_panel_, &PropertiesPanel::active_fill_changed, canvas_,
             &CanvasWidget::set_active_fill);
+
+    connect(trace_panel_, &TracePanel::trace_finished, this,
+            [this](std::size_t nodes, std::size_t colors, std::size_t svg_bytes) {
+                hint_label_->setText(tr("Preview ready: %1 nodes, %2 colors, %3 bytes")
+                                         .arg(nodes)
+                                         .arg(colors)
+                                         .arg(svg_bytes));
+            });
+    connect(trace_panel_, &TracePanel::trace_error, this, [this](const QString& msg) {
+        QMessageBox::warning(this, tr("Trace Failed"), msg);
+    });
+    connect(trace_panel_, &TracePanel::trace_applied, this,
+            [this](const core::Document& traced_doc) {
+                doc_ = traced_doc;
+                history_.clear();
+                current_path_.clear();
+                dirty_ = true;
+                show_editor();
+                right_tabs_->setCurrentWidget(layers_panel_);
+                hint_label_->setText(tr("Vectorization applied to editor (grouped by color)"));
+            });
 }
 
 void MainWindow::setup_actions() {
@@ -252,22 +275,9 @@ void MainWindow::open_raster_for_trace(const std::filesystem::path& path) {
                              QString::fromStdString(img_res.error().message));
         return;
     }
-    trace::TraceOptions opts = trace::TraceOptions::from_preset(trace::TracePreset::Logo);
-    opts.mode = trace::TraceMode::Color;
-    auto trace_res = trace::trace_image(*img_res, opts);
-    if (!trace_res) {
-        QMessageBox::warning(this, tr("Trace Failed"),
-                             QString::fromStdString(trace_res.error().message));
-        return;
-    }
-    doc_ = std::move(trace_res->document);
-    history_.clear();
-    current_path_.clear();
-    dirty_ = true;
-    show_editor();
-    hint_label_->setText(tr("Traced %1 nodes in %2 ms")
-                             .arg(trace_res->stats.node_count)
-                             .arg(trace_res->stats.elapsed_ms, 0, 'f', 1));
+    right_tabs_->setCurrentWidget(trace_panel_);
+    trace_panel_->set_source_image(std::move(*img_res));
+    hint_label_->setText(tr("Tracing %1...").arg(QString::fromStdString(path.filename().string())));
 }
 
 void MainWindow::sync_after_edit() {

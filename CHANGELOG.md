@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 7 (Live Vectorization Preview & Async Worker Integration):**
+  - `BeforeAfterPreview`: interactive split-view widget comparing original raster vs traced vector output.
+  - `TracePanel`: background worker thread with cooperative cancellation (`cancel_flag_`), progress bar, low-resolution live preview during slider drag, full-resolution render on release, live metrics (node count, colors, SVG size), and one-click "Apply to Editor" (grouped by color).
+  - Integrated into `MainWindow` ("Vectorize" tab) and verified via async GUI tests under `QT_QPA_PLATFORM=offscreen` and ASan/UBSan.
 - **Phase 6 (GUI Base & SVG Editor):**
   - `ichnos-gui`: Qt 6 Widgets desktop application with centralized `DesignTokens`, dark (default) and light QSS themes, and custom theme-aware vector icons (`resources/icons/ichnos.svg` + `make_tool_icon`).
   - `CanvasWidget`: fluid zoom/pan, optional snap-to-grid, selection & drag move, Rectangle, Ellipse, Line, Pen, Node Edit, and Eyedropper tools wired to `CommandHistory`.
