@@ -1,88 +1,200 @@
-# Ichnos (*ἴχνος* — "rastro, traço, pegada")
+<div align="center">
 
-**Ichnos** é um aplicativo desktop open source (GPL-3.0), **100% offline**, em C++20 e Qt 6, para **criar, editar e vetorizar SVG**, com GUI, CLI e servidor MCP para agentes de IA.
+<img src="resources/icons/ichnos.svg" alt="Ichnos Logo" width="96" height="96" />
 
-> *Vetorizar é traçar o rastro de uma imagem.*
+# Ichnos (*ἴχνος*)
+
+**100% Offline Desktop SVG Editor, Image Vectorizer, CLI & MCP Server**
+
+*Vectorization is tracing the footprint of an image.*
+
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus)](https://en.cppreference.com/w/cpp/20)
+[![Qt 6](https://img.shields.io/badge/Qt-6%20Widgets-41CD52?style=flat-square&logo=qt)](https://www.qt.io/)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=flat-square)](LICENSE)
+[![Offline First](https://img.shields.io/badge/Network-Zero%20Runtime%20Access-38BDF8?style=flat-square)](#-security--determinism)
+[![Sanitizers](https://img.shields.io/badge/Verified-ASan%20%7C%20UBSan%20%7C%20TSan-34D399?style=flat-square)](#-quality--testing)
+
+[Features](#-core-capabilities) • [Benchmarks](#-performance-benchmarks) • [Installation](#-installation--build) • [CLI & MCP](#-cli-usage) • [Architecture](#-architecture) • [Contributing](#-contributing)
+
+</div>
 
 ---
 
-## O que é e para quem é
-- **Logos gerados por IA** (PNG/JPG com bordas borradas ou degradês) convertidos em SVG limpo, agrupado por cor e com detecção automática de primitivas (círculos, elipses e retângulos).
-- **Desenvolvedores de jogos** com sprites e pixel art: detecção automática da grade real, fusão de retângulos com `shape-rendering="crispEdges"`, separação de spritesheets em quadros e Scale2x (EPX) opcional.
-- **Agentes de IA** via servidor MCP (`ichnos-mcp`) com 23 ferramentas JSON-RPC 2.0 e `render_preview` em PNG.
-- **Uso geral** como editor vetorial leve, gratuito, determinístico e sem telemetria ou acesso à rede.
+## Overview
 
-## Benchmark (Comparativo de Desempenho — Release)
-Executado em `./build/release/bench/ichnos_bench`:
-- `logo_1024_mono` (1024×1024 P&B): **22.66 ms** | `nodes=1047` | `svg_bytes=13981`
-- `logo_1024_color` (1024×1024 colorido): **68.41 ms** | `nodes=2083` | `colors=3` | `svg_bytes=28213`
-- `sprite_64_pixelart` (64×64 pixel art): **0.064 ms** | `nodes=20` | `colors=2` | `svg_bytes=697`
+**Ichnos** (from Ancient Greek *ἴχνος*: *"trace, track, footprint"*) is a free, open-source, **100% offline** vector graphics suite written in **C++20** and **Qt 6**. It combines a responsive vector editor, a deterministic multi-mode raster-to-SVG vectorizer, a batch CLI, and a lightweight **Model Context Protocol (MCP)** server in a single modular codebase.
+
+### Designed For
+- **AI-Generated Logos & Illustrations:** Turn blurry, compressed PNG/JPG outputs into crisp, editable, color-grouped SVGs with automatic primitive detection (circles, ellipses, rectangles) and straight-edge corner alignment.
+- **Game Developers & Pixel Artists:** Trace upscaled sprites with **zero smoothing** (`shape-rendering="crispEdges"`), automatic integer grid detection, maximal rectangle merging, spritesheet frame splitting, and optional Scale2x (EPX) smoothing.
+- **AI Agents & Automation:** Let coding/design agents create, inspect, transform, boolean-combine, and visually verify SVGs via `ichnos-mcp` (`JSON-RPC 2.0` over `stdio`) with built-in `render_preview` PNG feedback.
+- **Privacy-First Vector Editing:** Zero telemetry, zero auto-updaters, zero network calls at runtime. Every operation is local and deterministic.
 
 ---
 
-## Instalação e Build
+## Core Capabilities
 
-### Dependências (Ubuntu / Xubuntu)
+### 1. Multi-Mode Image Vectorization (`ichnos-trace`)
+| Mode | Pipeline | Best For |
+| :--- | :--- | :--- |
+| **Color (`--mode color`)** | Edge-preserving 3×3 denoise → deterministic 15-bit Median Cut + k-means quantization → gapless color-grouped layers → RDP + Schneider cubic Bézier → primitive detection & corner snapping | Logos, icons, illustrations |
+| **Monochrome (`--mode mono`)** | Perceptual luminance → Otsu auto-threshold (or manual) → iterative despeckle → hole-preserving contour extraction (`evenodd`) → RDP + Schneider Bézier | High-contrast artwork, stamps, line art |
+| **Pixel Art (`--mode sprite`)** | Automatic integer block-scale detection → optional Scale2x (EPX) → greedy maximal rectangle merging per color → `shape-rendering="crispEdges"` + spritesheet splitting | 8-bit/16-bit sprites, tilesets, spritesheets |
+| **Centerline (`--mode centerline`)** | Zhang-Suen topological thinning → junction-aware skeleton graph → RDP + Schneider Bézier round-cap strokes | Sketches, signatures, technical line drawings |
+
+All modes support built-in presets (`logo`, `icon`, `sprite`, `sketch`), configurable node budgets (`--max-nodes`), cooperative cancellation, and live progress reporting.
+
+### 2. Desktop SVG Editor (`ichnos-gui`)
+- **Custom Design System:** Centralized design tokens (`DesignTokens`), default **Dark Theme** (*Trace Cyan*) and optional **Light Theme**, with custom painter-rendered vector icons.
+- **Interactive Canvas:** Smooth cursor-centered zoom, pan (`Middle-Click` or `Space + Drag`), optional snap-to-grid (`Ctrl+G`), and non-blocking background tracing.
+- **Vector Tools:** Select / Move / Resize Handle (`V`), Rectangle (`R`), Ellipse (`E`), Line (`L`), Pen (`P`), Node Edit (`N`), and Eyedropper (`I`).
+- **Object Operations:** `Shift+Click` multi-selection for **Boolean** operations (`Union`, `Subtract`, `Intersect`, `Exclude XOR`), `Align Center`, `Mirror H/V`, `Group` / `Ungroup`, and unlimited Undo/Redo (`CommandHistory`).
+- **Live Vectorization Workflow:** Side-by-side **Before / After** split slider, fast low-res preview while dragging sliders, full-res render on release, live node/color/byte metrics, and one-click import as color-grouped layers.
+- **Productivity & Resilience:** `Ctrl+K` Command Palette, drag-and-drop SVG/PNG/JPG anywhere, atomic file saves, periodic autosave + crash recovery, and i18n support (`en`, `pt-BR`).
+
+### 3. AI Agent Interface (`ichnos-mcp`)
+`ichnos-mcp` is a standalone, zero-network **JSON-RPC 2.0** MCP server over `stdin`/`stdout` exposing **23 tools** sharing the exact same core operations as the GUI and CLI:
+- **Creation & Presets:** `new_document`, `add_shape`, `add_path`, `add_text` (converted to vector curves), `add_component` (`star`, `shield`, `eye`, `leaf`, `arrow`), `get_palette_presets`
+- **Editing & Booleans:** `edit_object`, `delete_object`, `group`, `move`, `scale`, `rotate`, `align`, `mirror`, `set_style`, `boolean_op`, `undo`, `redo`
+- **Vectorization, Inspection & Export:** `trace_image`, `get_document` (IDs + bounding boxes), `render_preview` (returns base64 `image/png`), `validate`, `export_svg`
+
+See [docs/MCP.md](docs/MCP.md) for full protocol details and schemas.
+
+### 4. Optional Offline AI (`ichnos-ai`)
+- **Disabled by default** — Ichnos builds and runs completely without any AI runtime or model files.
+- Dynamically probes for `libonnxruntime.so` / `onnxruntime.dll` at runtime (`dlopen` / `LoadLibrary`), enforces a **1024 px** input cap, estimates working memory, and verifies **SHA-256** integrity before loading any user-imported `.onnx` model.
+
+---
+
+## Performance Benchmarks
+
+Measured in `Release` mode using the reproducible benchmark suite (`./build/release/bench/ichnos_bench`):
+
+| Benchmark Case | Input Size | Time (Release) | Output Nodes | Output Size |
+| :--- | :---: | :---: | :---: | :---: |
+| `logo_1024_mono` | 1024 × 1024 | **22.66 ms** | 1,047 | 13,981 bytes |
+| `logo_1024_color` | 1024 × 1024 | **68.41 ms** | 2,083 | 28,213 bytes |
+| `sprite_64_pixelart` | 64 × 64 | **0.064 ms** | 20 | 697 bytes |
+
+---
+
+## Security & Determinism
+
+- **Zero Network Access:** No HTTP clients, no telemetry, no remote font/image fetching.
+- **Untrusted Input Hardening:** Enforces file size, canvas dimension (`32768 px`), nesting depth (`64`), node count (`100,000`), and path segment (`250,000`) limits.
+- **Safe SVG Parser:** Rejects `<!DOCTYPE` / `<!ENTITY` (XXE), strips `<script>`, `<foreignObject>`, `on*` event attributes, and external `href` / `xlink:href` targets; guards against path traversal (`..`).
+- **Atomic File Writes:** Saves write to a temporary file in the target directory followed by atomic `rename`, paired with automatic `.ichnos-autosave.svg` recovery.
+- **Byte-for-Byte Determinism:** Identical input + identical parameters always produce identical SVG output.
+
+---
+
+## Installation & Build
+
+### Prerequisites (Ubuntu / Xubuntu / Debian)
 ```bash
-sudo apt-get install cmake ninja-build g++ qt6-base-dev
+sudo apt-get update
+sudo apt-get install -y cmake ninja-build g++ qt6-base-dev
 ```
 
-### Compilar e Testar
+### Build & Run Tests
 ```bash
-cmake --preset asan-ubsan
-cmake --build --preset asan-ubsan
-ctest --preset asan-ubsan
-```
-
-### Empacotamento (`.deb` e `AppImage`)
-```bash
+# Release build
 cmake --preset release
 cmake --build --preset release
-cpack --config build/release/CPackConfig.cmake -G DEB
+ctest --test-dir build/release --output-on-failure
+
+# AddressSanitizer + UndefinedBehaviorSanitizer
+cmake --preset asan-ubsan
+cmake --build --preset asan-ubsan
+ctest --preset asan-ubsan --verbose
+
+# ThreadSanitizer
+cmake --preset tsan
+cmake --build --preset tsan
+ctest --preset tsan --verbose
+```
+
+### Packaging (`.deb` and `AppImage`)
+```bash
+# Build Debian package (.deb)
+cpack --config build/release/CPackConfig.cmake -G DEB -B build/release/pkg
+
+# Prepare Linux AppImage (requires appimagetool)
 ./packaging/build_appimage.sh
 ```
 
 ---
 
-## Uso
+## CLI Usage
 
-### GUI (`ichnos-gui`)
 ```bash
-./build/release/gui/ichnos-gui
-```
-- **Ferramentas:** Seleção (`V`), Retângulo (`R`), Elipse (`E`), Linha (`L`), Caneta (`P`), Edição de Nós (`N`), Conta-gotas (`I`).
-- **Booleanas:** Clique no primeiro objeto, `Shift+Click` no segundo e use **Object → Boolean Union / Subtract / Intersect / Exclude**.
-- **Vetorização ao vivo:** Arraste qualquer PNG/JPG para a janela ou use `Ctrl+T` para ajustar cores/suavização com preview comparativo antes/depois.
-- **Paleta de Comandos:** `Ctrl+K`.
-
-### CLI (`ichnos-cli`)
-```bash
-# Vetorização colorida com relatório JSON e SSIM
+# Vectorize a color logo with JSON metrics (including SSIM score)
 ./build/release/cli/ichnos-cli trace logo.png -o logo.svg --mode color --preset logo --json
 
-# Sprite / Pixel Art com detecção automática de grade
+# Vectorize a pixel-art sprite (auto grid detection + crispEdges)
 ./build/release/cli/ichnos-cli trace sprite.png -o sprite.svg --mode sprite
 
-# Spritesheet em lote (um SVG por quadro)
+# Split a spritesheet into one SVG per frame
 ./build/release/cli/ichnos-cli trace sheet.png -o frame.svg --mode sprite --spritesheet
 
-# Lote em diretório
-./build/release/cli/ichnos-cli batch ./input_pngs -o ./output_svgs --mode color
+# Trace thin line art using Centerline skeletonization
+./build/release/cli/ichnos-cli trace sketch.png -o sketch.svg --mode centerline
+
+# Batch-process an entire directory
+./build/release/cli/ichnos-cli batch ./input_images -o ./output_svgs --mode color
+
+# Validate an untrusted SVG and render a headless PNG preview
+./build/release/cli/ichnos-cli validate drawing.svg --json
+./build/release/cli/ichnos-cli render drawing.svg -o preview.png --width 512 --height 512
 ```
 
-### Servidor MCP (`ichnos-mcp`)
-Veja a documentação completa das 23 ferramentas e schemas JSON em [docs/MCP.md](docs/MCP.md).
+### MCP Client Configuration
+Add `ichnos-mcp` to any MCP-compatible AI client (`stdio` transport):
+```json
+{
+  "mcpServers": {
+    "ichnos": {
+      "command": "/path/to/ichnos-mcp",
+      "args": []
+    }
+  }
+}
+```
 
 ---
 
-## Arquitetura
-- `core/` (`ichnos-core`): Modelo de documento, caminhos Bézier, estilos, gradientes, transformações e `CommandHistory` (sem dependência de UI).
-- `svg/` (`ichnos-svg`): Parser seguro (anti-XXE, remoção de `<script>`/`on*`/`foreignObject`/`href` externo), writer determinístico e I/O atômico + autosave.
-- `geom/` (`ichnos-geom`): Ramer-Douglas-Peucker, ajuste de Bézier Schneider, detecção de primitivas e alinhamento de cantos.
-- `trace/` (`ichnos-trace`): Vetorização P&B, colorida e Pixel Art / Spritesheets.
-- `render/` (`ichnos-render`): Rasterização headless (`Qt6Gui`), PNG I/O e métrica SSIM.
-- `ai/` (`ichnos-ai`): Módulo opcional de IA com carregamento dinâmico de ONNX Runtime e validação SHA-256 (desligado por padrão).
-- `cli/` (`ichnos-cli`), `mcp/` (`ichnos-mcp`), `gui/` (`ichnos-gui`).
+## Architecture
 
-## Contribuição
-Consulte [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) e [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Licença: **GPL-3.0**.
+Dependencies strictly point inward — `ichnos-core` has zero UI or Qt Widgets dependencies.
+
+```text
+├── core/        # ichnos-core: Document model, Bézier paths, gradients, transforms, CommandHistory
+├── svg/         # ichnos-svg:  Safe SVG parser, deterministic writer, atomic I/O & autosave
+├── geom/        # ichnos-geom: RDP simplification, Schneider Bézier fitting, primitive detection
+├── trace/       # ichnos-trace: Color, Monochrome, Pixel Art / Spritesheet, and Centerline tracing
+├── render/      # ichnos-render: Headless Qt6Gui rasterizer, PNG I/O, and SSIM quality metric
+├── ai/          # ichnos-ai:   Optional dynamic ONNX Runtime module + SHA-256 verification
+├── cli/         # ichnos-cli:  Headless CLI & batch processor
+├── mcp/         # ichnos-mcp:  JSON-RPC 2.0 stdio MCP server (23 tools + render_preview)
+├── gui/         # ichnos-gui:  Qt 6 Widgets desktop editor & live vectorization studio
+├── resources/   # Custom icons, i18n (.ts), desktop entry, and sample SVGs
+├── tests/       # Unit, GUI (offscreen), MCP, and libFuzzer harnesses
+├── bench/       # Reproducible performance benchmarks
+└── docs/        # Architecture Decision Records (ADRs), MCP docs, and CI workflow template
+```
+
+---
+
+## Quality & Testing
+
+- Compiled cleanly with `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror`.
+- Verified across **ASan + UBSan**, **TSan**, and **Release** (`19/19` unit tests, `2/2` offscreen GUI tests, `1/1` MCP protocol tests).
+- Includes libFuzzer entry point in [tests/fuzz/fuzz_svg_parser.cpp](tests/fuzz/fuzz_svg_parser.cpp).
+
+---
+
+## Contributing & License
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.
