@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 8 (MCP Server & Agent Tooling):**
+  - `ichnos-mcp`: 100% offline JSON-RPC 2.0 stdio server exposing 23 tools (`new_document`, `add_shape`, `add_path`, `add_text`, `add_component`, `edit_object`, `delete_object`, `group`, `move`, `scale`, `rotate`, `align`, `mirror`, `set_style`, `boolean_op`, `trace_image`, `get_document`, `render_preview`, `validate`, `undo`, `redo`, `export_svg`, `get_palette_presets`).
+  - Ready-made vector components (`star`, `shield`, `eye`, `leaf`, `arrow`) and curated palette presets.
+  - Documented schemas in `docs/MCP.md` and verified protocol/preview/error tests (`ichnos_mcp_tests`) under ASan/UBSan.
 - **Phase 7 (Live Vectorization Preview & Async Worker Integration):**
   - `BeforeAfterPreview`: interactive split-view widget comparing original raster vs traced vector output.
   - `TracePanel`: background worker thread with cooperative cancellation (`cancel_flag_`), progress bar, low-resolution live preview during slider drag, full-resolution render on release, live metrics (node count, colors, SVG size), and one-click "Apply to Editor" (grouped by color).

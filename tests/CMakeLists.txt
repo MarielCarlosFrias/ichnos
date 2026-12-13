@@ -34,3 +34,16 @@ target_link_libraries(ichnos_gui_tests
 
 add_test(NAME ichnos_gui_tests COMMAND ichnos_gui_tests)
 set_tests_properties(ichnos_gui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(ichnos_mcp_tests
+    unit/test_mcp.cpp
+)
+
+target_link_libraries(ichnos_mcp_tests
+    PRIVATE
+        Ichnos::McpLib
+        ichnos_compile_options
+)
+
+add_test(NAME ichnos_mcp_tests COMMAND ichnos_mcp_tests)
+set_tests_properties(ichnos_mcp_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

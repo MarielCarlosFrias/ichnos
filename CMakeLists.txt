@@ -61,6 +61,7 @@ add_subdirectory(geom)
 add_subdirectory(trace)
 add_subdirectory(render)
 add_subdirectory(cli)
+add_subdirectory(mcp)
 add_subdirectory(gui)
 
 if(ICHNOS_BUILD_TESTS)
