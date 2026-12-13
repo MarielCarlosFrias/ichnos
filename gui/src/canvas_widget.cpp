@@ -24,8 +24,10 @@ void CanvasWidget::set_document(core::Document* doc, core::CommandHistory* histo
     doc_ = doc;
     history_ = history;
     selected_id_ = {};
+    secondary_id_ = {};
     pen_points_.clear();
     active_node_idx_.reset();
+    needs_initial_fit_ = true;
     zoom_to_fit();
     update();
 }
@@ -236,9 +238,8 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
         p.restore();
     }
 
-    // Render SVG document
+    // Render SVG document (unclipped so objects outside artboard remain visible)
     p.save();
-    p.setClipRect(artboard);
     p.translate(pan_);
     p.scale(zoom_, zoom_);
     const auto& vb = doc_->view_box();
@@ -690,6 +691,14 @@ void CanvasWidget::keyReleaseEvent(QKeyEvent* event) {
         return;
     }
     QWidget::keyReleaseEvent(event);
+}
+
+void CanvasWidget::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    if (needs_initial_fit_ && width() > 120 && height() > 120) {
+        needs_initial_fit_ = false;
+        zoom_to_fit();
+    }
 }
 
 }  // namespace ichnos::gui

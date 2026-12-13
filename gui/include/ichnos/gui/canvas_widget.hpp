@@ -76,6 +76,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     core::Document* doc_{nullptr};
@@ -90,6 +91,7 @@ private:
 
     double zoom_{1.0};
     QPointF pan_{40.0, 40.0};
+    bool needs_initial_fit_{false};
     bool snap_to_grid_{false};
     double grid_step_{16.0};
 

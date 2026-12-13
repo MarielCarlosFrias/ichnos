@@ -253,10 +253,10 @@ void MainWindow::apply_theme(ThemeMode mode) {
 }
 
 void MainWindow::show_editor() {
+    central_stack_->setCurrentWidget(canvas_);
     canvas_->set_document(&doc_, &history_);
     layers_panel_->set_document(&doc_, &history_);
     props_panel_->set_document(&doc_, &history_);
-    central_stack_->setCurrentWidget(canvas_);
     act_undo_->setEnabled(history_.can_undo());
     act_redo_->setEnabled(history_.can_redo());
     update_title();
