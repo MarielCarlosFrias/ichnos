@@ -107,6 +107,8 @@ private:
     void on_boolean_op(const QString& op);
     void on_align_center();
     void on_mirror(bool horizontal);
+    void on_group_selected();
+    void on_ungroup_selected();
 };
 
 }  // namespace ichnos::gui

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
+### Added
+- **Centerline Vectorization (`TraceMode::Centerline`):** Zhang-Suen skeletonization, branch-preserving polyline extraction, RDP + Schneider Bézier stroke fitting (`ichnos-trace`, `ichnos-cli --mode centerline`, `ichnos-mcp`, and `TracePanel`).
+- **GUI Editor Enhancements:** bottom-right resize handle dragging on selected objects and `Object -> Group Selected` / `Object -> Ungroup` actions.
+- **TSan Verification:** all 3 test suites (`ichnos_unit_tests`, `ichnos_gui_tests`, `ichnos_mcp_tests`) verified race-free under ThreadSanitizer (`tsan`) and ASan/UBSan (`asan-ubsan`).
+
 ## [1.0.0] - 2026-12-13
 
 ### Added

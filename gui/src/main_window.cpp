@@ -200,6 +200,11 @@ void MainWindow::setup_actions() {
                                         [this]() { on_mirror(true); }));
     register_action(obj_menu->addAction(tr("Mirror &Vertical"), this,
                                         [this]() { on_mirror(false); }));
+    obj_menu->addSeparator();
+    register_action(obj_menu->addAction(tr("&Group Selected"), this,
+                                        &MainWindow::on_group_selected));
+    register_action(obj_menu->addAction(tr("&Ungroup"), this,
+                                        &MainWindow::on_ungroup_selected));
 
     // Tools
     tool_group_ = new QActionGroup(this);
@@ -504,6 +509,76 @@ void MainWindow::on_align_center() {
     if (history_.execute(doc_, std::make_unique<core::ModifyTransformCommand>(id, next))) {
         sync_after_edit();
     }
+}
+
+void MainWindow::on_group_selected() {
+    const core::ObjectId a_id = canvas_->selected_id();
+    const core::ObjectId b_id = canvas_->secondary_id();
+    std::vector<core::SceneObject> copies;
+    if (a_id.is_valid()) {
+        if (const auto* obj = doc_.find_object(a_id)) {
+            copies.push_back(*obj);
+        }
+    }
+    if (b_id.is_valid() && b_id != a_id) {
+        if (const auto* obj = doc_.find_object(b_id)) {
+            copies.push_back(*obj);
+        }
+    }
+    if (copies.empty()) {
+        return;
+    }
+
+    std::vector<std::unique_ptr<core::ICommand>> steps;
+    for (const auto& c : copies) {
+        steps.push_back(std::make_unique<core::DeleteObjectCommand>(c.id));
+    }
+    if (!history_.execute(doc_, std::make_unique<core::CompoundCommand>("Delete for group",
+                                                                      std::move(steps)))) {
+        return;
+    }
+    core::SceneObject new_grp;
+    new_grp.name = "group_" + std::to_string(doc_.object_count());
+    new_grp.geometry = core::GroupGeometry{};
+    auto grp_cmd = std::make_unique<core::AddObjectCommand>(std::move(new_grp));
+    const auto* grp_ptr = grp_cmd.get();
+    if (!history_.execute(doc_, std::move(grp_cmd))) {
+        return;
+    }
+    const core::ObjectId created_gid = grp_ptr->created_id();
+    for (auto c : copies) {
+        (void)history_.execute(doc_,
+                               std::make_unique<core::AddObjectCommand>(std::move(c), created_gid));
+    }
+    canvas_->set_selected_id(created_gid);
+    sync_after_edit();
+}
+
+void MainWindow::on_ungroup_selected() {
+    const core::ObjectId gid = canvas_->selected_id();
+    const auto* grp_obj = doc_.find_object(gid);
+    if (grp_obj == nullptr || !grp_obj->is_group() || gid == doc_.root_id()) {
+        return;
+    }
+    const auto& children_ids = std::get<core::GroupGeometry>(grp_obj->geometry).children;
+    std::vector<core::SceneObject> children_copies;
+    for (const core::ObjectId cid : children_ids) {
+        if (const auto* child = doc_.find_object(cid)) {
+            core::SceneObject copy = *child;
+            copy.transform = grp_obj->transform.multiplied(copy.transform);
+            children_copies.push_back(std::move(copy));
+        }
+    }
+    const core::ObjectId parent_id = grp_obj->parent_id;
+    if (!history_.execute(doc_, std::make_unique<core::DeleteObjectCommand>(gid))) {
+        return;
+    }
+    for (auto c : children_copies) {
+        (void)history_.execute(doc_,
+                               std::make_unique<core::AddObjectCommand>(std::move(c), parent_id));
+    }
+    canvas_->set_selected_id({});
+    sync_after_edit();
 }
 
 void MainWindow::on_mirror(bool horizontal) {

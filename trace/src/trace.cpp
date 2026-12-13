@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "centerline.hpp"
 #include "contour.hpp"
 #include "ichnos/geom/geom.hpp"
 #include "ichnos/geom/primitive_fit.hpp"
@@ -426,6 +427,91 @@ core::Expected<TraceResult> trace_pixel_art(const ImageBuffer& image, const Trac
     return result;
 }
 
+core::Expected<TraceResult> trace_centerline(const ImageBuffer& image, const TraceOptions& options,
+                                             const std::atomic<bool>* cancel_flag,
+                                             const ProgressCallback& progress,
+                                             std::chrono::steady_clock::time_point start_time) {
+    report_progress(progress, 0.05);
+    const std::vector<std::uint8_t> lum = image.to_luminance();
+    const std::uint8_t thresh =
+        options.auto_threshold ? compute_otsu_threshold(lum) : options.threshold;
+
+    std::vector<std::uint8_t> mask(lum.size(), 0);
+    for (std::size_t i = 0; i < lum.size(); ++i) {
+        const bool is_dark = (lum[i] <= thresh);
+        mask[i] = (options.invert ? !is_dark : is_dark) ? 1U : 0U;
+    }
+
+    report_progress(progress, 0.25);
+    const std::size_t speckles =
+        detail::remove_small_speckles(mask, image.width(), image.height(), options.min_speckle_area);
+
+    auto lines_res =
+        detail::extract_centerlines(std::move(mask), image.width(), image.height(), cancel_flag);
+    if (!lines_res) {
+        return core::Unexpected(lines_res.error());
+    }
+    report_progress(progress, 0.65);
+
+    TraceResult result;
+    const double w = static_cast<double>(image.width());
+    const double h = static_cast<double>(image.height());
+    result.document.set_dimensions(w, h, {0.0, 0.0, w, h});
+
+    core::PathData combined;
+    geom::BezierFitOptions fit_opts;
+    fit_opts.max_error = options.bezier_max_error;
+    fit_opts.corner_angle_deg = options.corner_angle_deg;
+
+    std::size_t total_nodes = 0;
+    for (const auto& poly : *lines_res) {
+        if (is_cancelled(cancel_flag)) {
+            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+        }
+        const auto simplified = geom::simplify_rdp(poly.points, options.rdp_epsilon, poly.closed);
+        if (simplified.size() < 2) {
+            continue;
+        }
+        auto bez_res = geom::fit_bezier(simplified, poly.closed, fit_opts);
+        if (!bez_res) {
+            return core::Unexpected(bez_res.error());
+        }
+        const std::size_t seg_nodes = bez_res->node_count();
+        if (total_nodes + seg_nodes > options.max_nodes) {
+            break;
+        }
+        total_nodes += seg_nodes;
+        for (const auto& seg : bez_res->segments()) {
+            combined.add_segment(seg);
+        }
+    }
+
+    if (!combined.empty()) {
+        core::SceneObject obj;
+        obj.name = "trace_centerline";
+        obj.style.fill = core::NoPaint{};
+        obj.style.stroke = options.foreground_color;
+        obj.style.stroke_width = options.stroke_width;
+        obj.style.stroke_linecap = core::LineCap::Round;
+        obj.style.stroke_linejoin = core::LineJoin::Round;
+        obj.geometry = std::move(combined);
+        auto add_res = result.document.add_object(std::move(obj));
+        if (!add_res) {
+            return core::Unexpected(add_res.error());
+        }
+        result.stats.path_count = 1;
+        result.stats.color_count = 1;
+    }
+
+    result.stats.node_count = total_nodes;
+    result.stats.speckles_removed = speckles;
+    const auto end_time = std::chrono::steady_clock::now();
+    result.stats.elapsed_ms =
+        std::chrono::duration<double, std::milli>(end_time - start_time).count();
+    report_progress(progress, 1.0);
+    return result;
+}
+
 }  // namespace
 
 TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
@@ -479,9 +565,7 @@ core::Expected<TraceResult> trace_image(const ImageBuffer& image, const TraceOpt
         case TraceMode::PixelArt:
             return trace_pixel_art(image, options, cancel_flag, progress, start_time);
         case TraceMode::Centerline:
-            return core::Unexpected(core::Error{
-                core::ErrorCode::UnsupportedFeature,
-                "Requested trace mode will be enabled in the next phase"});
+            return trace_centerline(image, options, cancel_flag, progress, start_time);
     }
     return core::Unexpected(core::Error{core::ErrorCode::InvalidArgument, "Unknown trace mode"});
 }

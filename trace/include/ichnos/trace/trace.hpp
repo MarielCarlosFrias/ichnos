@@ -55,6 +55,7 @@ struct TraceOptions {
     bool detect_primitives{true};  ///< Replace clean circles/ellipses/rects with primitives.
 
     core::Color foreground_color{core::Color::black()};
+    double stroke_width{2.0};  ///< Stroke width used in Centerline mode.
 
     /// Returns a copy of options configured for the requested preset.
     [[nodiscard]] static TraceOptions from_preset(TracePreset preset) noexcept;

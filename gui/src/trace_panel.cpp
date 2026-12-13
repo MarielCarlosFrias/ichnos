@@ -149,6 +149,8 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
                          static_cast<int>(trace::TraceMode::Monochrome));
     mode_combo_->addItem(tr("Pixel Art / Sprite"),
                          static_cast<int>(trace::TraceMode::PixelArt));
+    mode_combo_->addItem(tr("Centerline (Thin Strokes)"),
+                         static_cast<int>(trace::TraceMode::Centerline));
     form->addRow(tr("Mode:"), mode_combo_);
 
     preset_combo_ = new QComboBox(this);

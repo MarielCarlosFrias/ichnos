@@ -793,6 +793,7 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
     const QString mode = args.value("mode").toString("color");
     if (mode == "mono") opts.mode = trace::TraceMode::Monochrome;
     else if (mode == "sprite") opts.mode = trace::TraceMode::PixelArt;
+    else if (mode == "centerline") opts.mode = trace::TraceMode::Centerline;
     else opts.mode = trace::TraceMode::Color;
 
     if (args.contains("colors")) {

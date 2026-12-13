@@ -378,6 +378,25 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
             update();
             return;
         }
+        // Check if clicking bottom-right resize handle of currently selected object
+        if (selected_id_.is_valid()) {
+            const core::Rect bb = doc_->object_bounds(selected_id_);
+            if (!bb.is_empty()) {
+                const QPointF br_screen = doc_to_screen({bb.right(), bb.bottom()});
+                const double dist_sq =
+                    std::pow(event->position().x() - br_screen.x(), 2) +
+                    std::pow(event->position().y() - br_screen.y(), 2);
+                if (dist_sq <= 64.0) {
+                    if (const auto* obj = doc_->find_object(selected_id_)) {
+                        resizing_object_ = true;
+                        resize_orig_bounds_ = bb;
+                        move_orig_transform_ = obj->transform;
+                        drag_start_doc_ = doc_pt;
+                        return;
+                    }
+                }
+            }
+        }
         set_selected_id(hit);
         if (hit.is_valid()) {
             if (const auto* obj = doc_->find_object(hit)) {
@@ -453,6 +472,23 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
 
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
 
+    if (resizing_object_ && doc_ != nullptr && selected_id_.is_valid()) {
+        if (auto* obj = doc_->find_object_mut(selected_id_)) {
+            const double orig_w = std::max(1.0, resize_orig_bounds_.width);
+            const double orig_h = std::max(1.0, resize_orig_bounds_.height);
+            const double sx = std::max(0.1, (doc_pt.x() - resize_orig_bounds_.x) / orig_w);
+            const double sy = std::max(0.1, (doc_pt.y() - resize_orig_bounds_.y) / orig_h);
+            const core::Transform scale_around =
+                core::Transform::translation(resize_orig_bounds_.x, resize_orig_bounds_.y)
+                    .multiplied(core::Transform::scaling(sx, sy))
+                    .multiplied(
+                        core::Transform::translation(-resize_orig_bounds_.x, -resize_orig_bounds_.y));
+            obj->transform = scale_around.multiplied(move_orig_transform_);
+            update();
+        }
+        return;
+    }
+
     if (moving_object_ && doc_ != nullptr && selected_id_.is_valid()) {
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
             const double dx = doc_pt.x() - drag_start_doc_.x();
@@ -504,6 +540,21 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
     }
 
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
+
+    if (resizing_object_ && selected_id_.is_valid()) {
+        resizing_object_ = false;
+        if (auto* obj = doc_->find_object_mut(selected_id_)) {
+            const core::Transform final_t = obj->transform;
+            obj->transform = move_orig_transform_;
+            if (!(final_t == move_orig_transform_)) {
+                auto cmd = std::make_unique<core::ModifyTransformCommand>(selected_id_, final_t);
+                (void)history_->execute(*doc_, std::move(cmd));
+                emit document_modified();
+            }
+        }
+        update();
+        return;
+    }
 
     if (moving_object_ && selected_id_.is_valid()) {
         moving_object_ = false;

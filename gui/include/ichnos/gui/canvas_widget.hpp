@@ -101,6 +101,8 @@ private:
     QPointF drag_curr_doc_;
     bool dragging_shape_{false};
     bool moving_object_{false};
+    bool resizing_object_{false};
+    core::Rect resize_orig_bounds_{};
     core::Transform move_orig_transform_{};
 
     // Pen tool state

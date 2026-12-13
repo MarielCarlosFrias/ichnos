@@ -274,3 +274,34 @@ TEST_CASE("Primitive detection for rectangles, circles, and corner alignment") {
     CHECK(ichnos::test::approx_equal(snapped[0].y, snapped[1].y, 1e-6));
     CHECK(ichnos::test::approx_equal(snapped[1].x, snapped[2].x, 1e-6));
 }
+
+TEST_CASE("Centerline skeletonization on thin cross stroke") {
+    auto img_res = ImageBuffer::create(48, 48, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+
+    // Draw a 4px-thick '+' cross
+    for (std::uint32_t y = 8; y < 40; ++y) {
+        for (std::uint32_t x = 22; x < 26; ++x) {
+            img.set_pixel(x, y, Color::black());
+        }
+    }
+    for (std::uint32_t y = 22; y < 26; ++y) {
+        for (std::uint32_t x = 8; x < 40; ++x) {
+            img.set_pixel(x, y, Color::black());
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Sketch);
+    opts.mode = TraceMode::Centerline;
+    opts.stroke_width = 3.0;
+    auto res = trace_image(img, opts);
+    REQUIRE(res.has_value());
+    CHECK(res->stats.path_count == 1);
+    CHECK(res->stats.node_count >= 4);
+
+    auto svg_out = write_svg(res->document);
+    REQUIRE(svg_out.has_value());
+    CHECK(svg_out->find("fill=\"none\"") != std::string::npos);
+    CHECK(svg_out->find("stroke-linecap=\"round\"") != std::string::npos);
+}

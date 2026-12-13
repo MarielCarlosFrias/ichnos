@@ -120,6 +120,8 @@ struct CliTraceConfig {
                 cfg.trace_opts.mode = ichnos::trace::TraceMode::Color;
             } else if (v == "sprite") {
                 cfg.trace_opts.mode = ichnos::trace::TraceMode::PixelArt;
+            } else if (v == "centerline") {
+                cfg.trace_opts.mode = ichnos::trace::TraceMode::Centerline;
             } else {
                 err = "Unknown mode: " + std::string(v);
                 return false;
