@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ichnos
+GenericName=SVG Editor & Vectorizer
+Comment=Offline SVG editor, vectorizer, CLI, and MCP server
+Exec=ichnos-gui %F
+Icon=ichnos
+Terminal=false
+Categories=Graphics;VectorGraphics;2DGraphics;
+MimeType=image/svg+xml;image/png;image/jpeg;

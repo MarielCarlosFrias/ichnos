@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(ichnos
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Offline desktop SVG editor, vectorizer, CLI, and MCP server"
     LANGUAGES CXX
 )
@@ -73,3 +73,30 @@ endif()
 if(ICHNOS_BUILD_BENCH)
     add_subdirectory(bench)
 endif()
+
+# Installation & Packaging (.deb via CPack)
+include(GNUInstallDirs)
+install(TARGETS ichnos-cli ichnos-mcp ichnos-gui
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+install(FILES resources/ichnos.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+)
+install(FILES resources/icons/ichnos.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+)
+install(DIRECTORY resources/examples
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
+)
+install(DIRECTORY resources/i18n
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
+)
+
+set(CPACK_PACKAGE_NAME "ichnos")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "100% offline SVG editor, vectorizer, CLI, and MCP server")
+set(CPACK_PACKAGE_CONTACT "Ichnos Contributors <https://github.com/ichnos-svg/ichnos>")
+set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+include(CPack)

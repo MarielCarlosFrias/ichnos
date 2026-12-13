@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <path id="shield" d="M128 20 L216 52 C216 144 176 204 128 236 C80 204 40 144 40 52 Z" fill="#0284c7" stroke="#f1f5f9" stroke-width="6"/>
+  <path id="inner_star" d="M128 70 L141 106 L178 106 L148 128 L159 164 L128 142 L97 164 L108 128 L78 106 L115 106 Z" fill="#f1f5f9"/>
+</svg>

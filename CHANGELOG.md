@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
 ### Added
+- **Phase 11 (Polish, i18n, Packaging & Documentation — v1.0.0):**
+  - Internationalization (`pt-BR` and `en`) via Qt Linguist `.ts` files and `QTranslator` auto-loading.
+  - CMake `install()` rules, `.desktop` entry, CPack `.deb` package generation, and `packaging/build_appimage.sh`.
+  - Sample SVG files in `resources/examples/` and finalized `README.md`.
 - **Phase 10 (Logo Post-Processing, Primitives & GUI Booleans):**
   - `ichnos-geom`: automatic primitive detection (`detect_primitive` for axis-aligned rectangles, circles, and ellipses) and near-axis corner alignment (`snap_near_axis_corners`).
   - `ichnos-trace`: integrated primitive replacement and corner alignment into color logo tracing (`detect_primitives`).

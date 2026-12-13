@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#121316"/>
+      <stop offset="1" stop-color="#1e293b"/>
+    </linearGradient>
+  </defs>
+  <rect id="badge_bg" x="16" y="16" width="224" height="224" rx="40" ry="40" fill="url(#bgGrad)" stroke="#38bdf8" stroke-width="6"/>
+  <path id="trace_curve" d="M56 184 C88 64, 168 192, 200 72" fill="none" stroke="#38bdf8" stroke-width="14" stroke-linecap="round"/>
+  <ellipse id="start_node" cx="56" cy="184" rx="10" ry="10" fill="#f1f5f9"/>
+  <ellipse id="end_node" cx="200" cy="72" rx="10" ry="10" fill="#f1f5f9"/>
+</svg>
