@@ -43,6 +43,12 @@ TEST_CASE("Transform composition and bounds") {
     CHECK(approx_equal(b.y, 20.0));
     CHECK(approx_equal(b.width, 20.0));
     CHECK(approx_equal(b.height, 30.0));
+
+    const Transform rot = Transform::rotation_around(37.0, 15.0, 25.0).multiplied(t);
+    const Point p2 = rot.apply({12.0, -4.0});
+    const Point back = rot.inverted().apply(p2);
+    CHECK(approx_equal(back.x, 12.0, 1e-6));
+    CHECK(approx_equal(back.y, -4.0, 1e-6));
 }
 
 TEST_CASE("PathData SVG d parsing and serialization") {
@@ -120,6 +126,17 @@ TEST_CASE("Document object management and CommandHistory undo/redo") {
     REQUIRE(history.redo(doc).has_value());
     REQUIRE(history.redo(doc).has_value());
     CHECK(std::get<Color>(doc.find_object(box_id)->style.fill) == (Color{0, 255, 0, 255}));
+
+    // Z-order reordering
+    SceneObject second;
+    second.name = "top";
+    second.geometry = EllipseGeometry{10.0, 10.0, 5.0, 5.0};
+    auto second_id = doc.add_object(std::move(second));
+    REQUIRE(second_id.has_value());
+    REQUIRE(doc.reorder_object(box_id, true).has_value());
+    const auto& children_after =
+        std::get<GroupGeometry>(doc.find_object(doc.root_id())->geometry).children;
+    CHECK(children_after.back() == box_id);
 }
 
 int main() {

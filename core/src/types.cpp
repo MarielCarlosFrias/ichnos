@@ -141,6 +141,22 @@ Transform Transform::multiplied(const Transform& rhs) const noexcept {
     };
 }
 
+Transform Transform::inverted() const noexcept {
+    const double det = a * d - b * c;
+    if (std::abs(det) < 1e-12) {
+        return identity();
+    }
+    const double inv = 1.0 / det;
+    return {
+        d * inv,
+        -b * inv,
+        -c * inv,
+        a * inv,
+        (c * f - d * e) * inv,
+        (b * e - a * f) * inv,
+    };
+}
+
 Expected<Color> Color::parse(std::string_view text) {
     const std::string lower = to_lower_ascii(trim_ascii(text));
     if (lower.empty()) {

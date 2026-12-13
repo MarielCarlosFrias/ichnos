@@ -83,6 +83,7 @@ struct Transform {
     [[nodiscard]] Point apply(Point p) const noexcept;
     [[nodiscard]] Rect apply_bounds(const Rect& r) const noexcept;
     [[nodiscard]] Transform multiplied(const Transform& rhs) const noexcept;
+    [[nodiscard]] Transform inverted() const noexcept;
 
     [[nodiscard]] constexpr bool operator==(const Transform&) const = default;
 };

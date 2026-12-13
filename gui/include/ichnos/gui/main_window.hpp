@@ -52,6 +52,7 @@ protected:
 private:
     core::Document doc_;
     core::CommandHistory history_;
+    std::optional<core::SceneObject> clipboard_obj_;
     std::filesystem::path current_path_;
     bool dirty_{false};
 
@@ -109,6 +110,11 @@ private:
     void on_mirror(bool horizontal);
     void on_group_selected();
     void on_ungroup_selected();
+    void on_copy();
+    void on_paste();
+    void on_duplicate();
+    void on_reorder(bool to_front);
+    void on_insert_text();
 };
 
 }  // namespace ichnos::gui

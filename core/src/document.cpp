@@ -104,6 +104,29 @@ Expected<Document::RemovedSubtree> Document::remove_object(ObjectId id) {
     return removed;
 }
 
+Expected<void> Document::reorder_object(ObjectId id, bool to_front) {
+    const SceneObject* target = find_object(id);
+    if (target == nullptr || id == root_id_) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for reordering"});
+    }
+    SceneObject* parent = find_object_mut(target->parent_id);
+    if (parent == nullptr || !parent->is_group()) {
+        return Unexpected(Error{ErrorCode::NotFound, "Parent group not found"});
+    }
+    auto& children = std::get<GroupGeometry>(parent->geometry).children;
+    const auto it = std::find(children.begin(), children.end(), id);
+    if (it == children.end()) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not in parent children"});
+    }
+    children.erase(it);
+    if (to_front) {
+        children.push_back(id);
+    } else {
+        children.insert(children.begin(), id);
+    }
+    return {};
+}
+
 const SceneObject* Document::find_object(ObjectId id) const noexcept {
     const auto it = objects_.find(id.value);
     if (it == objects_.end()) {

@@ -1,17 +1,60 @@
 #include "ichnos/gui/canvas_widget.hpp"
 
+#include <QImage>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <variant>
 
 #include "ichnos/render/render.hpp"
 
 namespace ichnos::gui {
+
+namespace {
+
+[[nodiscard]] QPainterPath build_hit_path(const core::SceneObject& obj) {
+    QPainterPath qp;
+    if (const auto* r = std::get_if<core::RectGeometry>(&obj.geometry)) {
+        if (r->rx > 0.0 || r->ry > 0.0) {
+            qp.addRoundedRect(QRectF(r->x, r->y, r->width, r->height), r->rx, r->ry);
+        } else {
+            qp.addRect(QRectF(r->x, r->y, r->width, r->height));
+        }
+    } else if (const auto* e = std::get_if<core::EllipseGeometry>(&obj.geometry)) {
+        qp.addEllipse(QPointF(e->cx, e->cy), e->rx, e->ry);
+    } else if (const auto* p = std::get_if<core::PathData>(&obj.geometry)) {
+        qp.setFillRule(obj.style.fill_rule == core::FillRule::EvenOdd ? Qt::OddEvenFill
+                                                                      : Qt::WindingFill);
+        for (const auto& seg : p->segments()) {
+            switch (seg.command) {
+                case core::PathCommand::MoveTo:
+                    qp.moveTo(seg.p1.x, seg.p1.y);
+                    break;
+                case core::PathCommand::LineTo:
+                    qp.lineTo(seg.p1.x, seg.p1.y);
+                    break;
+                case core::PathCommand::QuadTo:
+                    qp.quadTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y);
+                    break;
+                case core::PathCommand::CubicTo:
+                    qp.cubicTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, seg.p3.x, seg.p3.y);
+                    break;
+                case core::PathCommand::Close:
+                    qp.closeSubpath();
+                    break;
+            }
+        }
+    }
+    return qp;
+}
+
+}  // namespace
 
 CanvasWidget::CanvasWidget(QWidget* parent) : QWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
@@ -25,7 +68,8 @@ void CanvasWidget::set_document(core::Document* doc, core::CommandHistory* histo
     history_ = history;
     selected_id_ = {};
     secondary_id_ = {};
-    pen_points_.clear();
+    pen_nodes_.clear();
+    pen_dragging_handle_ = false;
     active_node_idx_.reset();
     needs_initial_fit_ = true;
     zoom_to_fit();
@@ -38,16 +82,17 @@ void CanvasWidget::set_tokens(const DesignTokens& tokens) {
 }
 
 void CanvasWidget::set_tool(ToolMode tool) {
-    if (tool_ == ToolMode::Pen && tool != ToolMode::Pen && pen_points_.size() >= 2) {
+    if (tool_ == ToolMode::Pen && tool != ToolMode::Pen && pen_nodes_.size() >= 2) {
         commit_pen_path(false);
     }
-    pen_points_.clear();
+    pen_nodes_.clear();
+    pen_dragging_handle_ = false;
     active_node_idx_.reset();
     tool_ = tool;
     switch (tool_) {
         case ToolMode::Select:
             setCursor(Qt::ArrowCursor);
-            emit status_hint(tr("Select: click object to select, drag to move"));
+            emit status_hint(tr("Select: click to select, Shift+Click for 2nd object, drag corners to resize"));
             break;
         case ToolMode::Rect:
             setCursor(Qt::CrossCursor);
@@ -59,19 +104,19 @@ void CanvasWidget::set_tool(ToolMode tool) {
             break;
         case ToolMode::Line:
             setCursor(Qt::CrossCursor);
-            emit status_hint(tr("Line: drag to draw a straight segment"));
+            emit status_hint(tr("Line: drag to draw (Shift for 45° snap)"));
             break;
         case ToolMode::Pen:
             setCursor(Qt::CrossCursor);
-            emit status_hint(tr("Pen: click to add points, double-click or Enter to finish"));
+            emit status_hint(tr("Pen: click for corner, drag for Bezier curve, double-click or Enter to finish"));
             break;
         case ToolMode::NodeEdit:
             setCursor(Qt::ArrowCursor);
-            emit status_hint(tr("Node Edit: select a path and drag nodes"));
+            emit status_hint(tr("Node Edit: select a path and drag anchor nodes or Bezier handles"));
             break;
         case ToolMode::Eyedropper:
             setCursor(Qt::CrossCursor);
-            emit status_hint(tr("Eyedropper: click to pick fill color"));
+            emit status_hint(tr("Eyedropper: click anywhere on the canvas to sample color"));
             break;
     }
     update();
@@ -145,46 +190,93 @@ QPointF CanvasWidget::maybe_snap(QPointF doc_pt) const noexcept {
             std::round(doc_pt.y() / grid_step_) * grid_step_};
 }
 
-core::ObjectId CanvasWidget::hit_test(core::Point doc_pt) const noexcept {
+QPointF CanvasWidget::constrain_drag(QPointF start, QPointF curr, bool shift) const noexcept {
+    if (!shift) {
+        return curr;
+    }
+    const double dx = curr.x() - start.x();
+    const double dy = curr.y() - start.y();
+    if (tool_ == ToolMode::Rect || tool_ == ToolMode::Ellipse) {
+        const double side = std::max(std::abs(dx), std::abs(dy));
+        return {start.x() + (dx >= 0.0 ? side : -side),
+                start.y() + (dy >= 0.0 ? side : -side)};
+    }
+    if (tool_ == ToolMode::Line) {
+        const double len = std::hypot(dx, dy);
+        if (len < 1e-6) {
+            return curr;
+        }
+        const double ang = std::atan2(dy, dx);
+        constexpr double kStep = std::numbers::pi / 4.0;
+        const double snapped_ang = std::round(ang / kStep) * kStep;
+        return {start.x() + len * std::cos(snapped_ang),
+                start.y() + len * std::sin(snapped_ang)};
+    }
+    return curr;
+}
+
+core::ObjectId CanvasWidget::hit_test(core::Point doc_pt) const {
     if (doc_ == nullptr) {
         return {};
     }
-    const auto* root = doc_->find_object(doc_->root_id());
-    if (root == nullptr) {
+    return hit_test_recursive(doc_->root_id(), doc_pt);
+}
+
+core::ObjectId CanvasWidget::hit_test_recursive(core::ObjectId id, core::Point doc_pt) const {
+    const auto* obj = doc_->find_object(id);
+    if (obj == nullptr || !obj->visible) {
         return {};
     }
-    const auto* grp = std::get_if<core::GroupGeometry>(&root->geometry);
-    if (grp == nullptr) {
-        return {};
-    }
-    // Reverse paint order (top-most first)
-    for (auto it = grp->children.rbegin(); it != grp->children.rend(); ++it) {
-        const core::ObjectId cid = *it;
-        const auto* obj = doc_->find_object(cid);
-        if (obj == nullptr || !obj->visible) {
-            continue;
+    if (const auto* grp = std::get_if<core::GroupGeometry>(&obj->geometry)) {
+        for (auto it = grp->children.rbegin(); it != grp->children.rend(); ++it) {
+            const core::ObjectId hit = hit_test_recursive(*it, doc_pt);
+            if (hit.is_valid()) {
+                return hit;
+            }
         }
-        const core::Rect bb = doc_->object_bounds(cid);
-        const double tol = 4.0 / zoom_;
-        if (doc_pt.x >= bb.x - tol && doc_pt.x <= bb.right() + tol &&
-            doc_pt.y >= bb.y - tol && doc_pt.y <= bb.bottom() + tol) {
-            return cid;
+        return {};
+    }
+
+    const core::Point local_pt = obj->transform.inverted().apply(doc_pt);
+    const QPointF qpt(local_pt.x, local_pt.y);
+    const QPainterPath qp = build_hit_path(*obj);
+    if (!std::holds_alternative<core::NoPaint>(obj->style.fill) && qp.contains(qpt)) {
+        return id;
+    }
+    if (!std::holds_alternative<core::NoPaint>(obj->style.stroke) ||
+        std::holds_alternative<core::NoPaint>(obj->style.fill)) {
+        QPainterPathStroker stroker;
+        stroker.setWidth(std::max(obj->style.stroke_width, 8.0 / zoom_));
+        if (stroker.createStroke(qp).contains(qpt)) {
+            return id;
         }
     }
     return {};
 }
 
 void CanvasWidget::commit_pen_path(bool close_path) {
-    if (doc_ == nullptr || history_ == nullptr || pen_points_.size() < 2) {
-        pen_points_.clear();
+    if (doc_ == nullptr || history_ == nullptr || pen_nodes_.size() < 2) {
+        pen_nodes_.clear();
+        pen_dragging_handle_ = false;
         return;
     }
     core::PathData path;
-    path.move_to(pen_points_.front());
-    for (std::size_t i = 1; i < pen_points_.size(); ++i) {
-        path.line_to(pen_points_[i]);
+    path.move_to(pen_nodes_.front().anchor);
+
+    auto append_seg = [&](const PenNode& prev, const PenNode& cur) {
+        const bool straight = (prev.handle_out == prev.anchor && cur.handle_in == cur.anchor);
+        if (straight) {
+            path.line_to(cur.anchor);
+        } else {
+            path.cubic_to(prev.handle_out, cur.handle_in, cur.anchor);
+        }
+    };
+
+    for (std::size_t i = 1; i < pen_nodes_.size(); ++i) {
+        append_seg(pen_nodes_[i - 1], pen_nodes_[i]);
     }
     if (close_path) {
+        append_seg(pen_nodes_.back(), pen_nodes_.front());
         path.close();
     }
 
@@ -204,7 +296,8 @@ void CanvasWidget::commit_pen_path(bool close_path) {
         }
         emit document_modified();
     }
-    pen_points_.clear();
+    pen_nodes_.clear();
+    pen_dragging_handle_ = false;
     update();
 }
 
@@ -218,7 +311,7 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
 
     const QRectF artboard(pan_.x(), pan_.y(), doc_->width() * zoom_, doc_->height() * zoom_);
 
-    // Subtle artboard shadow & white background
+    // Artboard shadow & white background
     p.fillRect(artboard.translated(3, 3), QColor(0, 0, 0, 60));
     p.fillRect(artboard, Qt::white);
 
@@ -238,7 +331,7 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
         p.restore();
     }
 
-    // Render SVG document (unclipped so objects outside artboard remain visible)
+    // Render SVG document
     p.save();
     p.translate(pan_);
     p.scale(zoom_, zoom_);
@@ -255,7 +348,18 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
     p.setBrush(Qt::NoBrush);
     p.drawRect(artboard);
 
-    // Selection overlay
+    // Secondary selection highlight (for Boolean ops)
+    if (secondary_id_.is_valid() && doc_->find_object(secondary_id_) != nullptr) {
+        const core::Rect bb = doc_->object_bounds(secondary_id_);
+        if (!bb.is_empty()) {
+            const QRectF r(doc_to_screen({bb.x, bb.y}), doc_to_screen({bb.right(), bb.bottom()}));
+            p.setPen(QPen(tokens_.success, 1.5, Qt::DotLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(r);
+        }
+    }
+
+    // Primary selection overlay
     if (selected_id_.is_valid() && doc_->find_object(selected_id_) != nullptr) {
         const core::Rect bb = doc_->object_bounds(selected_id_);
         if (!bb.is_empty()) {
@@ -266,10 +370,10 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
             p.setBrush(Qt::NoBrush);
             p.drawRect(sel_rect);
 
-            // Corner handles
+            // 4 interactive corner handles
             p.setPen(QPen(tokens_.accent_primary, 1.5));
             p.setBrush(tokens_.bg_surface);
-            const double hs = 4.0;
+            const double hs = 4.5;
             for (const QPointF& corner :
                  {sel_rect.topLeft(), sel_rect.topRight(), sel_rect.bottomLeft(),
                   sel_rect.bottomRight()}) {
@@ -277,31 +381,47 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
             }
         }
 
-        // Node edit overlay
+        // NodeEdit overlay: anchors + cubic Bezier control handles
         if (tool_ == ToolMode::NodeEdit) {
             const auto* obj = doc_->find_object(selected_id_);
             if (obj != nullptr) {
                 if (const auto* path = std::get_if<core::PathData>(&obj->geometry)) {
-                    p.setPen(QPen(tokens_.accent_primary, 1.5));
-                    p.setBrush(tokens_.bg_surface);
+                    core::Point cur_anchor{};
                     for (std::size_t i = 0; i < path->segments().size(); ++i) {
                         const auto& seg = path->segments()[i];
                         if (seg.command == core::PathCommand::Close) {
                             continue;
                         }
+                        if (seg.command == core::PathCommand::CubicTo) {
+                            const QPointF a0 = doc_to_screen({obj->transform.apply(cur_anchor).x,
+                                                              obj->transform.apply(cur_anchor).y});
+                            const QPointF c1 = doc_to_screen({obj->transform.apply(seg.p1).x,
+                                                              obj->transform.apply(seg.p1).y});
+                            const QPointF c2 = doc_to_screen({obj->transform.apply(seg.p2).x,
+                                                              obj->transform.apply(seg.p2).y});
+                            const QPointF a1 = doc_to_screen({obj->transform.apply(seg.p3).x,
+                                                              obj->transform.apply(seg.p3).y});
+                            p.setPen(QPen(tokens_.text_muted, 1.0));
+                            p.drawLine(a0, c1);
+                            p.drawLine(a1, c2);
+                            p.setPen(QPen(tokens_.accent_hover, 1.25));
+                            p.setBrush(tokens_.bg_elevated);
+                            p.drawEllipse(c1, 3.5, 3.5);
+                            p.drawEllipse(c2, 3.5, 3.5);
+                        }
                         const core::Point pt =
                             (seg.command == core::PathCommand::CubicTo)
-                                ? obj->transform.apply(seg.p3)
-                                : (seg.command == core::PathCommand::QuadTo
-                                       ? obj->transform.apply(seg.p2)
-                                       : obj->transform.apply(seg.p1));
-                        const QPointF s = doc_to_screen({pt.x, pt.y});
-                        if (active_node_idx_.has_value() && *active_node_idx_ == i) {
-                            p.setBrush(tokens_.accent_primary);
-                        } else {
-                            p.setBrush(tokens_.bg_surface);
-                        }
-                        p.drawEllipse(s, 4.5, 4.5);
+                                ? seg.p3
+                                : (seg.command == core::PathCommand::QuadTo ? seg.p2 : seg.p1);
+                        cur_anchor = pt;
+                        const core::Point wpt = obj->transform.apply(pt);
+                        const QPointF s = doc_to_screen({wpt.x, wpt.y});
+                        const bool is_active = active_node_idx_.has_value() &&
+                                               *active_node_idx_ == i &&
+                                               active_node_part_ == NodePart::Anchor;
+                        p.setPen(QPen(tokens_.accent_primary, 1.5));
+                        p.setBrush(is_active ? tokens_.accent_primary : tokens_.bg_surface);
+                        p.drawRect(QRectF(s.x() - 4.0, s.y() - 4.0, 8.0, 8.0));
                     }
                 }
             }
@@ -310,8 +430,9 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
 
     // Live shape preview while dragging
     if (dragging_shape_) {
+        const QPointF constrained = constrain_drag(drag_start_doc_, drag_curr_doc_, shift_held_);
         const QPointF a = doc_to_screen(drag_start_doc_);
-        const QPointF b = doc_to_screen(drag_curr_doc_);
+        const QPointF b = doc_to_screen(constrained);
         p.setPen(QPen(tokens_.accent_primary, 1.5, Qt::SolidLine));
         p.setBrush(tokens_.accent_subtle);
         if (tool_ == ToolMode::Rect) {
@@ -323,27 +444,57 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
         }
     }
 
-    // Live pen preview
-    if (tool_ == ToolMode::Pen && !pen_points_.empty()) {
+    // Live Pen preview (including Bezier handles)
+    if (tool_ == ToolMode::Pen && !pen_nodes_.empty()) {
         p.setPen(QPen(tokens_.accent_primary, 1.75));
         p.setBrush(Qt::NoBrush);
         QPainterPath preview;
-        const QPointF first_s = doc_to_screen({pen_points_[0].x, pen_points_[0].y});
-        preview.moveTo(first_s);
-        for (std::size_t i = 1; i < pen_points_.size(); ++i) {
-            preview.lineTo(doc_to_screen({pen_points_[i].x, pen_points_[i].y}));
+        preview.moveTo(doc_to_screen({pen_nodes_[0].anchor.x, pen_nodes_[0].anchor.y}));
+        for (std::size_t i = 1; i < pen_nodes_.size(); ++i) {
+            const auto& prev = pen_nodes_[i - 1];
+            const auto& cur = pen_nodes_[i];
+            if (prev.handle_out == prev.anchor && cur.handle_in == cur.anchor) {
+                preview.lineTo(doc_to_screen({cur.anchor.x, cur.anchor.y}));
+            } else {
+                preview.cubicTo(doc_to_screen({prev.handle_out.x, prev.handle_out.y}),
+                                doc_to_screen({cur.handle_in.x, cur.handle_in.y}),
+                                doc_to_screen({cur.anchor.x, cur.anchor.y}));
+            }
         }
-        preview.lineTo(doc_to_screen(drag_curr_doc_));
+        if (!pen_dragging_handle_) {
+            const auto& last = pen_nodes_.back();
+            const QPointF cursor_s = doc_to_screen(drag_curr_doc_);
+            if (last.handle_out == last.anchor) {
+                preview.lineTo(cursor_s);
+            } else {
+                preview.cubicTo(doc_to_screen({last.handle_out.x, last.handle_out.y}), cursor_s,
+                                cursor_s);
+            }
+        }
         p.drawPath(preview);
-        p.setBrush(tokens_.bg_surface);
-        for (const auto& pt : pen_points_) {
-            p.drawEllipse(doc_to_screen({pt.x, pt.y}), 4.0, 4.0);
+
+        for (const auto& node : pen_nodes_) {
+            const QPointF a = doc_to_screen({node.anchor.x, node.anchor.y});
+            if (!(node.handle_out == node.anchor)) {
+                const QPointF ho = doc_to_screen({node.handle_out.x, node.handle_out.y});
+                const QPointF hi = doc_to_screen({node.handle_in.x, node.handle_in.y});
+                p.setPen(QPen(tokens_.text_muted, 1.0));
+                p.drawLine(hi, ho);
+                p.setBrush(tokens_.bg_elevated);
+                p.drawEllipse(hi, 3.0, 3.0);
+                p.drawEllipse(ho, 3.0, 3.0);
+            }
+            p.setPen(QPen(tokens_.accent_primary, 1.5));
+            p.setBrush(tokens_.bg_surface);
+            p.drawRect(QRectF(a.x() - 3.5, a.y() - 3.5, 7.0, 7.0));
         }
     }
 }
 
 void CanvasWidget::mousePressEvent(QMouseEvent* event) {
     last_mouse_pos_ = event->position();
+    shift_held_ = (event->modifiers() & Qt::ShiftModifier) != 0;
+
     if (event->button() == Qt::MiddleButton ||
         (event->button() == Qt::LeftButton && space_held_)) {
         panning_ = true;
@@ -358,45 +509,65 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
 
     if (tool_ == ToolMode::Eyedropper) {
-        const auto hit = hit_test({doc_pt.x(), doc_pt.y()});
-        if (hit.is_valid()) {
-            if (const auto* obj = doc_->find_object(hit)) {
-                if (const auto* col = std::get_if<core::Color>(&obj->style.fill)) {
-                    active_fill_ = *col;
-                    emit color_picked(*col);
-                }
-            }
+        // Sample exact rendered pixel color at cursor
+        QImage sample(1, 1, QImage::Format_ARGB32_Premultiplied);
+        sample.fill(Qt::white);
+        QPainter sp(&sample);
+        sp.translate(-event->position() + pan_);
+        sp.scale(zoom_, zoom_);
+        const auto& vb = doc_->view_box();
+        if (vb.width > 0.0 && vb.height > 0.0) {
+            sp.scale(doc_->width() / vb.width, doc_->height() / vb.height);
+            sp.translate(-vb.min_x, -vb.min_y);
         }
+        render::render_to_painter(sp, *doc_);
+        sp.end();
+        const QColor qc = sample.pixelColor(0, 0);
+        const core::Color picked{static_cast<std::uint8_t>(qc.red()),
+                                 static_cast<std::uint8_t>(qc.green()),
+                                 static_cast<std::uint8_t>(qc.blue()),
+                                 static_cast<std::uint8_t>(qc.alpha())};
+        active_fill_ = picked;
+        emit color_picked(picked);
         return;
     }
 
     if (tool_ == ToolMode::Select) {
-        const auto hit = hit_test({doc_pt.x(), doc_pt.y()});
-        if ((event->modifiers() & Qt::ShiftModifier) != 0 && hit.is_valid() &&
-            selected_id_.is_valid() && hit != selected_id_) {
-            secondary_id_ = hit;
-            emit status_hint(tr("2 objects selected — ready for Boolean operation"));
-            update();
-            return;
-        }
-        // Check if clicking bottom-right resize handle of currently selected object
+        // Check all 4 corner resize handles of selected object
         if (selected_id_.is_valid()) {
             const core::Rect bb = doc_->object_bounds(selected_id_);
             if (!bb.is_empty()) {
-                const QPointF br_screen = doc_to_screen({bb.right(), bb.bottom()});
-                const double dist_sq =
-                    std::pow(event->position().x() - br_screen.x(), 2) +
-                    std::pow(event->position().y() - br_screen.y(), 2);
-                if (dist_sq <= 64.0) {
-                    if (const auto* obj = doc_->find_object(selected_id_)) {
-                        resizing_object_ = true;
-                        resize_orig_bounds_ = bb;
-                        move_orig_transform_ = obj->transform;
-                        drag_start_doc_ = doc_pt;
-                        return;
+                const struct {
+                    ResizeCorner corner;
+                    QPointF pt;
+                } handles[4]{
+                    {ResizeCorner::TopLeft, doc_to_screen({bb.x, bb.y})},
+                    {ResizeCorner::TopRight, doc_to_screen({bb.right(), bb.y})},
+                    {ResizeCorner::BottomLeft, doc_to_screen({bb.x, bb.bottom()})},
+                    {ResizeCorner::BottomRight, doc_to_screen({bb.right(), bb.bottom()})},
+                };
+                for (const auto& h : handles) {
+                    const double dx = event->position().x() - h.pt.x();
+                    const double dy = event->position().y() - h.pt.y();
+                    if (dx * dx + dy * dy <= 64.0) {
+                        if (const auto* obj = doc_->find_object(selected_id_)) {
+                            resize_corner_ = h.corner;
+                            resize_orig_bounds_ = bb;
+                            move_orig_transform_ = obj->transform;
+                            drag_start_doc_ = doc_pt;
+                            return;
+                        }
                     }
                 }
             }
+        }
+
+        const auto hit = hit_test({doc_pt.x(), doc_pt.y()});
+        if (shift_held_ && hit.is_valid() && selected_id_.is_valid() && hit != selected_id_) {
+            secondary_id_ = hit;
+            emit status_hint(tr("2 objects selected — ready for Boolean or Group operation"));
+            update();
+            return;
         }
         set_selected_id(hit);
         if (hit.is_valid()) {
@@ -413,21 +584,42 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
         const auto* obj = doc_->find_object(selected_id_);
         if (obj != nullptr) {
             if (const auto* path = std::get_if<core::PathData>(&obj->geometry)) {
-                const double tol = 8.0 / zoom_;
+                const double tol_sq = (8.0 / zoom_) * (8.0 / zoom_);
+                auto hit_pt = [&](core::Point local_p) -> bool {
+                    const core::Point wp = obj->transform.apply(local_p);
+                    const double dx = wp.x - doc_pt.x();
+                    const double dy = wp.y - doc_pt.y();
+                    return (dx * dx + dy * dy) <= tol_sq;
+                };
+
                 for (std::size_t i = 0; i < path->segments().size(); ++i) {
                     const auto& seg = path->segments()[i];
                     if (seg.command == core::PathCommand::Close) {
                         continue;
                     }
-                    const core::Point pt =
+                    if (seg.command == core::PathCommand::CubicTo) {
+                        if (hit_pt(seg.p1)) {
+                            active_node_idx_ = i;
+                            active_node_part_ = NodePart::Ctrl1;
+                            node_orig_path_ = *path;
+                            update();
+                            return;
+                        }
+                        if (hit_pt(seg.p2)) {
+                            active_node_idx_ = i;
+                            active_node_part_ = NodePart::Ctrl2;
+                            node_orig_path_ = *path;
+                            update();
+                            return;
+                        }
+                    }
+                    const core::Point anchor =
                         (seg.command == core::PathCommand::CubicTo)
                             ? seg.p3
                             : (seg.command == core::PathCommand::QuadTo ? seg.p2 : seg.p1);
-                    const core::Point world_pt = obj->transform.apply(pt);
-                    const double dx = world_pt.x - doc_pt.x();
-                    const double dy = world_pt.y - doc_pt.y();
-                    if (dx * dx + dy * dy <= tol * tol) {
+                    if (hit_pt(anchor)) {
                         active_node_idx_ = i;
+                        active_node_part_ = NodePart::Anchor;
                         node_orig_path_ = *path;
                         update();
                         return;
@@ -439,16 +631,26 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
     }
 
     if (tool_ == ToolMode::Pen) {
-        if (pen_points_.size() >= 3) {
+        if (pen_nodes_.size() >= 3) {
             const double tol = 8.0 / zoom_;
-            const double dx = pen_points_.front().x - doc_pt.x();
-            const double dy = pen_points_.front().y - doc_pt.y();
+            const double dx = pen_nodes_.front().anchor.x - doc_pt.x();
+            const double dy = pen_nodes_.front().anchor.y - doc_pt.y();
             if (dx * dx + dy * dy <= tol * tol) {
                 commit_pen_path(true);
                 return;
             }
         }
-        pen_points_.push_back({doc_pt.x(), doc_pt.y()});
+        // Avoid adding a duplicate point on the 2nd press of a double-click
+        if (!pen_nodes_.empty()) {
+            const double dx = pen_nodes_.back().anchor.x - doc_pt.x();
+            const double dy = pen_nodes_.back().anchor.y - doc_pt.y();
+            if (dx * dx + dy * dy <= (2.0 / zoom_) * (2.0 / zoom_)) {
+                return;
+            }
+        }
+        const core::Point pt{doc_pt.x(), doc_pt.y()};
+        pen_nodes_.push_back({pt, pt, pt});
+        pen_dragging_handle_ = true;
         drag_curr_doc_ = doc_pt;
         update();
         return;
@@ -463,6 +665,8 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
 }
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
+    shift_held_ = (event->modifiers() & Qt::ShiftModifier) != 0;
+
     if (panning_) {
         const QPointF delta = event->position() - last_mouse_pos_;
         pan_ += delta;
@@ -473,17 +677,49 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
 
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
 
-    if (resizing_object_ && doc_ != nullptr && selected_id_.is_valid()) {
+    if (resize_corner_ != ResizeCorner::None && doc_ != nullptr && selected_id_.is_valid()) {
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
             const double orig_w = std::max(1.0, resize_orig_bounds_.width);
             const double orig_h = std::max(1.0, resize_orig_bounds_.height);
-            const double sx = std::max(0.1, (doc_pt.x() - resize_orig_bounds_.x) / orig_w);
-            const double sy = std::max(0.1, (doc_pt.y() - resize_orig_bounds_.y) / orig_h);
+            double anchor_x = resize_orig_bounds_.x;
+            double anchor_y = resize_orig_bounds_.y;
+            double new_w = orig_w;
+            double new_h = orig_h;
+
+            switch (resize_corner_) {
+                case ResizeCorner::BottomRight:
+                    anchor_x = resize_orig_bounds_.x;
+                    anchor_y = resize_orig_bounds_.y;
+                    new_w = std::max(2.0, doc_pt.x() - anchor_x);
+                    new_h = std::max(2.0, doc_pt.y() - anchor_y);
+                    break;
+                case ResizeCorner::TopLeft:
+                    anchor_x = resize_orig_bounds_.right();
+                    anchor_y = resize_orig_bounds_.bottom();
+                    new_w = std::max(2.0, anchor_x - doc_pt.x());
+                    new_h = std::max(2.0, anchor_y - doc_pt.y());
+                    break;
+                case ResizeCorner::TopRight:
+                    anchor_x = resize_orig_bounds_.x;
+                    anchor_y = resize_orig_bounds_.bottom();
+                    new_w = std::max(2.0, doc_pt.x() - anchor_x);
+                    new_h = std::max(2.0, anchor_y - doc_pt.y());
+                    break;
+                case ResizeCorner::BottomLeft:
+                    anchor_x = resize_orig_bounds_.right();
+                    anchor_y = resize_orig_bounds_.y;
+                    new_w = std::max(2.0, anchor_x - doc_pt.x());
+                    new_h = std::max(2.0, doc_pt.y() - anchor_y);
+                    break;
+                case ResizeCorner::None:
+                    break;
+            }
+            const double sx = new_w / orig_w;
+            const double sy = new_h / orig_h;
             const core::Transform scale_around =
-                core::Transform::translation(resize_orig_bounds_.x, resize_orig_bounds_.y)
+                core::Transform::translation(anchor_x, anchor_y)
                     .multiplied(core::Transform::scaling(sx, sy))
-                    .multiplied(
-                        core::Transform::translation(-resize_orig_bounds_.x, -resize_orig_bounds_.y));
+                    .multiplied(core::Transform::translation(-anchor_x, -anchor_y));
             obj->transform = scale_around.multiplied(move_orig_transform_);
             update();
         }
@@ -506,9 +742,15 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
                 auto segs = path->segments();
                 if (*active_node_idx_ < segs.size()) {
                     auto& seg = segs[*active_node_idx_];
-                    const core::Point local_pt{doc_pt.x() - obj->transform.e,
-                                               doc_pt.y() - obj->transform.f};
-                    if (seg.command == core::PathCommand::CubicTo) {
+                    const core::Point local_pt =
+                        obj->transform.inverted().apply({doc_pt.x(), doc_pt.y()});
+                    if (active_node_part_ == NodePart::Ctrl1 &&
+                        seg.command == core::PathCommand::CubicTo) {
+                        seg.p1 = local_pt;
+                    } else if (active_node_part_ == NodePart::Ctrl2 &&
+                               seg.command == core::PathCommand::CubicTo) {
+                        seg.p2 = local_pt;
+                    } else if (seg.command == core::PathCommand::CubicTo) {
                         seg.p3 = local_pt;
                     } else if (seg.command == core::PathCommand::QuadTo) {
                         seg.p2 = local_pt;
@@ -523,13 +765,23 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
 
-    if (dragging_shape_ || (tool_ == ToolMode::Pen && !pen_points_.empty())) {
+    if (tool_ == ToolMode::Pen && pen_dragging_handle_ && !pen_nodes_.empty()) {
+        auto& node = pen_nodes_.back();
+        node.handle_out = {doc_pt.x(), doc_pt.y()};
+        node.handle_in = {2.0 * node.anchor.x - doc_pt.x(), 2.0 * node.anchor.y - doc_pt.y()};
+        update();
+        return;
+    }
+
+    if (dragging_shape_ || (tool_ == ToolMode::Pen && !pen_nodes_.empty())) {
         drag_curr_doc_ = doc_pt;
         update();
     }
 }
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
+    shift_held_ = (event->modifiers() & Qt::ShiftModifier) != 0;
+
     if (panning_) {
         panning_ = false;
         set_tool(tool_);
@@ -540,10 +792,16 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
         return;
     }
 
+    if (tool_ == ToolMode::Pen && pen_dragging_handle_) {
+        pen_dragging_handle_ = false;
+        update();
+        return;
+    }
+
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
 
-    if (resizing_object_ && selected_id_.is_valid()) {
-        resizing_object_ = false;
+    if (resize_corner_ != ResizeCorner::None && selected_id_.is_valid()) {
+        resize_corner_ = ResizeCorner::None;
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
             const core::Transform final_t = obj->transform;
             obj->transform = move_orig_transform_;
@@ -589,7 +847,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
 
     if (dragging_shape_) {
         dragging_shape_ = false;
-        drag_curr_doc_ = doc_pt;
+        drag_curr_doc_ = constrain_drag(drag_start_doc_, doc_pt, shift_held_);
         const QRectF r = QRectF(drag_start_doc_, drag_curr_doc_).normalized();
         if (tool_ == ToolMode::Rect && r.width() >= 2.0 && r.height() >= 2.0) {
             core::SceneObject obj;
@@ -650,6 +908,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
 
 void CanvasWidget::mouseDoubleClickEvent(QMouseEvent* event) {
     if (tool_ == ToolMode::Pen && event->button() == Qt::LeftButton) {
+        pen_dragging_handle_ = false;
         commit_pen_path(false);
     }
 }
@@ -665,6 +924,10 @@ void CanvasWidget::wheelEvent(QWheelEvent* event) {
 }
 
 void CanvasWidget::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Shift) {
+        shift_held_ = true;
+        update();
+    }
     if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
         space_held_ = true;
         setCursor(Qt::OpenHandCursor);
@@ -676,7 +939,8 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event) {
             return;
         }
         if (event->key() == Qt::Key_Escape) {
-            pen_points_.clear();
+            pen_nodes_.clear();
+            pen_dragging_handle_ = false;
             update();
             return;
         }
@@ -685,6 +949,10 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event) {
 }
 
 void CanvasWidget::keyReleaseEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Shift) {
+        shift_held_ = false;
+        update();
+    }
     if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
         space_held_ = false;
         set_tool(tool_);

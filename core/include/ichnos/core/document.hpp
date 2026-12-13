@@ -80,6 +80,9 @@ public:
 
     [[nodiscard]] Expected<RemovedSubtree> remove_object(ObjectId id);
 
+    /// Moves an object to the front (top) or back (bottom) of its parent group's paint order.
+    [[nodiscard]] Expected<void> reorder_object(ObjectId id, bool to_front);
+
     [[nodiscard]] const SceneObject* find_object(ObjectId id) const noexcept;
     [[nodiscard]] SceneObject* find_object_mut(ObjectId id) noexcept;
 

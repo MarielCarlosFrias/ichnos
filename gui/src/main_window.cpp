@@ -5,6 +5,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
+#include <QInputDialog>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -153,6 +154,11 @@ void MainWindow::setup_actions() {
     act_undo_->setEnabled(false);
     act_redo_->setEnabled(false);
     edit_menu->addSeparator();
+    register_action(edit_menu->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::on_copy));
+    register_action(edit_menu->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::on_paste));
+    register_action(edit_menu->addAction(tr("D&uplicate"), QKeySequence(Qt::CTRL | Qt::Key_D), this,
+                                         &MainWindow::on_duplicate));
+    edit_menu->addSeparator();
     act_delete_ = register_action(edit_menu->addAction(tr("&Delete Selected"),
                                                        QKeySequence::Delete, this,
                                                        &MainWindow::on_delete_selected));
@@ -205,6 +211,14 @@ void MainWindow::setup_actions() {
                                         &MainWindow::on_group_selected));
     register_action(obj_menu->addAction(tr("&Ungroup"), this,
                                         &MainWindow::on_ungroup_selected));
+    obj_menu->addSeparator();
+    register_action(obj_menu->addAction(tr("Bring to &Front"), this,
+                                        [this]() { on_reorder(true); }));
+    register_action(obj_menu->addAction(tr("Send to &Back"), this,
+                                        [this]() { on_reorder(false); }));
+    obj_menu->addSeparator();
+    register_action(obj_menu->addAction(tr("Insert &Text (as Curves)..."), this,
+                                        &MainWindow::on_insert_text));
 
     // Tools
     tool_group_ = new QActionGroup(this);
@@ -579,6 +593,91 @@ void MainWindow::on_ungroup_selected() {
     }
     canvas_->set_selected_id({});
     sync_after_edit();
+}
+
+void MainWindow::on_copy() {
+    const core::ObjectId sel = canvas_->selected_id();
+    if (const auto* obj = doc_.find_object(sel); obj != nullptr && !obj->is_group()) {
+        clipboard_obj_ = *obj;
+        hint_label_->setText(tr("Copied object"));
+    }
+}
+
+void MainWindow::on_paste() {
+    if (!clipboard_obj_.has_value()) {
+        return;
+    }
+    core::SceneObject copy = *clipboard_obj_;
+    copy.id = {};
+    copy.name += "_copy";
+    copy.transform = core::Transform::translation(16.0, 16.0).multiplied(copy.transform);
+    auto cmd = std::make_unique<core::AddObjectCommand>(std::move(copy));
+    const auto* cmd_ptr = cmd.get();
+    if (history_.execute(doc_, std::move(cmd))) {
+        canvas_->set_selected_id(cmd_ptr->created_id());
+        sync_after_edit();
+    }
+}
+
+void MainWindow::on_duplicate() {
+    on_copy();
+    on_paste();
+}
+
+void MainWindow::on_reorder(bool to_front) {
+    const core::ObjectId sel = canvas_->selected_id();
+    if (!sel.is_valid()) {
+        return;
+    }
+    if (doc_.reorder_object(sel, to_front)) {
+        sync_after_edit();
+    }
+}
+
+void MainWindow::on_insert_text() {
+    bool ok = false;
+    const QString text = QInputDialog::getText(this, tr("Insert Text"), tr("Text:"),
+                                               QLineEdit::Normal, tr("Ichnos"), &ok);
+    if (!ok || text.isEmpty()) {
+        return;
+    }
+    QFont font("Sans");
+    font.setPixelSize(48);
+    QPainterPath qp;
+    qp.addText(QPointF(40.0, 120.0), font, text);
+
+    core::PathData pd;
+    const int n = qp.elementCount();
+    int i = 0;
+    while (i < n) {
+        const auto el = qp.elementAt(i);
+        if (el.type == QPainterPath::MoveToElement) {
+            pd.move_to({el.x, el.y});
+            ++i;
+        } else if (el.type == QPainterPath::LineToElement) {
+            pd.line_to({el.x, el.y});
+            ++i;
+        } else if (el.type == QPainterPath::CurveToElement && i + 2 < n) {
+            const auto c2 = qp.elementAt(i + 1);
+            const auto end = qp.elementAt(i + 2);
+            pd.cubic_to({el.x, el.y}, {c2.x, c2.y}, {end.x, end.y});
+            i += 3;
+        } else {
+            ++i;
+        }
+    }
+
+    core::SceneObject obj;
+    obj.name = "text_" + std::to_string(doc_.object_count());
+    obj.style.fill = core::Color{56, 189, 248, 255};
+    obj.style.stroke = core::NoPaint{};
+    obj.geometry = std::move(pd);
+    auto cmd = std::make_unique<core::AddObjectCommand>(std::move(obj));
+    const auto* cmd_ptr = cmd.get();
+    if (history_.execute(doc_, std::move(cmd))) {
+        canvas_->set_selected_id(cmd_ptr->created_id());
+        sync_after_edit();
+    }
 }
 
 void MainWindow::on_mirror(bool horizontal) {
