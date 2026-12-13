@@ -43,6 +43,10 @@ struct TraceOptions {
     double denoise_strength{0.0};  ///< 0.0 = off, (0.0..1.0] = light edge-preserving denoise.
     bool stack_gapless{true};      ///< Sort color layers largest-first for gapless stacking.
 
+    // Pixel art / sprite options
+    std::uint32_t pixel_scale{0};  ///< 0 = auto-detect upscaled sprite grid; >=1 = explicit scale.
+    bool pixel_scale2x{false};     ///< Apply Scale2x (EPX) smoothing before merging rectangles.
+
     // Curve fitting options
     double rdp_epsilon{0.75};
     double bezier_max_error{1.2};
@@ -74,6 +78,12 @@ using ProgressCallback = std::function<void(double)>;
 /// Supports cooperative cancellation via cancel_flag and progress updates in [0.0, 1.0].
 [[nodiscard]] core::Expected<TraceResult> trace_image(
     const ImageBuffer& image, const TraceOptions& options = {},
+    const std::atomic<bool>* cancel_flag = nullptr, const ProgressCallback& progress = {});
+
+/// Splits a spritesheet into individual sprite frames (separated by transparent gutters)
+/// and vectorizes each frame into its own deterministic core::Document.
+[[nodiscard]] core::Expected<std::vector<TraceResult>> trace_spritesheet(
+    const ImageBuffer& sheet, const TraceOptions& options = {},
     const std::atomic<bool>* cancel_flag = nullptr, const ProgressCallback& progress = {});
 
 }  // namespace ichnos::trace

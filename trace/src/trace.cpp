@@ -9,6 +9,7 @@
 
 #include "contour.hpp"
 #include "ichnos/geom/geom.hpp"
+#include "pixel_art.hpp"
 #include "quantize.hpp"
 
 namespace ichnos::trace {
@@ -304,6 +305,90 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
     return result;
 }
 
+core::Expected<TraceResult> trace_pixel_art(const ImageBuffer& image, const TraceOptions& options,
+                                            const std::atomic<bool>* cancel_flag,
+                                            const ProgressCallback& progress,
+                                            std::chrono::steady_clock::time_point start_time) {
+    report_progress(progress, 0.05);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+
+    const std::uint32_t scale =
+        (options.pixel_scale >= 1U) ? options.pixel_scale : detail::detect_pixel_scale(image);
+
+    auto grid_res = detail::downsample_grid(image, scale);
+    if (!grid_res) {
+        return core::Unexpected(grid_res.error());
+    }
+    ImageBuffer grid = std::move(*grid_res);
+    double unit_scale = static_cast<double>(scale);
+
+    if (options.pixel_scale2x) {
+        auto s2x_res = detail::apply_scale2x(grid);
+        if (!s2x_res) {
+            return core::Unexpected(s2x_res.error());
+        }
+        grid = std::move(*s2x_res);
+        unit_scale *= 0.5;
+    }
+
+    report_progress(progress, 0.35);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+
+    const auto color_groups = detail::extract_merged_rects(grid, unit_scale, cancel_flag);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+
+    report_progress(progress, 0.70);
+
+    TraceResult result;
+    const double w = static_cast<double>(image.width());
+    const double h = static_cast<double>(image.height());
+    result.document.set_dimensions(w, h, {0.0, 0.0, w, h});
+
+    std::size_t rect_count = 0;
+    for (std::size_t g = 0; g < color_groups.size(); ++g) {
+        const auto& grp_data = color_groups[g];
+        core::SceneObject grp;
+        grp.name = "color_" + grp_data.color.to_hex();
+        grp.geometry = core::GroupGeometry{};
+        auto grp_res = result.document.add_object(std::move(grp));
+        if (!grp_res) {
+            return core::Unexpected(grp_res.error());
+        }
+
+        for (std::size_t r = 0; r < grp_data.rects.size(); ++r) {
+            if (rect_count * 4U >= options.max_nodes) {
+                break;
+            }
+            core::SceneObject rect_obj;
+            rect_obj.name = "px_" + std::to_string(rect_count);
+            rect_obj.style.fill = grp_data.color;
+            rect_obj.style.stroke = core::NoPaint{};
+            rect_obj.style.shape_rendering_crisp = true;
+            rect_obj.geometry = grp_data.rects[r];
+            auto add_res = result.document.add_object(std::move(rect_obj), *grp_res);
+            if (!add_res) {
+                return core::Unexpected(add_res.error());
+            }
+            ++rect_count;
+        }
+    }
+
+    result.stats.path_count = rect_count;
+    result.stats.node_count = rect_count * 4U;
+    result.stats.color_count = color_groups.size();
+    const auto end_time = std::chrono::steady_clock::now();
+    result.stats.elapsed_ms =
+        std::chrono::duration<double, std::milli>(end_time - start_time).count();
+    report_progress(progress, 1.0);
+    return result;
+}
+
 }  // namespace
 
 TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
@@ -355,12 +440,54 @@ core::Expected<TraceResult> trace_image(const ImageBuffer& image, const TraceOpt
         case TraceMode::Color:
             return trace_color(image, options, cancel_flag, progress, start_time);
         case TraceMode::PixelArt:
+            return trace_pixel_art(image, options, cancel_flag, progress, start_time);
         case TraceMode::Centerline:
             return core::Unexpected(core::Error{
                 core::ErrorCode::UnsupportedFeature,
                 "Requested trace mode will be enabled in the next phase"});
     }
     return core::Unexpected(core::Error{core::ErrorCode::InvalidArgument, "Unknown trace mode"});
+}
+
+core::Expected<std::vector<TraceResult>> trace_spritesheet(
+    const ImageBuffer& sheet, const TraceOptions& options, const std::atomic<bool>* cancel_flag,
+    const ProgressCallback& progress) {
+    if (sheet.empty()) {
+        return core::Unexpected(
+            core::Error{core::ErrorCode::InvalidArgument, "Input spritesheet is empty"});
+    }
+    report_progress(progress, 0.05);
+
+    auto frames_res = detail::detect_sprite_frames(sheet, cancel_flag);
+    if (!frames_res) {
+        return core::Unexpected(frames_res.error());
+    }
+
+    std::vector<TraceResult> results;
+    results.reserve(frames_res->size());
+
+    TraceOptions frame_opts = options;
+    frame_opts.mode = TraceMode::PixelArt;
+
+    const std::size_t count = frames_res->size();
+    for (std::size_t i = 0; i < count; ++i) {
+        if (is_cancelled(cancel_flag)) {
+            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+        }
+        auto crop_res = detail::crop_image(sheet, (*frames_res)[i]);
+        if (!crop_res) {
+            return core::Unexpected(crop_res.error());
+        }
+        auto traced = trace_image(*crop_res, frame_opts, cancel_flag);
+        if (!traced) {
+            return core::Unexpected(traced.error());
+        }
+        results.push_back(std::move(*traced));
+        report_progress(progress, 0.1 + 0.9 * (static_cast<double>(i + 1) / static_cast<double>(count)));
+    }
+
+    report_progress(progress, 1.0);
+    return results;
 }
 
 }  // namespace ichnos::trace

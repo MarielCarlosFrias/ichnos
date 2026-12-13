@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 4 (Pixel Art & Spritesheet Tracing):**
+  - Automatic upscaled sprite grid detection (`detect_pixel_scale`) and downsampling to native pixel grid.
+  - Greedy maximal-rectangle merging per color (`extract_merged_rects`) emitting crisp `<rect>` elements with `shape-rendering="crispEdges"`.
+  - Optional Scale2x (EPX) edge-directed pixel-art smoothing (`pixel_scale2x`).
+  - Automatic spritesheet frame detection and splitting (`trace_spritesheet`) into one SVG `Document` per frame.
+  - Unit tests for Pixel Art grid detection, rectangle merging, Scale2x, and spritesheet splitting under ASan/UBSan.
 - **Phase 3 (Color Tracing):**
   - Deterministic 15-bit histogram Median Cut + Lloyd k-means color quantization (`quantize_colors`) with automatic color count detection (`auto_colors`) and transparency preservation.
   - Light edge-preserving 3x3 denoise (`denoise_rgba`) and gapless color-grouped layering (`color_#rrggbb` groups ordered largest-first).

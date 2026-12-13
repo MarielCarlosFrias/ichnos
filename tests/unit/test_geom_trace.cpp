@@ -182,3 +182,66 @@ TEST_CASE("Color trace with transparency, auto-colors, grouping, and determinism
     REQUIRE(svg1.has_value() && svg2.has_value());
     CHECK(*svg1 == *svg2);
 }
+
+TEST_CASE("PixelArt upscaled grid detection, crispEdges, Scale2x, and spritesheet splitting") {
+    // Create a 4x4 sprite upscaled 4x -> 16x16
+    auto img_res = ImageBuffer::create(16, 16, Color::transparent());
+    REQUIRE(img_res.has_value());
+    ImageBuffer sprite = std::move(*img_res);
+
+    auto paint_block = [&](std::uint32_t gx, std::uint32_t gy, Color c) {
+        for (std::uint32_t dy = 0; dy < 4; ++dy) {
+            for (std::uint32_t dx = 0; dx < 4; ++dx) {
+                sprite.set_pixel(gx * 4 + dx, gy * 4 + dy, c);
+            }
+        }
+    };
+
+    // 2x2 red block + 2x1 blue bar
+    paint_block(0, 0, Color{255, 0, 0, 255});
+    paint_block(1, 0, Color{255, 0, 0, 255});
+    paint_block(0, 1, Color{255, 0, 0, 255});
+    paint_block(1, 1, Color{255, 0, 0, 255});
+    paint_block(2, 2, Color{0, 0, 255, 255});
+    paint_block(3, 2, Color{0, 0, 255, 255});
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Sprite);
+    auto res = trace_image(sprite, opts);
+    REQUIRE(res.has_value());
+    CHECK(res->stats.color_count == 2);
+    // 2x2 red merges into 1 rect, 2x1 blue merges into 1 rect -> 2 rects total!
+    CHECK(res->stats.path_count == 2);
+
+    auto svg_out = write_svg(res->document);
+    REQUIRE(svg_out.has_value());
+    CHECK(svg_out->find("shape-rendering=\"crispEdges\"") != std::string::npos);
+
+    // Scale2x option produces valid SVG
+    opts.pixel_scale2x = true;
+    auto res_s2x = trace_image(sprite, opts);
+    REQUIRE(res_s2x.has_value());
+    CHECK(res_s2x->stats.color_count == 2);
+
+    // Spritesheet with 2 separated frames
+    auto sheet_res = ImageBuffer::create(20, 8, Color::transparent());
+    REQUIRE(sheet_res.has_value());
+    ImageBuffer sheet = std::move(*sheet_res);
+    // Frame 1 at (1..4, 1..4)
+    for (std::uint32_t y = 1; y <= 4; ++y) {
+        for (std::uint32_t x = 1; x <= 4; ++x) {
+            sheet.set_pixel(x, y, Color{255, 128, 0, 255});
+        }
+    }
+    // Frame 2 at (12..16, 2..5)
+    for (std::uint32_t y = 2; y <= 5; ++y) {
+        for (std::uint32_t x = 12; x <= 16; ++x) {
+            sheet.set_pixel(x, y, Color{0, 200, 100, 255});
+        }
+    }
+
+    auto frames = trace_spritesheet(sheet, TraceOptions::from_preset(TracePreset::Sprite));
+    REQUIRE(frames.has_value());
+    REQUIRE(frames->size() == 2);
+    CHECK(ichnos::test::approx_equal((*frames)[0].document.width(), 4.0));
+    CHECK(ichnos::test::approx_equal((*frames)[1].document.width(), 5.0));
+}
