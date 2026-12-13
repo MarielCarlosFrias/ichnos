@@ -247,6 +247,10 @@ core::Expected<trace::ImageBuffer> load_raster_image(const std::filesystem::path
     return trace::ImageBuffer::from_rgba(w, h, std::move(buf));
 }
 
+void render_to_painter(QPainter& painter, const core::Document& doc) {
+    render_object(painter, doc, doc.root_id());
+}
+
 core::Expected<void> save_png(const trace::ImageBuffer& image, const std::filesystem::path& path) {
     if (image.empty() || path.empty()) {
         return core::Unexpected(

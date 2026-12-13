@@ -1,0 +1,104 @@
+#pragma once
+
+#include <QAction>
+#include <QActionGroup>
+#include <QLabel>
+#include <QMainWindow>
+#include <QStackedWidget>
+#include <QTabWidget>
+#include <QTimer>
+#include <QToolBar>
+#include <filesystem>
+#include <memory>
+#include <vector>
+
+#include "ichnos/core/command.hpp"
+#include "ichnos/core/document.hpp"
+#include "ichnos/gui/canvas_widget.hpp"
+#include "ichnos/gui/design_tokens.hpp"
+#include "ichnos/gui/panels.hpp"
+
+namespace ichnos::gui {
+
+/// Primary application window orchestrating Document, CommandHistory, Canvas, and Panels.
+class MainWindow final : public QMainWindow {
+    Q_OBJECT
+
+public:
+    explicit MainWindow(QWidget* parent = nullptr);
+
+    void new_document();
+    void open_svg_file(const std::filesystem::path& path);
+    void open_raster_for_trace(const std::filesystem::path& path);
+
+    [[nodiscard]] core::Document& document() noexcept {
+        return doc_;
+    }
+    [[nodiscard]] core::CommandHistory& history() noexcept {
+        return history_;
+    }
+    [[nodiscard]] CanvasWidget* canvas() const noexcept {
+        return canvas_;
+    }
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+
+private:
+    core::Document doc_;
+    core::CommandHistory history_;
+    std::filesystem::path current_path_;
+    bool dirty_{false};
+
+    ThemeMode theme_mode_{ThemeMode::Dark};
+    DesignTokens tokens_{DesignTokens::for_theme(ThemeMode::Dark)};
+
+    QStackedWidget* central_stack_{nullptr};
+    WelcomeWidget* welcome_{nullptr};
+    CanvasWidget* canvas_{nullptr};
+    QTabWidget* right_tabs_{nullptr};
+    LayersPanel* layers_panel_{nullptr};
+    PropertiesPanel* props_panel_{nullptr};
+    QToolBar* tool_bar_{nullptr};
+    QLabel* zoom_label_{nullptr};
+    QLabel* hint_label_{nullptr};
+    QTimer* autosave_timer_{nullptr};
+
+    // Tool actions
+    QActionGroup* tool_group_{nullptr};
+    QAction* act_select_{nullptr};
+    QAction* act_rect_{nullptr};
+    QAction* act_ellipse_{nullptr};
+    QAction* act_line_{nullptr};
+    QAction* act_pen_{nullptr};
+    QAction* act_node_{nullptr};
+    QAction* act_eyedropper_{nullptr};
+
+    // Edit/File/View actions
+    QAction* act_undo_{nullptr};
+    QAction* act_redo_{nullptr};
+    QAction* act_delete_{nullptr};
+    QAction* act_zoom_fit_{nullptr};
+    QAction* act_toggle_theme_{nullptr};
+    std::vector<QAction*> palette_actions_;
+
+    void setup_ui();
+    void setup_actions();
+    void apply_theme(ThemeMode mode);
+    void show_editor();
+    void sync_after_edit();
+    void update_title();
+
+    void on_open_dialog();
+    void on_trace_dialog();
+    void on_save();
+    void on_save_as();
+    void on_export_png();
+    void on_undo();
+    void on_redo();
+    void on_delete_selected();
+    void on_command_palette();
+};
+
+}  // namespace ichnos::gui

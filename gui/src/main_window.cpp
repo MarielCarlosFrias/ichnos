@@ -1,0 +1,403 @@
+#include "ichnos/gui/main_window.hpp"
+
+#include <QApplication>
+#include <QDockWidget>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFileDialog>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QStatusBar>
+#include <QUrl>
+
+#include "icons.hpp"
+#include "ichnos/render/render.hpp"
+#include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/trace.hpp"
+
+namespace ichnos::gui {
+
+MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+    setAcceptDrops(true);
+    resize(1280, 820);
+    setup_ui();
+    setup_actions();
+    apply_theme(ThemeMode::Dark);
+    update_title();
+
+    autosave_timer_ = new QTimer(this);
+    autosave_timer_->setInterval(30000);
+    connect(autosave_timer_, &QTimer::timeout, this, [this]() {
+        if (dirty_ && !current_path_.empty()) {
+            (void)svg::write_autosave(doc_, current_path_);
+        }
+    });
+    autosave_timer_->start();
+}
+
+void MainWindow::setup_ui() {
+    central_stack_ = new QStackedWidget(this);
+    welcome_ = new WelcomeWidget(central_stack_);
+    canvas_ = new CanvasWidget(central_stack_);
+    central_stack_->addWidget(welcome_);
+    central_stack_->addWidget(canvas_);
+    central_stack_->setCurrentWidget(welcome_);
+    setCentralWidget(central_stack_);
+
+    tool_bar_ = new QToolBar(tr("Tools"), this);
+    tool_bar_->setMovable(false);
+    tool_bar_->setIconSize(QSize(20, 20));
+    addToolBar(Qt::LeftToolBarArea, tool_bar_);
+
+    auto* right_dock = new QDockWidget(tr("Inspector"), this);
+    right_dock->setFeatures(QDockWidget::DockWidgetMovable);
+    right_dock->setMinimumWidth(tokens_.panel_width);
+    right_tabs_ = new QTabWidget(right_dock);
+
+    layers_panel_ = new LayersPanel(right_tabs_);
+    props_panel_ = new PropertiesPanel(right_tabs_);
+    right_tabs_->addTab(layers_panel_, tr("Layers"));
+    right_tabs_->addTab(props_panel_, tr("Properties"));
+    right_dock->setWidget(right_tabs_);
+    addDockWidget(Qt::RightDockWidgetArea, right_dock);
+
+    hint_label_ = new QLabel(tr("Ready"), this);
+    zoom_label_ = new QLabel("100%", this);
+    statusBar()->addWidget(hint_label_, 1);
+    statusBar()->addPermanentWidget(zoom_label_);
+
+    connect(welcome_, &WelcomeWidget::new_document_requested, this, &MainWindow::new_document);
+    connect(welcome_, &WelcomeWidget::open_file_requested, this, &MainWindow::on_open_dialog);
+    connect(welcome_, &WelcomeWidget::trace_image_requested, this, &MainWindow::on_trace_dialog);
+
+    connect(canvas_, &CanvasWidget::selection_changed, this, [this](core::ObjectId id) {
+        layers_panel_->select_object(id);
+        props_panel_->set_selected_id(id);
+    });
+    connect(canvas_, &CanvasWidget::document_modified, this, &MainWindow::sync_after_edit);
+    connect(canvas_, &CanvasWidget::zoom_changed, this, [this](double z) {
+        zoom_label_->setText(QString::number(static_cast<int>(z * 100.0 + 0.5)) + "%");
+    });
+    connect(canvas_, &CanvasWidget::status_hint, hint_label_, &QLabel::setText);
+    connect(canvas_, &CanvasWidget::color_picked, this, [this](core::Color c) {
+        hint_label_->setText(tr("Picked color: %1").arg(QString::fromStdString(c.to_hex())));
+    });
+
+    connect(layers_panel_, &LayersPanel::object_selected, this, [this](core::ObjectId id) {
+        canvas_->set_selected_id(id);
+        props_panel_->set_selected_id(id);
+    });
+    connect(props_panel_, &PropertiesPanel::document_modified, this, &MainWindow::sync_after_edit);
+    connect(props_panel_, &PropertiesPanel::active_fill_changed, canvas_,
+            &CanvasWidget::set_active_fill);
+}
+
+void MainWindow::setup_actions() {
+    auto register_action = [this](QAction* act) {
+        palette_actions_.push_back(act);
+        return act;
+    };
+
+    // File Menu
+    QMenu* file_menu = menuBar()->addMenu(tr("&File"));
+    auto* act_new = register_action(file_menu->addAction(tr("&New Document"), QKeySequence::New,
+                                                         this, &MainWindow::new_document));
+    (void)act_new;
+    register_action(file_menu->addAction(tr("&Open SVG..."), QKeySequence::Open, this,
+                                         &MainWindow::on_open_dialog));
+    register_action(file_menu->addAction(tr("&Trace Image..."), QKeySequence(Qt::CTRL | Qt::Key_T),
+                                         this, &MainWindow::on_trace_dialog));
+    file_menu->addSeparator();
+    register_action(
+        file_menu->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::on_save));
+    register_action(file_menu->addAction(tr("Save &As..."), QKeySequence::SaveAs, this,
+                                         &MainWindow::on_save_as));
+    register_action(file_menu->addAction(tr("&Export PNG..."),
+                                         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E), this,
+                                         &MainWindow::on_export_png));
+    file_menu->addSeparator();
+    register_action(
+        file_menu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close));
+
+    // Edit Menu
+    QMenu* edit_menu = menuBar()->addMenu(tr("&Edit"));
+    act_undo_ = register_action(
+        edit_menu->addAction(tr("&Undo"), QKeySequence::Undo, this, &MainWindow::on_undo));
+    act_redo_ = register_action(
+        edit_menu->addAction(tr("&Redo"), QKeySequence::Redo, this, &MainWindow::on_redo));
+    act_undo_->setEnabled(false);
+    act_redo_->setEnabled(false);
+    edit_menu->addSeparator();
+    act_delete_ = register_action(edit_menu->addAction(tr("&Delete Selected"),
+                                                       QKeySequence::Delete, this,
+                                                       &MainWindow::on_delete_selected));
+    edit_menu->addSeparator();
+    register_action(edit_menu->addAction(tr("Command &Palette..."),
+                                         QKeySequence(Qt::CTRL | Qt::Key_K), this,
+                                         &MainWindow::on_command_palette));
+
+    // View Menu
+    QMenu* view_menu = menuBar()->addMenu(tr("&View"));
+    act_zoom_fit_ = register_action(
+        view_menu->addAction(tr("Zoom to &Fit"), QKeySequence(Qt::CTRL | Qt::Key_0), this,
+                             [this]() { canvas_->zoom_to_fit(); }));
+    auto* act_snap = register_action(
+        view_menu->addAction(tr("Snap to &Grid"), QKeySequence(Qt::CTRL | Qt::Key_G)));
+    act_snap->setCheckable(true);
+    connect(act_snap, &QAction::toggled, canvas_, &CanvasWidget::set_snap_to_grid);
+
+    act_toggle_theme_ = register_action(
+        view_menu->addAction(tr("Toggle Dark/Light &Theme"), this, [this]() {
+            apply_theme(theme_mode_ == ThemeMode::Dark ? ThemeMode::Light : ThemeMode::Dark);
+        }));
+
+    // Tools
+    tool_group_ = new QActionGroup(this);
+    auto make_tool = [&](const QString& text, const QKeySequence& key, ToolMode mode) {
+        QAction* act = new QAction(text, this);
+        act->setCheckable(true);
+        act->setShortcut(key);
+        tool_group_->addAction(act);
+        tool_bar_->addAction(act);
+        register_action(act);
+        connect(act, &QAction::triggered, this, [this, mode]() { canvas_->set_tool(mode); });
+        return act;
+    };
+
+    act_select_ = make_tool(tr("Select (V)"), QKeySequence(Qt::Key_V), ToolMode::Select);
+    act_rect_ = make_tool(tr("Rectangle (R)"), QKeySequence(Qt::Key_R), ToolMode::Rect);
+    act_ellipse_ = make_tool(tr("Ellipse (E)"), QKeySequence(Qt::Key_E), ToolMode::Ellipse);
+    act_line_ = make_tool(tr("Line (L)"), QKeySequence(Qt::Key_L), ToolMode::Line);
+    act_pen_ = make_tool(tr("Pen (P)"), QKeySequence(Qt::Key_P), ToolMode::Pen);
+    act_node_ = make_tool(tr("Node Edit (N)"), QKeySequence(Qt::Key_N), ToolMode::NodeEdit);
+    act_eyedropper_ =
+        make_tool(tr("Eyedropper (I)"), QKeySequence(Qt::Key_I), ToolMode::Eyedropper);
+
+    act_select_->setChecked(true);
+    tool_bar_->addSeparator();
+    tool_bar_->addAction(act_zoom_fit_);
+    tool_bar_->addAction(act_toggle_theme_);
+}
+
+void MainWindow::apply_theme(ThemeMode mode) {
+    theme_mode_ = mode;
+    tokens_ = DesignTokens::for_theme(mode);
+    qApp->setStyleSheet(build_stylesheet(tokens_));
+    canvas_->set_tokens(tokens_);
+
+    const QColor ic = tokens_.text_primary;
+    act_select_->setIcon(make_tool_icon(ToolIcon::Select, ic));
+    act_rect_->setIcon(make_tool_icon(ToolIcon::Rect, ic));
+    act_ellipse_->setIcon(make_tool_icon(ToolIcon::Ellipse, ic));
+    act_line_->setIcon(make_tool_icon(ToolIcon::Line, ic));
+    act_pen_->setIcon(make_tool_icon(ToolIcon::Pen, ic));
+    act_node_->setIcon(make_tool_icon(ToolIcon::NodeEdit, ic));
+    act_eyedropper_->setIcon(make_tool_icon(ToolIcon::Eyedropper, ic));
+    act_zoom_fit_->setIcon(make_tool_icon(ToolIcon::ZoomFit, ic));
+    act_toggle_theme_->setIcon(make_tool_icon(ToolIcon::Theme, ic));
+}
+
+void MainWindow::show_editor() {
+    canvas_->set_document(&doc_, &history_);
+    layers_panel_->set_document(&doc_, &history_);
+    props_panel_->set_document(&doc_, &history_);
+    central_stack_->setCurrentWidget(canvas_);
+    act_undo_->setEnabled(history_.can_undo());
+    act_redo_->setEnabled(history_.can_redo());
+    update_title();
+}
+
+void MainWindow::new_document() {
+    doc_ = core::Document{};
+    doc_.set_dimensions(512.0, 512.0, {0.0, 0.0, 512.0, 512.0});
+    history_.clear();
+    current_path_.clear();
+    dirty_ = false;
+    show_editor();
+}
+
+void MainWindow::open_svg_file(const std::filesystem::path& path) {
+    std::filesystem::path load_target = path;
+    if (svg::has_autosave(path)) {
+        const auto choice = QMessageBox::question(
+            this, tr("Recover Autosave"),
+            tr("An autosave recovery file was found for this document. Recover it?"));
+        if (choice == QMessageBox::Yes) {
+            load_target = svg::autosave_path_for(path);
+        }
+    }
+
+    auto res = svg::load_svg_file(load_target);
+    if (!res) {
+        QMessageBox::warning(this, tr("Open Failed"),
+                             QString::fromStdString(res.error().message));
+        return;
+    }
+    doc_ = std::move(res->document);
+    history_.clear();
+    current_path_ = path;
+    dirty_ = false;
+    show_editor();
+    if (!res->warnings.empty()) {
+        hint_label_->setText(
+            tr("Opened with %1 security sanitization warning(s)").arg(res->warnings.size()));
+    }
+}
+
+void MainWindow::open_raster_for_trace(const std::filesystem::path& path) {
+    auto img_res = render::load_raster_image(path);
+    if (!img_res) {
+        QMessageBox::warning(this, tr("Load Image Failed"),
+                             QString::fromStdString(img_res.error().message));
+        return;
+    }
+    trace::TraceOptions opts = trace::TraceOptions::from_preset(trace::TracePreset::Logo);
+    opts.mode = trace::TraceMode::Color;
+    auto trace_res = trace::trace_image(*img_res, opts);
+    if (!trace_res) {
+        QMessageBox::warning(this, tr("Trace Failed"),
+                             QString::fromStdString(trace_res.error().message));
+        return;
+    }
+    doc_ = std::move(trace_res->document);
+    history_.clear();
+    current_path_.clear();
+    dirty_ = true;
+    show_editor();
+    hint_label_->setText(tr("Traced %1 nodes in %2 ms")
+                             .arg(trace_res->stats.node_count)
+                             .arg(trace_res->stats.elapsed_ms, 0, 'f', 1));
+}
+
+void MainWindow::sync_after_edit() {
+    dirty_ = true;
+    layers_panel_->refresh();
+    layers_panel_->select_object(canvas_->selected_id());
+    props_panel_->refresh();
+    canvas_->update();
+    act_undo_->setEnabled(history_.can_undo());
+    act_redo_->setEnabled(history_.can_redo());
+    update_title();
+}
+
+void MainWindow::update_title() {
+    QString name = current_path_.empty() ? tr("Untitled.svg")
+                                         : QString::fromStdString(current_path_.filename().string());
+    if (dirty_) {
+        name += "*";
+    }
+    setWindowTitle(name + " — Ichnos");
+}
+
+void MainWindow::on_open_dialog() {
+    const QString file =
+        QFileDialog::getOpenFileName(this, tr("Open SVG"), {}, tr("SVG Files (*.svg)"));
+    if (!file.isEmpty()) {
+        open_svg_file(std::filesystem::path(file.toStdString()));
+    }
+}
+
+void MainWindow::on_trace_dialog() {
+    const QString file = QFileDialog::getOpenFileName(
+        this, tr("Trace Raster Image"), {}, tr("Images (*.png *.jpg *.jpeg *.bmp *.webp)"));
+    if (!file.isEmpty()) {
+        open_raster_for_trace(std::filesystem::path(file.toStdString()));
+    }
+}
+
+void MainWindow::on_save() {
+    if (current_path_.empty()) {
+        on_save_as();
+        return;
+    }
+    auto res = svg::save_svg_file(doc_, current_path_);
+    if (!res) {
+        QMessageBox::warning(this, tr("Save Failed"), QString::fromStdString(res.error().message));
+        return;
+    }
+    (void)svg::clear_autosave(current_path_);
+    dirty_ = false;
+    update_title();
+    hint_label_->setText(tr("Saved %1").arg(QString::fromStdString(current_path_.string())));
+}
+
+void MainWindow::on_save_as() {
+    const QString file =
+        QFileDialog::getSaveFileName(this, tr("Save SVG As"), "drawing.svg", tr("SVG Files (*.svg)"));
+    if (file.isEmpty()) {
+        return;
+    }
+    current_path_ = std::filesystem::path(file.toStdString());
+    on_save();
+}
+
+void MainWindow::on_export_png() {
+    const QString file =
+        QFileDialog::getSaveFileName(this, tr("Export PNG"), "export.png", tr("PNG Images (*.png)"));
+    if (file.isEmpty()) {
+        return;
+    }
+    auto img = render::render_document(doc_);
+    if (!img) {
+        QMessageBox::warning(this, tr("Export Failed"), QString::fromStdString(img.error().message));
+        return;
+    }
+    auto save_res = render::save_png(*img, std::filesystem::path(file.toStdString()));
+    if (!save_res) {
+        QMessageBox::warning(this, tr("Export Failed"),
+                             QString::fromStdString(save_res.error().message));
+        return;
+    }
+    hint_label_->setText(tr("Exported PNG to %1").arg(file));
+}
+
+void MainWindow::on_undo() {
+    if (history_.undo(doc_)) {
+        sync_after_edit();
+    }
+}
+
+void MainWindow::on_redo() {
+    if (history_.redo(doc_)) {
+        sync_after_edit();
+    }
+}
+
+void MainWindow::on_delete_selected() {
+    const core::ObjectId sel = canvas_->selected_id();
+    if (!sel.is_valid()) {
+        return;
+    }
+    if (history_.execute(doc_, std::make_unique<core::DeleteObjectCommand>(sel))) {
+        canvas_->set_selected_id({});
+        sync_after_edit();
+    }
+}
+
+void MainWindow::on_command_palette() {
+    CommandPalette dlg(palette_actions_, this);
+    dlg.exec();
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+    }
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+    const auto urls = event->mimeData()->urls();
+    if (urls.isEmpty()) {
+        return;
+    }
+    const std::filesystem::path p(urls.first().toLocalFile().toStdString());
+    const std::string ext = p.extension().string();
+    if (ext == ".svg" || ext == ".SVG") {
+        open_svg_file(p);
+    } else {
+        open_raster_for_trace(p);
+    }
+}
+
+}  // namespace ichnos::gui

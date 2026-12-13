@@ -7,7 +7,12 @@
 #include "ichnos/core/error.hpp"
 #include "ichnos/trace/image.hpp"
 
+class QPainter;
+
 namespace ichnos::render {
+
+/// Renders a core::Document onto an existing QPainter in document coordinates.
+void render_to_painter(QPainter& painter, const core::Document& doc);
 
 /// Loads a raster image (PNG, JPG, BMP, etc.) into an RGBA8 ImageBuffer without a display.
 [[nodiscard]] core::Expected<trace::ImageBuffer> load_raster_image(

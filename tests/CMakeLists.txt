@@ -21,3 +21,16 @@ target_compile_definitions(ichnos_unit_tests
 )
 
 add_test(NAME ichnos_unit_tests COMMAND ichnos_unit_tests)
+
+add_executable(ichnos_gui_tests
+    unit/test_gui.cpp
+)
+
+target_link_libraries(ichnos_gui_tests
+    PRIVATE
+        Ichnos::GuiLib
+        ichnos_compile_options
+)
+
+add_test(NAME ichnos_gui_tests COMMAND ichnos_gui_tests)
+set_tests_properties(ichnos_gui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

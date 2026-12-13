@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Phase 6 (GUI Base & SVG Editor):**
+  - `ichnos-gui`: Qt 6 Widgets desktop application with centralized `DesignTokens`, dark (default) and light QSS themes, and custom theme-aware vector icons (`resources/icons/ichnos.svg` + `make_tool_icon`).
+  - `CanvasWidget`: fluid zoom/pan, optional snap-to-grid, selection & drag move, Rectangle, Ellipse, Line, Pen, Node Edit, and Eyedropper tools wired to `CommandHistory`.
+  - `LayersPanel`, `PropertiesPanel`, `WelcomeWidget`, `CommandPalette` (`Ctrl+K`), drag-and-drop import, atomic SVG/PNG export, and periodic autosave + crash recovery prompt.
+  - Headless GUI widget test (`ichnos_gui_tests`) passing under `QT_QPA_PLATFORM=offscreen` and ASan/UBSan.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

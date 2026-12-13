@@ -1,0 +1,138 @@
+#include "ichnos/gui/design_tokens.hpp"
+
+namespace ichnos::gui {
+
+DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
+    DesignTokens t;
+    if (mode == ThemeMode::Dark) {
+        t.bg_window = QColor("#121316");
+        t.bg_surface = QColor("#1A1C21");
+        t.bg_elevated = QColor("#24272E");
+        t.bg_canvas_backdrop = QColor("#0D0E10");
+        t.border_subtle = QColor("#2D3139");
+        t.border_focus = QColor("#38BDF8");
+        t.text_primary = QColor("#F1F5F9");
+        t.text_secondary = QColor("#94A3B8");
+        t.text_muted = QColor("#64748B");
+        t.accent_primary = QColor("#38BDF8");  // Trace Cyan
+        t.accent_hover = QColor("#7DD3FC");
+        t.accent_subtle = QColor(56, 189, 248, 38);
+        t.danger = QColor("#F87171");
+        t.success = QColor("#34D399");
+    } else {
+        t.bg_window = QColor("#F4F5F7");
+        t.bg_surface = QColor("#FFFFFF");
+        t.bg_elevated = QColor("#E2E8F0");
+        t.bg_canvas_backdrop = QColor("#E5E7EB");
+        t.border_subtle = QColor("#CBD5E1");
+        t.border_focus = QColor("#0284C7");
+        t.text_primary = QColor("#0F172A");
+        t.text_secondary = QColor("#475569");
+        t.text_muted = QColor("#94A3B8");
+        t.accent_primary = QColor("#0284C7");
+        t.accent_hover = QColor("#0369A1");
+        t.accent_subtle = QColor(2, 132, 199, 28);
+        t.danger = QColor("#DC2626");
+        t.success = QColor("#059669");
+    }
+    return t;
+}
+
+QString build_stylesheet(const DesignTokens& t) {
+    return QString(
+               "QMainWindow, QDialog, QWidget {"
+               "  background-color: %1;"
+               "  color: %2;"
+               "  font-size: %3px;"
+               "}"
+               "QMenuBar {"
+               "  background-color: %4;"
+               "  border-bottom: 1px solid %5;"
+               "  padding: 2px 6px;"
+               "}"
+               "QMenuBar::item:selected, QMenu::item:selected {"
+               "  background-color: %6;"
+               "  border-radius: %7px;"
+               "}"
+               "QMenu {"
+               "  background-color: %4;"
+               "  border: 1px solid %5;"
+               "  padding: 4px;"
+               "}"
+               "QToolBar {"
+               "  background-color: %4;"
+               "  border-right: 1px solid %5;"
+               "  spacing: 4px;"
+               "  padding: 6px 4px;"
+               "}"
+               "QToolButton {"
+               "  background-color: transparent;"
+               "  border: 1px solid transparent;"
+               "  border-radius: %7px;"
+               "  padding: 6px;"
+               "}"
+               "QToolButton:hover {"
+               "  background-color: %8;"
+               "}"
+               "QToolButton:checked {"
+               "  background-color: %6;"
+               "  border: 1px solid %9;"
+               "}"
+               "QPushButton {"
+               "  background-color: %8;"
+               "  border: 1px solid %5;"
+               "  border-radius: %7px;"
+               "  padding: 6px 12px;"
+               "}"
+               "QPushButton:hover {"
+               "  border-color: %9;"
+               "}"
+               "QPushButton#primaryButton {"
+               "  background-color: %9;"
+               "  color: #0B1117;"
+               "  font-weight: 600;"
+               "  border: none;"
+               "}"
+               "QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox {"
+               "  background-color: %1;"
+               "  border: 1px solid %5;"
+               "  border-radius: %7px;"
+               "  padding: 4px 8px;"
+               "}"
+               "QLineEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus {"
+               "  border-color: %9;"
+               "}"
+               "QTreeWidget, QListWidget {"
+               "  background-color: %4;"
+               "  border: 1px solid %5;"
+               "  border-radius: %7px;"
+               "}"
+               "QTreeWidget::item:selected, QListWidget::item:selected {"
+               "  background-color: %6;"
+               "}"
+               "QTabWidget::pane {"
+               "  border-left: 1px solid %5;"
+               "  background-color: %4;"
+               "}"
+               "QTabBar::tab {"
+               "  background-color: %1;"
+               "  padding: 6px 12px;"
+               "  border-bottom: 2px solid transparent;"
+               "}"
+               "QTabBar::tab:selected {"
+               "  background-color: %4;"
+               "  border-bottom: 2px solid %9;"
+               "}"
+               "QStatusBar {"
+               "  background-color: %4;"
+               "  border-top: 1px solid %5;"
+               "  color: %10;"
+               "}")
+        .arg(t.bg_window.name(), t.text_primary.name())
+        .arg(t.font_size_base)
+        .arg(t.bg_surface.name(), t.border_subtle.name(), t.accent_subtle.name(QColor::HexArgb))
+        .arg(t.radius_md)
+        .arg(t.bg_elevated.name(), t.accent_primary.name(), t.text_secondary.name());
+}
+
+}  // namespace ichnos::gui
