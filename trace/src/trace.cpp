@@ -1,0 +1,226 @@
+#include "ichnos/trace/trace.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "contour.hpp"
+#include "ichnos/geom/geom.hpp"
+
+namespace ichnos::trace {
+
+namespace {
+
+[[nodiscard]] std::uint8_t compute_otsu_threshold(const std::vector<std::uint8_t>& lum) noexcept {
+    if (lum.empty()) {
+        return 128U;
+    }
+    std::array<std::uint64_t, 256> hist{};
+    for (const std::uint8_t v : lum) {
+        ++hist[v];
+    }
+    const double total = static_cast<double>(lum.size());
+    double sum_all = 0.0;
+    for (std::size_t t = 0; t < 256; ++t) {
+        sum_all += static_cast<double>(t) * static_cast<double>(hist[t]);
+    }
+
+    double sum_bg = 0.0;
+    double weight_bg = 0.0;
+    double max_var = -1.0;
+    std::uint8_t best_thresh = 128U;
+
+    for (std::size_t t = 0; t < 256; ++t) {
+        weight_bg += static_cast<double>(hist[t]);
+        if (weight_bg <= 0.0) {
+            continue;
+        }
+        const double weight_fg = total - weight_bg;
+        if (weight_fg <= 0.0) {
+            break;
+        }
+        sum_bg += static_cast<double>(t) * static_cast<double>(hist[t]);
+        const double mean_bg = sum_bg / weight_bg;
+        const double mean_fg = (sum_all - sum_bg) / weight_fg;
+        const double diff = mean_bg - mean_fg;
+        const double between_var = weight_bg * weight_fg * diff * diff;
+        if (between_var > max_var) {
+            max_var = between_var;
+            best_thresh = static_cast<std::uint8_t>(t);
+        }
+    }
+    return best_thresh;
+}
+
+void report_progress(const ProgressCallback& cb, double val) {
+    if (cb) {
+        cb(std::clamp(val, 0.0, 1.0));
+    }
+}
+
+[[nodiscard]] bool is_cancelled(const std::atomic<bool>* cancel_flag) noexcept {
+    return cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed);
+}
+
+core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const TraceOptions& options,
+                                             const std::atomic<bool>* cancel_flag,
+                                             const ProgressCallback& progress,
+                                             std::chrono::steady_clock::time_point start_time) {
+    report_progress(progress, 0.05);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+
+    const std::vector<std::uint8_t> lum = image.to_luminance();
+    const std::uint8_t thresh =
+        options.auto_threshold ? compute_otsu_threshold(lum) : options.threshold;
+
+    std::vector<std::uint8_t> mask(lum.size(), 0);
+    for (std::size_t i = 0; i < lum.size(); ++i) {
+        const bool is_dark = (lum[i] <= thresh);
+        mask[i] = (options.invert ? !is_dark : is_dark) ? 1U : 0U;
+    }
+
+    report_progress(progress, 0.25);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+
+    const std::size_t speckles =
+        detail::remove_small_speckles(mask, image.width(), image.height(), options.min_speckle_area);
+
+    report_progress(progress, 0.45);
+    auto contours_res =
+        detail::extract_contours(mask, image.width(), image.height(), cancel_flag);
+    if (!contours_res) {
+        return core::Unexpected(contours_res.error());
+    }
+
+    report_progress(progress, 0.65);
+
+    core::PathData combined;
+    geom::BezierFitOptions fit_opts;
+    fit_opts.max_error = options.bezier_max_error;
+    fit_opts.corner_angle_deg = options.corner_angle_deg;
+
+    std::size_t total_nodes = 0;
+    const std::size_t total_contours = contours_res->size();
+    for (std::size_t i = 0; i < total_contours; ++i) {
+        if (is_cancelled(cancel_flag)) {
+            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+        }
+        const auto& poly = (*contours_res)[i];
+        const auto simplified = geom::simplify_rdp(poly, options.rdp_epsilon, true);
+        if (simplified.size() < 3) {
+            continue;
+        }
+        auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
+        if (!bez_res) {
+            return core::Unexpected(bez_res.error());
+        }
+        const std::size_t seg_nodes = bez_res->node_count();
+        if (total_nodes + seg_nodes > options.max_nodes) {
+            break;
+        }
+        total_nodes += seg_nodes;
+        for (const auto& seg : bez_res->segments()) {
+            combined.add_segment(seg);
+        }
+
+        if (total_contours > 0 && (i % 16U == 0U)) {
+            report_progress(progress,
+                            0.65 + 0.30 * (static_cast<double>(i) / static_cast<double>(total_contours)));
+        }
+    }
+
+    TraceResult result;
+    const double w = static_cast<double>(image.width());
+    const double h = static_cast<double>(image.height());
+    result.document.set_dimensions(w, h, {0.0, 0.0, w, h});
+
+    if (!combined.empty()) {
+        core::SceneObject obj;
+        obj.name = "trace_monochrome";
+        obj.style.fill = options.foreground_color;
+        obj.style.stroke = core::NoPaint{};
+        obj.style.fill_rule = core::FillRule::EvenOdd;
+        obj.geometry = std::move(combined);
+        auto add_res = result.document.add_object(std::move(obj));
+        if (!add_res) {
+            return core::Unexpected(add_res.error());
+        }
+        result.stats.path_count = 1;
+        result.stats.color_count = 1;
+    }
+
+    result.stats.node_count = total_nodes;
+    result.stats.speckles_removed = speckles;
+    const auto end_time = std::chrono::steady_clock::now();
+    result.stats.elapsed_ms =
+        std::chrono::duration<double, std::milli>(end_time - start_time).count();
+    report_progress(progress, 1.0);
+    return result;
+}
+
+}  // namespace
+
+TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
+    TraceOptions opts;
+    opts.preset = preset;
+    switch (preset) {
+        case TracePreset::Logo:
+            opts.min_speckle_area = 6;
+            opts.rdp_epsilon = 0.75;
+            opts.bezier_max_error = 1.2;
+            opts.corner_angle_deg = 55.0;
+            break;
+        case TracePreset::Icon:
+            opts.min_speckle_area = 4;
+            opts.rdp_epsilon = 0.5;
+            opts.bezier_max_error = 0.8;
+            opts.corner_angle_deg = 50.0;
+            break;
+        case TracePreset::Sprite:
+            opts.mode = TraceMode::PixelArt;
+            opts.min_speckle_area = 0;
+            opts.rdp_epsilon = 0.0;
+            opts.bezier_max_error = 0.0;
+            break;
+        case TracePreset::Sketch:
+            opts.min_speckle_area = 8;
+            opts.rdp_epsilon = 1.0;
+            opts.bezier_max_error = 1.8;
+            opts.corner_angle_deg = 65.0;
+            break;
+        case TracePreset::Custom:
+            break;
+    }
+    return opts;
+}
+
+core::Expected<TraceResult> trace_image(const ImageBuffer& image, const TraceOptions& options,
+                                        const std::atomic<bool>* cancel_flag,
+                                        const ProgressCallback& progress) {
+    if (image.empty()) {
+        return core::Unexpected(
+            core::Error{core::ErrorCode::InvalidArgument, "Input image is empty"});
+    }
+    const auto start_time = std::chrono::steady_clock::now();
+
+    switch (options.mode) {
+        case TraceMode::Monochrome:
+            return trace_monochrome(image, options, cancel_flag, progress, start_time);
+        case TraceMode::Color:
+        case TraceMode::PixelArt:
+        case TraceMode::Centerline:
+            return core::Unexpected(core::Error{
+                core::ErrorCode::UnsupportedFeature,
+                "Requested trace mode will be enabled in the next phase"});
+    }
+    return core::Unexpected(core::Error{core::ErrorCode::InvalidArgument, "Unknown trace mode"});
+}
+
+}  // namespace ichnos::trace

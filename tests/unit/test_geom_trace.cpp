@@ -1,0 +1,128 @@
+#include "ichnos/geom/geom.hpp"
+#include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/image.hpp"
+#include "ichnos/trace/trace.hpp"
+#include "test_framework.hpp"
+
+#include <atomic>
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+using namespace ichnos::core;
+using namespace ichnos::geom;
+using namespace ichnos::trace;
+using namespace ichnos::svg;
+
+TEST_CASE("RDP polyline and polygon simplification") {
+    const std::vector<Point> line{{0, 0}, {1, 0.05}, {2, -0.05}, {3, 0}, {4, 5}, {5, 5}};
+    const auto simp = simplify_rdp(line, 0.2, false);
+    REQUIRE(simp.size() == 4);
+    CHECK(simp[0] == (Point{0, 0}));
+    CHECK(simp[1] == (Point{3, 0}));
+    CHECK(simp[2] == (Point{4, 5}));
+    CHECK(simp[3] == (Point{5, 5}));
+
+    const std::vector<Point> square{{0, 0}, {5, 0}, {10, 0}, {10, 5}, {10, 10}, {0, 10}};
+    const auto simp_sq = simplify_rdp(square, 0.1, true);
+    CHECK(simp_sq.size() == 4);
+}
+
+TEST_CASE("Schneider Bezier fitting on sampled circle") {
+    std::vector<Point> circle;
+    constexpr int kSteps = 64;
+    for (int i = 0; i < kSteps; ++i) {
+        const double ang = 2.0 * std::numbers::pi * static_cast<double>(i) / kSteps;
+        circle.push_back({50.0 + 30.0 * std::cos(ang), 50.0 + 30.0 * std::sin(ang)});
+    }
+
+    BezierFitOptions opts;
+    opts.max_error = 0.5;
+    opts.corner_angle_deg = 45.0;
+    auto path = fit_bezier(circle, true, opts);
+    REQUIRE(path.has_value());
+    CHECK(!path->empty());
+    CHECK(path->node_count() < circle.size());
+
+    // Verify every fitted segment endpoint and cubic midpoint (t=0.5) lies on the circle
+    Point cur{0.0, 0.0};
+    for (const auto& seg : path->segments()) {
+        if (seg.command == PathCommand::MoveTo || seg.command == PathCommand::LineTo) {
+            cur = seg.p1;
+            CHECK(ichnos::test::approx_equal(distance(cur, {50.0, 50.0}), 30.0, 0.5));
+        } else if (seg.command == PathCommand::CubicTo) {
+            const Point mid{
+                0.125 * cur.x + 0.375 * seg.p1.x + 0.375 * seg.p2.x + 0.125 * seg.p3.x,
+                0.125 * cur.y + 0.375 * seg.p1.y + 0.375 * seg.p2.y + 0.125 * seg.p3.y,
+            };
+            CHECK(ichnos::test::approx_equal(distance(mid, {50.0, 50.0}), 30.0, 0.6));
+            cur = seg.p3;
+            CHECK(ichnos::test::approx_equal(distance(cur, {50.0, 50.0}), 30.0, 0.5));
+        }
+    }
+
+    // Conservative control-point bounding box encloses [20, 80] x [20, 80]
+    const Rect bb = path->bounding_box();
+    CHECK(bb.x <= 20.5 && bb.right() >= 79.5);
+    CHECK(bb.y <= 20.5 && bb.bottom() >= 79.5);
+    CHECK(bb.width <= 85.0 && bb.height <= 85.0);
+}
+
+TEST_CASE("Monochrome trace with hole, despeckle, determinism, and cancellation") {
+    auto img_res = ImageBuffer::create(64, 64, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+
+    // Draw a black ring (outer r=22, inner r=10) centered at (32, 32)
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const double dx = static_cast<double>(x) - 32.0;
+            const double dy = static_cast<double>(y) - 32.0;
+            const double r2 = dx * dx + dy * dy;
+            if (r2 <= 22.0 * 22.0 && r2 >= 10.0 * 10.0) {
+                img.set_pixel(x, y, Color::black());
+            }
+        }
+    }
+    // Add a 1-pixel noise speckle that despeckle should remove
+    img.set_pixel(2, 2, Color::black());
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.min_speckle_area = 4;
+
+    double last_progress = 0.0;
+    auto res1 = trace_image(img, opts, nullptr, [&](double p) { last_progress = p; });
+    REQUIRE(res1.has_value());
+    CHECK(ichnos::test::approx_equal(last_progress, 1.0));
+    CHECK(res1->stats.path_count == 1);
+    CHECK(res1->stats.speckles_removed == 1);
+    CHECK(res1->stats.node_count > 4);
+
+    // Must contain 2 subpaths (outer ring + inner hole)
+    const auto* obj = res1->document.find_object(
+        std::get<GroupGeometry>(res1->document.find_object(res1->document.root_id())->geometry)
+            .children.at(0));
+    REQUIRE(obj != nullptr);
+    const auto& path = std::get<PathData>(obj->geometry);
+    int move_count = 0;
+    for (const auto& seg : path.segments()) {
+        if (seg.command == PathCommand::MoveTo) {
+            ++move_count;
+        }
+    }
+    CHECK(move_count == 2);
+
+    // Determinism: byte-for-byte identical SVG output across runs
+    auto res2 = trace_image(img, opts);
+    REQUIRE(res2.has_value());
+    auto svg1 = write_svg(res1->document);
+    auto svg2 = write_svg(res2->document);
+    REQUIRE(svg1.has_value() && svg2.has_value());
+    CHECK(*svg1 == *svg2);
+
+    // Cooperative cancellation
+    std::atomic<bool> cancel{true};
+    auto cancelled = trace_image(img, opts, &cancel);
+    REQUIRE(!cancelled.has_value());
+    CHECK(cancelled.error().code == ErrorCode::InvalidState);
+}

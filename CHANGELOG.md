@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 2 (Geometry & Monochrome Tracing):**
+  - `ichnos-geom`: Ramer-Douglas-Peucker (`simplify_rdp`) for open/closed polylines and Schneider's cubic Bézier curve fitting (`fit_bezier`) with corner preservation.
+  - `ichnos-trace`: `ImageBuffer` (RGBA8, bounded dimensions), Otsu auto-thresholding, iterative connected-component despeckle, non-intersecting boundary contour extraction (outer + holes), deterministic monochrome tracing with presets (`Logo`, `Icon`, `Sprite`, `Sketch`), `max_nodes` cap, progress callback, and cooperative cancellation.
+  - Unit and regression tests for RDP, Schneider Bézier fitting, hole-preserving tracing, determinism, and cancellation under ASan/UBSan.
 - **Phase 1 (Core & SVG I/O):**
   - `ichnos-core`: C++20 `Expected<T, Error>`, `Document` model (Rect, Ellipse, Path with Bézier segments, Group, linear/radial gradients, transforms, stable `ObjectId`s), and undo/redo `CommandHistory`.
   - `ichnos-svg`: Safe, zero-network SVG parser (strips `<script>`, `on*` attributes, `foreignObject`, external `href`, XXE/DOCTYPE; enforces file size, dimension, nesting depth, and node count limits), deterministic SVG writer with configurable precision, and atomic file write + autosave/recovery helpers.

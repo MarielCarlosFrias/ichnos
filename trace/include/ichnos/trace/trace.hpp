@@ -1,0 +1,73 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+
+#include "ichnos/core/document.hpp"
+#include "ichnos/core/error.hpp"
+#include "ichnos/core/types.hpp"
+#include "ichnos/trace/image.hpp"
+
+namespace ichnos::trace {
+
+enum class TraceMode : std::uint8_t {
+    Monochrome,
+    Color,
+    PixelArt,
+    Centerline,
+};
+
+enum class TracePreset : std::uint8_t {
+    Custom,
+    Logo,
+    Icon,
+    Sprite,
+    Sketch,
+};
+
+struct TraceOptions {
+    TraceMode mode{TraceMode::Monochrome};
+    TracePreset preset{TracePreset::Logo};
+
+    // Monochrome options
+    bool auto_threshold{true};
+    std::uint8_t threshold{128};
+    bool invert{false};
+    std::size_t min_speckle_area{4};
+
+    // Curve fitting options
+    double rdp_epsilon{0.75};
+    double bezier_max_error{1.2};
+    double corner_angle_deg{55.0};
+    std::size_t max_nodes{20000};
+
+    core::Color foreground_color{core::Color::black()};
+
+    /// Returns a copy of options configured for the requested preset.
+    [[nodiscard]] static TraceOptions from_preset(TracePreset preset) noexcept;
+};
+
+struct TraceStats {
+    std::size_t node_count{0};
+    std::size_t path_count{0};
+    std::size_t color_count{0};
+    std::size_t speckles_removed{0};
+    double elapsed_ms{0.0};
+};
+
+struct TraceResult {
+    core::Document document;
+    TraceStats stats;
+};
+
+using ProgressCallback = std::function<void(double)>;
+
+/// Vectorizes a raster ImageBuffer into a clean, deterministic core::Document.
+/// Supports cooperative cancellation via cancel_flag and progress updates in [0.0, 1.0].
+[[nodiscard]] core::Expected<TraceResult> trace_image(
+    const ImageBuffer& image, const TraceOptions& options = {},
+    const std::atomic<bool>* cancel_flag = nullptr, const ProgressCallback& progress = {});
+
+}  // namespace ichnos::trace

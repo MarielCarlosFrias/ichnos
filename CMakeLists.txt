@@ -56,6 +56,8 @@ endif()
 
 add_subdirectory(core)
 add_subdirectory(svg)
+add_subdirectory(geom)
+add_subdirectory(trace)
 
 if(ICHNOS_BUILD_TESTS)
     enable_testing()

@@ -1,0 +1,276 @@
+#include "ichnos/geom/geom.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+namespace ichnos::geom {
+
+namespace {
+
+using Vec2 = core::Point;
+
+[[nodiscard]] Vec2 operator+(Vec2 a, Vec2 b) noexcept {
+    return {a.x + b.x, a.y + b.y};
+}
+
+[[nodiscard]] Vec2 operator-(Vec2 a, Vec2 b) noexcept {
+    return {a.x - b.x, a.y - b.y};
+}
+
+[[nodiscard]] Vec2 operator*(Vec2 a, double s) noexcept {
+    return {a.x * s, a.y * s};
+}
+
+[[nodiscard]] double dot(Vec2 a, Vec2 b) noexcept {
+    return a.x * b.x + a.y * b.y;
+}
+
+[[nodiscard]] Vec2 normalize(Vec2 v) noexcept {
+    const double len = std::sqrt(dot(v, v));
+    if (len < 1e-12) {
+        return {0.0, 0.0};
+    }
+    return {v.x / len, v.y / len};
+}
+
+[[nodiscard]] Vec2 eval_cubic(const std::array<Vec2, 4>& bez, double t) noexcept {
+    const double u = 1.0 - t;
+    const double u2 = u * u;
+    const double t2 = t * t;
+    return bez[0] * (u2 * u) + bez[1] * (3.0 * u2 * t) + bez[2] * (3.0 * u * t2) +
+           bez[3] * (t2 * t);
+}
+
+[[nodiscard]] Vec2 eval_cubic_d1(const std::array<Vec2, 4>& bez, double t) noexcept {
+    const double u = 1.0 - t;
+    return (bez[1] - bez[0]) * (3.0 * u * u) + (bez[2] - bez[1]) * (6.0 * u * t) +
+           (bez[3] - bez[2]) * (3.0 * t * t);
+}
+
+[[nodiscard]] Vec2 eval_cubic_d2(const std::array<Vec2, 4>& bez, double t) noexcept {
+    const double u = 1.0 - t;
+    return (bez[2] - bez[1] * 2.0 + bez[0]) * (6.0 * u) +
+           (bez[3] - bez[2] * 2.0 + bez[1]) * (6.0 * t);
+}
+
+[[nodiscard]] std::vector<double> chord_length_parameterize(const std::vector<Vec2>& pts,
+                                                            std::size_t first,
+                                                            std::size_t last) {
+    const std::size_t count = last - first + 1;
+    std::vector<double> u(count, 0.0);
+    for (std::size_t i = first + 1; i <= last; ++i) {
+        u[i - first] = u[i - first - 1] + distance(pts[i], pts[i - 1]);
+    }
+    const double total = u.back();
+    if (total > 1e-12) {
+        for (std::size_t i = 1; i < count; ++i) {
+            u[i] /= total;
+        }
+    }
+    u.back() = 1.0;
+    return u;
+}
+
+[[nodiscard]] std::array<Vec2, 4> generate_bezier(const std::vector<Vec2>& pts, std::size_t first,
+                                                  std::size_t last, const std::vector<double>& u,
+                                                  Vec2 t_hat1, Vec2 t_hat2) {
+    const std::size_t n = last - first + 1;
+    std::vector<std::array<Vec2, 2>> a_mat(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double ui = u[i];
+        const double inv = 1.0 - ui;
+        a_mat[i][0] = t_hat1 * (3.0 * ui * inv * inv);
+        a_mat[i][1] = t_hat2 * (3.0 * ui * ui * inv);
+    }
+
+    double c00 = 0.0;
+    double c01 = 0.0;
+    double c11 = 0.0;
+    double x0 = 0.0;
+    double x1 = 0.0;
+
+    for (std::size_t i = 0; i < n; ++i) {
+        c00 += dot(a_mat[i][0], a_mat[i][0]);
+        c01 += dot(a_mat[i][0], a_mat[i][1]);
+        c11 += dot(a_mat[i][1], a_mat[i][1]);
+
+        const double ui = u[i];
+        const double inv = 1.0 - ui;
+        const double b0 = inv * inv * inv;
+        const double b1 = 3.0 * ui * inv * inv;
+        const double b2 = 3.0 * ui * ui * inv;
+        const double b3 = ui * ui * ui;
+        const Vec2 tmp = pts[first + i] -
+                         (pts[first] * (b0 + b1) + pts[last] * (b2 + b3));
+        x0 += dot(a_mat[i][0], tmp);
+        x1 += dot(a_mat[i][1], tmp);
+    }
+
+    const double det_c0_c1 = c00 * c11 - c01 * c01;
+    double alpha_l = 0.0;
+    double alpha_r = 0.0;
+    if (std::abs(det_c0_c1) > 1e-12) {
+        alpha_l = (x0 * c11 - x1 * c01) / det_c0_c1;
+        alpha_r = (c00 * x1 - c01 * x0) / det_c0_c1;
+    }
+
+    const double seg_len = distance(pts[first], pts[last]);
+    const double eps = 1e-6 * seg_len;
+    if (alpha_l < eps || alpha_r < eps) {
+        const double dist = seg_len / 3.0;
+        alpha_l = dist;
+        alpha_r = dist;
+    }
+
+    return {pts[first], pts[first] + t_hat1 * alpha_l, pts[last] + t_hat2 * alpha_r, pts[last]};
+}
+
+[[nodiscard]] double newton_raphson_root(const std::array<Vec2, 4>& bez, Vec2 p, double u) noexcept {
+    const Vec2 q = eval_cubic(bez, u);
+    const Vec2 q1 = eval_cubic_d1(bez, u);
+    const Vec2 q2 = eval_cubic_d2(bez, u);
+    const Vec2 diff = q - p;
+    const double num = dot(diff, q1);
+    const double den = dot(q1, q1) + dot(diff, q2);
+    if (std::abs(den) < 1e-12) {
+        return u;
+    }
+    return std::clamp(u - num / den, 0.0, 1.0);
+}
+
+void reparameterize(const std::vector<Vec2>& pts, std::size_t first, std::size_t last,
+                    std::vector<double>& u, const std::array<Vec2, 4>& bez) {
+    for (std::size_t i = first; i <= last; ++i) {
+        u[i - first] = newton_raphson_root(bez, pts[i], u[i - first]);
+    }
+}
+
+struct MaxErrorResult {
+    double max_err_sq{0.0};
+    std::size_t split_point{0};
+};
+
+[[nodiscard]] MaxErrorResult compute_max_error(const std::vector<Vec2>& pts, std::size_t first,
+                                               std::size_t last, const std::array<Vec2, 4>& bez,
+                                               const std::vector<double>& u) noexcept {
+    MaxErrorResult res;
+    res.split_point = (last - first + 1) / 2 + first;
+    for (std::size_t i = first + 1; i < last; ++i) {
+        const Vec2 p = eval_cubic(bez, u[i - first]);
+        const double d_sq = distance_sq(p, pts[i]);
+        if (d_sq >= res.max_err_sq) {
+            res.max_err_sq = d_sq;
+            res.split_point = i;
+        }
+    }
+    return res;
+}
+
+void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_t last,
+                     Vec2 t_hat1, Vec2 t_hat2, const BezierFitOptions& opts, int depth,
+                     core::PathData& out) {
+    const std::size_t n = last - first + 1;
+    if (n <= 1) {
+        return;
+    }
+    if (n == 2) {
+        out.line_to(pts[last]);
+        return;
+    }
+
+    std::vector<double> u = chord_length_parameterize(pts, first, last);
+    std::array<Vec2, 4> bez = generate_bezier(pts, first, last, u, t_hat1, t_hat2);
+    MaxErrorResult err = compute_max_error(pts, first, last, bez, u);
+
+    const double err_limit_sq = opts.max_error * opts.max_error;
+    const double iter_limit_sq = err_limit_sq * 4.0;
+
+    if (err.max_err_sq <= err_limit_sq) {
+        out.cubic_to(bez[1], bez[2], bez[3]);
+        return;
+    }
+
+    if (err.max_err_sq <= iter_limit_sq) {
+        for (std::size_t it = 0; it < opts.max_iterations; ++it) {
+            reparameterize(pts, first, last, u, bez);
+            bez = generate_bezier(pts, first, last, u, t_hat1, t_hat2);
+            err = compute_max_error(pts, first, last, bez, u);
+            if (err.max_err_sq <= err_limit_sq) {
+                out.cubic_to(bez[1], bez[2], bez[3]);
+                return;
+            }
+        }
+    }
+
+    if (depth >= 12 || err.split_point <= first || err.split_point >= last) {
+        out.cubic_to(bez[1], bez[2], bez[3]);
+        return;
+    }
+
+    const Vec2 t_center = normalize(pts[err.split_point - 1] - pts[err.split_point + 1]);
+    fit_cubic_range(pts, first, err.split_point, t_hat1, t_center, opts, depth + 1, out);
+    fit_cubic_range(pts, err.split_point, last, t_center * -1.0, t_hat2, opts, depth + 1, out);
+}
+
+[[nodiscard]] bool is_corner(Vec2 prev, Vec2 curr, Vec2 next, double cos_threshold) noexcept {
+    const Vec2 d1 = normalize(curr - prev);
+    const Vec2 d2 = normalize(next - curr);
+    const double turn_cos = std::clamp(dot(d1, d2), -1.0, 1.0);
+    return turn_cos < cos_threshold;
+}
+
+}  // namespace
+
+core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points, bool closed,
+                                          const BezierFitOptions& options) {
+    if (points.empty()) {
+        return core::PathData{};
+    }
+    if (points.size() == 1) {
+        core::PathData p;
+        p.move_to(points[0]);
+        return p;
+    }
+
+    std::vector<core::Point> pts = points;
+    if (closed && distance_sq(pts.front(), pts.back()) > 1e-9) {
+        pts.push_back(pts.front());
+    }
+
+    core::PathData out;
+    out.move_to(pts.front());
+
+    // Turning angle threshold: if corner_angle_deg = 55, turns sharper than 55 deg split the curve.
+    const double cos_thresh =
+        std::cos(std::clamp(options.corner_angle_deg, 1.0, 179.0) * std::numbers::pi / 180.0);
+
+    std::vector<std::size_t> splits;
+    splits.push_back(0);
+    for (std::size_t i = 1; i + 1 < pts.size(); ++i) {
+        if (is_corner(pts[i - 1], pts[i], pts[i + 1], cos_thresh)) {
+            splits.push_back(i);
+        }
+    }
+    splits.push_back(pts.size() - 1);
+
+    for (std::size_t s = 0; s + 1 < splits.size(); ++s) {
+        const std::size_t first = splits[s];
+        const std::size_t last = splits[s + 1];
+        if (last <= first) {
+            continue;
+        }
+        const Vec2 t_hat1 = normalize(pts[first + 1] - pts[first]);
+        const Vec2 t_hat2 = normalize(pts[last - 1] - pts[last]);
+        fit_cubic_range(pts, first, last, t_hat1, t_hat2, options, 0, out);
+    }
+
+    if (closed) {
+        out.close();
+    }
+    return out;
+}
+
+}  // namespace ichnos::geom
