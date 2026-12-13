@@ -3,6 +3,7 @@ add_executable(ichnos_unit_tests
     unit/test_svg.cpp
     unit/test_geom_trace.cpp
     unit/test_render_cli.cpp
+    unit/test_ai.cpp
 )
 
 target_link_libraries(ichnos_unit_tests
@@ -12,6 +13,7 @@ target_link_libraries(ichnos_unit_tests
         Ichnos::Geom
         Ichnos::Trace
         Ichnos::Render
+        Ichnos::Ai
         ichnos_compile_options
 )
 

@@ -31,6 +31,7 @@ target_link_libraries(ichnos-gui-lib
         Ichnos::Geom
         Ichnos::Trace
         Ichnos::Render
+        Ichnos::Ai
         Qt6::Core
         Qt6::Gui
         Qt6::Widgets

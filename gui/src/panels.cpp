@@ -1,11 +1,15 @@
 #include "ichnos/gui/panels.hpp"
 
 #include <QColorDialog>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QMessageBox>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <variant>
+
+#include "ichnos/ai/ai_engine.hpp"
 
 namespace ichnos::gui {
 
@@ -441,6 +445,72 @@ void CommandPalette::trigger_selected() {
         }
     }
     accept();
+}
+
+ManageModelsDialog::ManageModelsDialog(QWidget* parent) : QDialog(parent) {
+    setWindowTitle(tr("Manage Offline AI Models"));
+    resize(520, 360);
+
+    auto* layout = new QVBoxLayout(this);
+    ai::AiEngine engine;
+    const auto status = engine.probe_runtime();
+
+    runtime_label_ = new QLabel(QString::fromStdString(status.status_message), this);
+    runtime_label_->setWordWrap(true);
+    layout->addWidget(runtime_label_);
+
+    models_list_ = new QListWidget(this);
+    layout->addWidget(models_list_);
+
+    auto* btn_row = new QHBoxLayout();
+    auto* import_btn = new QPushButton(tr("Import .onnx Model..."), this);
+    auto* close_btn = new QPushButton(tr("Close"), this);
+    btn_row->addWidget(import_btn);
+    btn_row->addStretch();
+    btn_row->addWidget(close_btn);
+    layout->addLayout(btn_row);
+
+    connect(import_btn, &QPushButton::clicked, this, &ManageModelsDialog::on_import_model);
+    connect(close_btn, &QPushButton::clicked, this, &QDialog::accept);
+
+    refresh_models();
+}
+
+void ManageModelsDialog::refresh_models() {
+    models_list_->clear();
+    const auto dir = ai::AiEngine::default_models_dir();
+    const auto installed = ai::AiEngine::list_installed_models(dir);
+    if (installed.empty()) {
+        models_list_->addItem(tr("No local .onnx models installed in: %1")
+                                  .arg(QString::fromStdString(dir.string())));
+        return;
+    }
+    for (const auto& m : installed) {
+        const double mb = static_cast<double>(m.file_size_bytes) / (1024.0 * 1024.0);
+        models_list_->addItem(QString("%1 (%2 MB) — SHA-256: %3...")
+                                  .arg(QString::fromStdString(m.spec.display_name))
+                                  .arg(mb, 0, 'f', 1)
+                                  .arg(QString::fromStdString(m.sha256.substr(0, 12))));
+    }
+}
+
+void ManageModelsDialog::on_import_model() {
+    const QString file =
+        QFileDialog::getOpenFileName(this, tr("Import ONNX Model"), {}, tr("ONNX Models (*.onnx)"));
+    if (file.isEmpty()) {
+        return;
+    }
+    const std::filesystem::path src(file.toStdString());
+    ai::ModelSpec spec;
+    spec.id = src.stem().string();
+    spec.display_name = spec.id;
+    auto res = ai::AiEngine::import_model(src, ai::AiEngine::default_models_dir(), spec);
+    if (!res) {
+        QMessageBox::warning(this, tr("Import Failed"),
+                             QString::fromStdString(res.error().message));
+        return;
+    }
+    refresh_models();
 }
 
 }  // namespace ichnos::gui

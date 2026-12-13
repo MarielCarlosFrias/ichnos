@@ -175,6 +175,13 @@ void MainWindow::setup_actions() {
             apply_theme(theme_mode_ == ThemeMode::Dark ? ThemeMode::Light : ThemeMode::Dark);
         }));
 
+    // AI Menu (optional, disabled by default)
+    QMenu* ai_menu = menuBar()->addMenu(tr("&AI (Optional)"));
+    register_action(ai_menu->addAction(tr("&Manage Offline Models..."), this, [this]() {
+        ManageModelsDialog dlg(this);
+        dlg.exec();
+    }));
+
     // Tools
     tool_group_ = new QActionGroup(this);
     auto make_tool = [&](const QString& text, const QKeySequence& key, ToolMode mode) {
