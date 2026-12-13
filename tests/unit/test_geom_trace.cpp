@@ -126,3 +126,59 @@ TEST_CASE("Monochrome trace with hole, despeckle, determinism, and cancellation"
     REQUIRE(!cancelled.has_value());
     CHECK(cancelled.error().code == ErrorCode::InvalidState);
 }
+
+TEST_CASE("Color trace with transparency, auto-colors, grouping, and determinism") {
+    auto img_res = ImageBuffer::create(64, 64, Color::transparent());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+
+    // Paint a 3-color logo: large red circle, medium green square, small blue circle
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const double dx = static_cast<double>(x) - 32.0;
+            const double dy = static_cast<double>(y) - 32.0;
+            const double r2 = dx * dx + dy * dy;
+            if (r2 <= 28.0 * 28.0) {
+                img.set_pixel(x, y, Color{220, 40, 40, 255});
+            }
+            if (x >= 18 && x < 46 && y >= 18 && y < 46) {
+                img.set_pixel(x, y, Color{40, 180, 60, 255});
+            }
+            if (r2 <= 8.0 * 8.0) {
+                img.set_pixel(x, y, Color{30, 90, 220, 255});
+            }
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Color;
+    opts.auto_colors = true;
+    opts.max_colors = 8;
+    opts.denoise_strength = 0.3;
+
+    auto res1 = trace_image(img, opts);
+    REQUIRE(res1.has_value());
+    CHECK(res1->stats.color_count == 3);
+    CHECK(res1->stats.path_count == 3);
+    CHECK(res1->stats.node_count > 6);
+
+    // Root should have 3 color groups
+    const auto& root_children =
+        std::get<GroupGeometry>(res1->document.find_object(res1->document.root_id())->geometry)
+            .children;
+    REQUIRE(root_children.size() == 3);
+    for (const ObjectId gid : root_children) {
+        const auto* grp = res1->document.find_object(gid);
+        REQUIRE(grp != nullptr);
+        CHECK(grp->is_group());
+        CHECK(grp->name.starts_with("color_#"));
+    }
+
+    // Determinism check: identical SVG byte-for-byte
+    auto res2 = trace_image(img, opts);
+    REQUIRE(res2.has_value());
+    auto svg1 = write_svg(res1->document);
+    auto svg2 = write_svg(res2->document);
+    REQUIRE(svg1.has_value() && svg2.has_value());
+    CHECK(*svg1 == *svg2);
+}

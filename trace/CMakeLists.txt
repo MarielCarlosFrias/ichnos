@@ -1,6 +1,7 @@
 add_library(ichnos-trace STATIC
     src/image.cpp
     src/contour.cpp
+    src/quantize.cpp
     src/trace.cpp
 )
 

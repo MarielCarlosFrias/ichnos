@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 3 (Color Tracing):**
+  - Deterministic 15-bit histogram Median Cut + Lloyd k-means color quantization (`quantize_colors`) with automatic color count detection (`auto_colors`) and transparency preservation.
+  - Light edge-preserving 3x3 denoise (`denoise_rgba`) and gapless color-grouped layering (`color_#rrggbb` groups ordered largest-first).
+  - Color trace unit & determinism tests passing under ASan/UBSan.
 - **Phase 2 (Geometry & Monochrome Tracing):**
   - `ichnos-geom`: Ramer-Douglas-Peucker (`simplify_rdp`) for open/closed polylines and Schneider's cubic Bézier curve fitting (`fit_bezier`) with corner preservation.
   - `ichnos-trace`: `ImageBuffer` (RGBA8, bounded dimensions), Otsu auto-thresholding, iterative connected-component despeckle, non-intersecting boundary contour extraction (outer + holes), deterministic monochrome tracing with presets (`Logo`, `Icon`, `Sprite`, `Sketch`), `max_nodes` cap, progress callback, and cooperative cancellation.

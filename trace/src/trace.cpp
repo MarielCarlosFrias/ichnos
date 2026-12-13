@@ -9,6 +9,7 @@
 
 #include "contour.hpp"
 #include "ichnos/geom/geom.hpp"
+#include "quantize.hpp"
 
 namespace ichnos::trace {
 
@@ -165,6 +166,144 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
     return result;
 }
 
+core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOptions& options,
+                                        const std::atomic<bool>* cancel_flag,
+                                        const ProgressCallback& progress,
+                                        std::chrono::steady_clock::time_point start_time) {
+    report_progress(progress, 0.05);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+
+    const std::vector<std::uint8_t> denoised = detail::denoise_rgba(image, options.denoise_strength);
+    report_progress(progress, 0.15);
+
+    auto quant_res = detail::quantize_colors(denoised, image.width(), image.height(),
+                                             options.max_colors, options.auto_colors, cancel_flag);
+    if (!quant_res) {
+        return core::Unexpected(quant_res.error());
+    }
+    report_progress(progress, 0.35);
+
+    const auto& palette = quant_res->palette;
+    const auto& labels = quant_res->labels;
+    const auto& counts = quant_res->counts;
+
+    std::vector<std::size_t> order(palette.size());
+    for (std::size_t i = 0; i < palette.size(); ++i) {
+        order[i] = i;
+    }
+    auto pack_rgb = [](core::Color c) noexcept -> std::uint32_t {
+        return (static_cast<std::uint32_t>(c.r) << 16U) |
+               (static_cast<std::uint32_t>(c.g) << 8U) | static_cast<std::uint32_t>(c.b);
+    };
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        if (options.stack_gapless && counts[a] != counts[b]) {
+            return counts[a] > counts[b];
+        }
+        return pack_rgb(palette[a]) < pack_rgb(palette[b]);
+    });
+
+    TraceResult result;
+    const double w = static_cast<double>(image.width());
+    const double h = static_cast<double>(image.height());
+    result.document.set_dimensions(w, h, {0.0, 0.0, w, h});
+
+    geom::BezierFitOptions fit_opts;
+    fit_opts.max_error = options.bezier_max_error;
+    fit_opts.corner_angle_deg = options.corner_angle_deg;
+
+    std::size_t total_nodes = 0;
+    std::size_t total_speckles = 0;
+    std::vector<std::uint8_t> mask(labels.size(), 0);
+
+    for (std::size_t idx = 0; idx < order.size(); ++idx) {
+        if (is_cancelled(cancel_flag)) {
+            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+        }
+        if (total_nodes >= options.max_nodes) {
+            break;
+        }
+
+        const std::size_t color_idx = order[idx];
+        const std::int32_t target_label = static_cast<std::int32_t>(color_idx);
+        for (std::size_t p = 0; p < labels.size(); ++p) {
+            mask[p] = (labels[p] == target_label) ? 1U : 0U;
+        }
+
+        total_speckles += detail::remove_small_speckles(mask, image.width(), image.height(),
+                                                        options.min_speckle_area);
+
+        auto contours_res =
+            detail::extract_contours(mask, image.width(), image.height(), cancel_flag);
+        if (!contours_res) {
+            return core::Unexpected(contours_res.error());
+        }
+
+        core::PathData layer_path;
+        for (const auto& poly : *contours_res) {
+            if (is_cancelled(cancel_flag)) {
+                return core::Unexpected(
+                    core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+            }
+            const auto simplified = geom::simplify_rdp(poly, options.rdp_epsilon, true);
+            if (simplified.size() < 3) {
+                continue;
+            }
+            auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
+            if (!bez_res) {
+                return core::Unexpected(bez_res.error());
+            }
+            const std::size_t seg_nodes = bez_res->node_count();
+            if (total_nodes + seg_nodes > options.max_nodes) {
+                break;
+            }
+            total_nodes += seg_nodes;
+            for (const auto& seg : bez_res->segments()) {
+                layer_path.add_segment(seg);
+            }
+        }
+
+        if (!layer_path.empty()) {
+            const core::Color col = palette[color_idx];
+            core::SceneObject grp;
+            grp.name = "color_" + col.to_hex();
+            grp.geometry = core::GroupGeometry{};
+            auto grp_res = result.document.add_object(std::move(grp));
+            if (!grp_res) {
+                return core::Unexpected(grp_res.error());
+            }
+
+            core::SceneObject path_obj;
+            path_obj.name = "layer_" + std::to_string(idx);
+            path_obj.style.fill = col;
+            path_obj.style.stroke = core::NoPaint{};
+            path_obj.style.fill_rule = core::FillRule::EvenOdd;
+            path_obj.geometry = std::move(layer_path);
+            auto add_res = result.document.add_object(std::move(path_obj), *grp_res);
+            if (!add_res) {
+                return core::Unexpected(add_res.error());
+            }
+            ++result.stats.path_count;
+            ++result.stats.color_count;
+        }
+
+        if (!order.empty()) {
+            report_progress(progress,
+                            0.35 + 0.60 * (static_cast<double>(idx + 1) /
+                                           static_cast<double>(order.size())));
+        }
+    }
+
+    result.stats.node_count = total_nodes;
+    result.stats.speckles_removed = total_speckles;
+    const auto end_time = std::chrono::steady_clock::now();
+    result.stats.elapsed_ms =
+        std::chrono::duration<double, std::milli>(end_time - start_time).count();
+    report_progress(progress, 1.0);
+    return result;
+}
+
 }  // namespace
 
 TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
@@ -214,6 +353,7 @@ core::Expected<TraceResult> trace_image(const ImageBuffer& image, const TraceOpt
         case TraceMode::Monochrome:
             return trace_monochrome(image, options, cancel_flag, progress, start_time);
         case TraceMode::Color:
+            return trace_color(image, options, cancel_flag, progress, start_time);
         case TraceMode::PixelArt:
         case TraceMode::Centerline:
             return core::Unexpected(core::Error{

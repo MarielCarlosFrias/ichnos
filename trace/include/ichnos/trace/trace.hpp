@@ -37,6 +37,12 @@ struct TraceOptions {
     bool invert{false};
     std::size_t min_speckle_area{4};
 
+    // Color options
+    bool auto_colors{true};
+    std::size_t max_colors{8};
+    double denoise_strength{0.0};  ///< 0.0 = off, (0.0..1.0] = light edge-preserving denoise.
+    bool stack_gapless{true};      ///< Sort color layers largest-first for gapless stacking.
+
     // Curve fitting options
     double rdp_epsilon{0.75};
     double bezier_max_error{1.2};
