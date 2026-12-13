@@ -1,0 +1,193 @@
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ichnos/core/document.hpp"
+#include "ichnos/core/error.hpp"
+
+namespace ichnos::core {
+
+/// Abstract reversible operation on a Document.
+class ICommand {
+public:
+    virtual ~ICommand() = default;
+
+    [[nodiscard]] virtual std::string description() const = 0;
+    [[nodiscard]] virtual Expected<void> execute(Document& doc) = 0;
+    [[nodiscard]] virtual Expected<void> undo(Document& doc) = 0;
+};
+
+/// Unlimited undo/redo command stack.
+class CommandHistory {
+public:
+    [[nodiscard]] Expected<void> execute(Document& doc, std::unique_ptr<ICommand> cmd);
+
+    [[nodiscard]] bool can_undo() const noexcept {
+        return cursor_ > 0;
+    }
+
+    [[nodiscard]] bool can_redo() const noexcept {
+        return cursor_ < commands_.size();
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept {
+        return commands_.size();
+    }
+
+    [[nodiscard]] std::size_t cursor() const noexcept {
+        return cursor_;
+    }
+
+    [[nodiscard]] std::string undo_description() const;
+    [[nodiscard]] std::string redo_description() const;
+
+    [[nodiscard]] Expected<void> undo(Document& doc);
+    [[nodiscard]] Expected<void> redo(Document& doc);
+
+    void clear() noexcept {
+        commands_.clear();
+        cursor_ = 0;
+    }
+
+private:
+    std::vector<std::unique_ptr<ICommand>> commands_;
+    std::size_t cursor_{0};
+};
+
+/// Adds a SceneObject to a Document.
+class AddObjectCommand final : public ICommand {
+public:
+    AddObjectCommand(SceneObject obj, ObjectId parent_id = {});
+
+    [[nodiscard]] ObjectId created_id() const noexcept {
+        return object_.id;
+    }
+
+    [[nodiscard]] std::string description() const override {
+        return "Add object";
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    SceneObject object_;
+    ObjectId parent_id_;
+};
+
+/// Deletes a SceneObject (and its subtree if a group) from a Document.
+class DeleteObjectCommand final : public ICommand {
+public:
+    explicit DeleteObjectCommand(ObjectId id) : target_id_(id) {}
+
+    [[nodiscard]] std::string description() const override {
+        return "Delete object";
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    ObjectId target_id_;
+    std::optional<Document::RemovedSubtree> snapshot_;
+};
+
+/// Replaces the Style of an existing object.
+class ModifyStyleCommand final : public ICommand {
+public:
+    ModifyStyleCommand(ObjectId id, Style new_style)
+        : target_id_(id), new_style_(std::move(new_style)) {}
+
+    [[nodiscard]] std::string description() const override {
+        return "Modify style";
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    ObjectId target_id_;
+    Style new_style_;
+    std::optional<Style> old_style_;
+};
+
+/// Replaces the Transform of an existing object.
+class ModifyTransformCommand final : public ICommand {
+public:
+    ModifyTransformCommand(ObjectId id, Transform new_transform)
+        : target_id_(id), new_transform_(new_transform) {}
+
+    [[nodiscard]] std::string description() const override {
+        return "Transform object";
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    ObjectId target_id_;
+    Transform new_transform_;
+    std::optional<Transform> old_transform_;
+};
+
+/// Replaces the PathData of an existing Path object.
+class ModifyPathCommand final : public ICommand {
+public:
+    ModifyPathCommand(ObjectId id, PathData new_path)
+        : target_id_(id), new_path_(std::move(new_path)) {}
+
+    [[nodiscard]] std::string description() const override {
+        return "Edit path";
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    ObjectId target_id_;
+    PathData new_path_;
+    std::optional<PathData> old_path_;
+};
+
+/// Renames an existing object.
+class RenameObjectCommand final : public ICommand {
+public:
+    RenameObjectCommand(ObjectId id, std::string new_name)
+        : target_id_(id), new_name_(std::move(new_name)) {}
+
+    [[nodiscard]] std::string description() const override {
+        return "Rename object";
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    ObjectId target_id_;
+    std::string new_name_;
+    std::optional<std::string> old_name_;
+};
+
+/// Executes multiple sub-commands as a single atomic undoable step.
+class CompoundCommand final : public ICommand {
+public:
+    CompoundCommand(std::string desc, std::vector<std::unique_ptr<ICommand>> steps)
+        : description_(std::move(desc)), steps_(std::move(steps)) {}
+
+    [[nodiscard]] std::string description() const override {
+        return description_;
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    std::string description_;
+    std::vector<std::unique_ptr<ICommand>> steps_;
+};
+
+}  // namespace ichnos::core

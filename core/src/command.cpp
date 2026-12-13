@@ -1,0 +1,241 @@
+#include "ichnos/core/command.hpp"
+
+#include <variant>
+
+namespace ichnos::core {
+
+Expected<void> CommandHistory::execute(Document& doc, std::unique_ptr<ICommand> cmd) {
+    if (!cmd) {
+        return Unexpected(Error{ErrorCode::InvalidArgument, "Null command"});
+    }
+    auto res = cmd->execute(doc);
+    if (!res) {
+        return res;
+    }
+    if (cursor_ < commands_.size()) {
+        commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(cursor_), commands_.end());
+    }
+    commands_.push_back(std::move(cmd));
+    cursor_ = commands_.size();
+    return {};
+}
+
+std::string CommandHistory::undo_description() const {
+    if (!can_undo()) {
+        return {};
+    }
+    return commands_[cursor_ - 1]->description();
+}
+
+std::string CommandHistory::redo_description() const {
+    if (!can_redo()) {
+        return {};
+    }
+    return commands_[cursor_]->description();
+}
+
+Expected<void> CommandHistory::undo(Document& doc) {
+    if (!can_undo()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Nothing to undo"});
+    }
+    auto res = commands_[cursor_ - 1]->undo(doc);
+    if (!res) {
+        return res;
+    }
+    --cursor_;
+    return {};
+}
+
+Expected<void> CommandHistory::redo(Document& doc) {
+    if (!can_redo()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Nothing to redo"});
+    }
+    auto res = commands_[cursor_]->execute(doc);
+    if (!res) {
+        return res;
+    }
+    ++cursor_;
+    return {};
+}
+
+AddObjectCommand::AddObjectCommand(SceneObject obj, ObjectId parent_id)
+    : object_(std::move(obj)), parent_id_(parent_id) {}
+
+Expected<void> AddObjectCommand::execute(Document& doc) {
+    if (!object_.id.is_valid()) {
+        object_.id = doc.allocate_id();
+    }
+    const ObjectId target_parent = parent_id_.is_valid() ? parent_id_ : doc.root_id();
+    parent_id_ = target_parent;
+    return doc.insert_object_at(object_, target_parent, std::nullopt);
+}
+
+Expected<void> AddObjectCommand::undo(Document& doc) {
+    auto res = doc.remove_object(object_.id);
+    if (!res) {
+        return Unexpected(res.error());
+    }
+    return {};
+}
+
+Expected<void> DeleteObjectCommand::execute(Document& doc) {
+    auto res = doc.remove_object(target_id_);
+    if (!res) {
+        return Unexpected(res.error());
+    }
+    snapshot_ = std::move(*res);
+    return {};
+}
+
+Expected<void> DeleteObjectCommand::undo(Document& doc) {
+    if (!snapshot_.has_value() || snapshot_->objects.empty()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Missing delete snapshot"});
+    }
+    // Pre-order: objects[0] is the subtree root; insert it at its original parent index,
+    // then clear children vectors of groups before inserting their descendants in order.
+    for (std::size_t i = 0; i < snapshot_->objects.size(); ++i) {
+        SceneObject copy = snapshot_->objects[i];
+        if (auto* grp = std::get_if<GroupGeometry>(&copy.geometry)) {
+            grp->children.clear();
+        }
+        const ObjectId p_id = (i == 0) ? snapshot_->parent_id : copy.parent_id;
+        const std::optional<std::size_t> idx =
+            (i == 0) ? std::optional<std::size_t>{snapshot_->index_in_parent} : std::nullopt;
+        auto res = doc.insert_object_at(std::move(copy), p_id, idx);
+        if (!res) {
+            return res;
+        }
+    }
+    return {};
+}
+
+Expected<void> ModifyStyleCommand::execute(Document& doc) {
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for style edit"});
+    }
+    if (!old_style_.has_value()) {
+        old_style_ = obj->style;
+    }
+    obj->style = new_style_;
+    return {};
+}
+
+Expected<void> ModifyStyleCommand::undo(Document& doc) {
+    if (!old_style_.has_value()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Missing previous style"});
+    }
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for style undo"});
+    }
+    obj->style = *old_style_;
+    return {};
+}
+
+Expected<void> ModifyTransformCommand::execute(Document& doc) {
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for transform"});
+    }
+    if (!old_transform_.has_value()) {
+        old_transform_ = obj->transform;
+    }
+    obj->transform = new_transform_;
+    return {};
+}
+
+Expected<void> ModifyTransformCommand::undo(Document& doc) {
+    if (!old_transform_.has_value()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Missing previous transform"});
+    }
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for transform undo"});
+    }
+    obj->transform = *old_transform_;
+    return {};
+}
+
+Expected<void> ModifyPathCommand::execute(Document& doc) {
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for path edit"});
+    }
+    auto* path = std::get_if<PathData>(&obj->geometry);
+    if (path == nullptr) {
+        return Unexpected(Error{ErrorCode::InvalidArgument, "Target object is not a path"});
+    }
+    if (!old_path_.has_value()) {
+        old_path_ = *path;
+    }
+    *path = new_path_;
+    return {};
+}
+
+Expected<void> ModifyPathCommand::undo(Document& doc) {
+    if (!old_path_.has_value()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Missing previous path"});
+    }
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for path undo"});
+    }
+    auto* path = std::get_if<PathData>(&obj->geometry);
+    if (path == nullptr) {
+        return Unexpected(Error{ErrorCode::InvalidArgument, "Target object is not a path"});
+    }
+    *path = *old_path_;
+    return {};
+}
+
+Expected<void> RenameObjectCommand::execute(Document& doc) {
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for rename"});
+    }
+    if (!old_name_.has_value()) {
+        old_name_ = obj->name;
+    }
+    obj->name = new_name_;
+    return {};
+}
+
+Expected<void> RenameObjectCommand::undo(Document& doc) {
+    if (!old_name_.has_value()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Missing previous name"});
+    }
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for rename undo"});
+    }
+    obj->name = *old_name_;
+    return {};
+}
+
+Expected<void> CompoundCommand::execute(Document& doc) {
+    std::size_t completed = 0;
+    for (auto& step : steps_) {
+        auto res = step->execute(doc);
+        if (!res) {
+            for (std::size_t i = completed; i > 0; --i) {
+                (void)steps_[i - 1]->undo(doc);
+            }
+            return res;
+        }
+        ++completed;
+    }
+    return {};
+}
+
+Expected<void> CompoundCommand::undo(Document& doc) {
+    for (std::size_t i = steps_.size(); i > 0; --i) {
+        auto res = steps_[i - 1]->undo(doc);
+        if (!res) {
+            return res;
+        }
+    }
+    return {};
+}
+
+}  // namespace ichnos::core

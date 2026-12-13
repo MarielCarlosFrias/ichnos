@@ -1,0 +1,11 @@
+build/
+out/
+.cache/
+*.o
+*.a
+*.so
+*.AppImage
+*.deb
+compile_commands.json
+.DS_Store
+*.user
