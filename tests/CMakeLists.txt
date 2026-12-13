@@ -2,6 +2,7 @@ add_executable(ichnos_unit_tests
     unit/test_core.cpp
     unit/test_svg.cpp
     unit/test_geom_trace.cpp
+    unit/test_render_cli.cpp
 )
 
 target_link_libraries(ichnos_unit_tests
@@ -10,7 +11,13 @@ target_link_libraries(ichnos_unit_tests
         Ichnos::Svg
         Ichnos::Geom
         Ichnos::Trace
+        Ichnos::Render
         ichnos_compile_options
+)
+
+target_compile_definitions(ichnos_unit_tests
+    PRIVATE
+        ICHNOS_CLI_BIN="$<TARGET_FILE:ichnos-cli>"
 )
 
 add_test(NAME ichnos_unit_tests COMMAND ichnos_unit_tests)

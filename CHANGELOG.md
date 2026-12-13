@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Added
+- **Phase 5 (Render, CLI, Metrics & Benchmarks — v0.1 Milestone):**
+  - `ichnos-render`: Headless `QImage`/`QPainter` document rasterizer (no display required), bounded PNG/JPG/BMP loader, atomic PNG writer, and 8x8 windowed `compute_ssim` quality metric.
+  - `ichnos-cli`: Headless CLI supporting `trace`, `batch`, `validate`, and `render` commands, all tracing modes/presets, spritesheet splitting, and `--metrics` / `--json` reporting.
+  - `/bench`: Reproducible `ichnos_bench` suite (1024 px logo mono/color < 70 ms, 64x64 sprite < 0.1 ms in Release).
+  - End-to-end render, SSIM, PNG round-trip, and CLI integration tests passing under ASan/UBSan and Release.
 - **Phase 4 (Pixel Art & Spritesheet Tracing):**
   - Automatic upscaled sprite grid detection (`detect_pixel_scale`) and downsampling to native pixel grid.
   - Greedy maximal-rectangle merging per color (`extract_merged_rects`) emitting crisp `<rect>` elements with `shape-rendering="crispEdges"`.

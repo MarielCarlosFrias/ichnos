@@ -1,0 +1,480 @@
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "ichnos/core/document.hpp"
+#include "ichnos/render/render.hpp"
+#include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/trace.hpp"
+
+namespace {
+
+constexpr std::string_view kVersion = "0.1.0";
+
+void print_help() {
+    std::cout <<
+        "ichnos-cli " << kVersion << " - Offline SVG editor & vectorizer\n\n"
+        "Usage:\n"
+        "  ichnos-cli trace <input_image> -o <output.svg> [options]\n"
+        "  ichnos-cli batch <input_dir> -o <output_dir> [options]\n"
+        "  ichnos-cli validate <input.svg> [--json]\n"
+        "  ichnos-cli render <input.svg> -o <output.png> [--width W] [--height H]\n"
+        "  ichnos-cli --version | --help\n\n"
+        "Trace options:\n"
+        "  --mode mono|color|sprite   Vectorization mode (default: mono)\n"
+        "  --preset logo|icon|sprite|sketch\n"
+        "  --colors N                 Target color count (disables auto-colors)\n"
+        "  --auto-colors              Automatically detect color count\n"
+        "  --threshold N              Manual luminance threshold 0..255\n"
+        "  --invert                   Invert monochrome mask\n"
+        "  --denoise F                Light denoise strength 0.0..1.0\n"
+        "  --rdp F                    RDP simplification epsilon (px)\n"
+        "  --bezier-error F           Max Bezier fit error (px)\n"
+        "  --max-nodes N              Maximum output nodes\n"
+        "  --scale N                  Explicit pixel-art block scale\n"
+        "  --scale2x                  Apply Scale2x smoothing in sprite mode\n"
+        "  --spritesheet              Split spritesheet into one SVG per frame\n"
+        "  --metrics                  Compute SSIM and print quality metrics\n"
+        "  --json                     Emit machine-readable JSON output\n";
+}
+
+[[nodiscard]] std::string json_escape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 4);
+    for (char ch : s) {
+        switch (ch) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                out.push_back(ch);
+                break;
+        }
+    }
+    return out;
+}
+
+template <typename T>
+[[nodiscard]] bool parse_num(std::string_view sv, T& out) {
+    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
+    return ec == std::errc{} && ptr == sv.data() + sv.size();
+}
+
+struct CliTraceConfig {
+    ichnos::trace::TraceOptions trace_opts;
+    std::filesystem::path input;
+    std::filesystem::path output;
+    bool spritesheet{false};
+    bool metrics{false};
+    bool json{false};
+    std::uint32_t render_width{0};
+    std::uint32_t render_height{0};
+};
+
+[[nodiscard]] bool parse_trace_flags(const std::vector<std::string_view>& args,
+                                     std::size_t start_idx, CliTraceConfig& cfg,
+                                     std::string& err) {
+    for (std::size_t i = start_idx; i < args.size(); ++i) {
+        const std::string_view a = args[i];
+        auto need_val = [&](std::string_view flag) -> std::string_view {
+            if (i + 1 >= args.size()) {
+                err = "Missing value for " + std::string(flag);
+                return {};
+            }
+            return args[++i];
+        };
+
+        if (a == "-o" || a == "--output") {
+            const auto v = need_val(a);
+            if (!err.empty()) {
+                return false;
+            }
+            cfg.output = std::filesystem::path(v);
+        } else if (a == "--mode") {
+            const auto v = need_val(a);
+            if (!err.empty()) {
+                return false;
+            }
+            if (v == "mono") {
+                cfg.trace_opts.mode = ichnos::trace::TraceMode::Monochrome;
+            } else if (v == "color") {
+                cfg.trace_opts.mode = ichnos::trace::TraceMode::Color;
+            } else if (v == "sprite") {
+                cfg.trace_opts.mode = ichnos::trace::TraceMode::PixelArt;
+            } else {
+                err = "Unknown mode: " + std::string(v);
+                return false;
+            }
+        } else if (a == "--preset") {
+            const auto v = need_val(a);
+            if (!err.empty()) {
+                return false;
+            }
+            if (v == "logo") {
+                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
+                    ichnos::trace::TracePreset::Logo);
+            } else if (v == "icon") {
+                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
+                    ichnos::trace::TracePreset::Icon);
+            } else if (v == "sprite") {
+                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
+                    ichnos::trace::TracePreset::Sprite);
+            } else if (v == "sketch") {
+                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
+                    ichnos::trace::TracePreset::Sketch);
+            } else {
+                err = "Unknown preset: " + std::string(v);
+                return false;
+            }
+        } else if (a == "--colors") {
+            const auto v = need_val(a);
+            std::size_t n = 0;
+            if (!err.empty() || !parse_num(v, n) || n < 2 || n > 64) {
+                err = "Invalid --colors value (expected 2..64)";
+                return false;
+            }
+            cfg.trace_opts.auto_colors = false;
+            cfg.trace_opts.max_colors = n;
+        } else if (a == "--auto-colors") {
+            cfg.trace_opts.auto_colors = true;
+        } else if (a == "--threshold") {
+            const auto v = need_val(a);
+            std::uint32_t t = 0;
+            if (!err.empty() || !parse_num(v, t) || t > 255) {
+                err = "Invalid --threshold value (expected 0..255)";
+                return false;
+            }
+            cfg.trace_opts.auto_threshold = false;
+            cfg.trace_opts.threshold = static_cast<std::uint8_t>(t);
+        } else if (a == "--invert") {
+            cfg.trace_opts.invert = true;
+        } else if (a == "--denoise") {
+            const auto v = need_val(a);
+            if (!err.empty() || !parse_num(v, cfg.trace_opts.denoise_strength)) {
+                err = "Invalid --denoise value";
+                return false;
+            }
+        } else if (a == "--rdp") {
+            const auto v = need_val(a);
+            if (!err.empty() || !parse_num(v, cfg.trace_opts.rdp_epsilon)) {
+                err = "Invalid --rdp value";
+                return false;
+            }
+        } else if (a == "--bezier-error") {
+            const auto v = need_val(a);
+            if (!err.empty() || !parse_num(v, cfg.trace_opts.bezier_max_error)) {
+                err = "Invalid --bezier-error value";
+                return false;
+            }
+        } else if (a == "--max-nodes") {
+            const auto v = need_val(a);
+            if (!err.empty() || !parse_num(v, cfg.trace_opts.max_nodes)) {
+                err = "Invalid --max-nodes value";
+                return false;
+            }
+        } else if (a == "--scale") {
+            const auto v = need_val(a);
+            if (!err.empty() || !parse_num(v, cfg.trace_opts.pixel_scale)) {
+                err = "Invalid --scale value";
+                return false;
+            }
+        } else if (a == "--scale2x") {
+            cfg.trace_opts.pixel_scale2x = true;
+        } else if (a == "--spritesheet") {
+            cfg.spritesheet = true;
+        } else if (a == "--metrics") {
+            cfg.metrics = true;
+        } else if (a == "--json") {
+            cfg.json = true;
+            cfg.metrics = true;
+        } else if (a == "--width") {
+            const auto v = need_val(a);
+            if (!err.empty() || !parse_num(v, cfg.render_width)) {
+                err = "Invalid --width value";
+                return false;
+            }
+        } else if (a == "--height") {
+            const auto v = need_val(a);
+            if (!err.empty() || !parse_num(v, cfg.render_height)) {
+                err = "Invalid --height value";
+                return false;
+            }
+        } else if (!a.starts_with("-") && cfg.input.empty()) {
+            cfg.input = std::filesystem::path(a);
+        } else {
+            err = "Unknown argument: " + std::string(a);
+            return false;
+        }
+    }
+    return true;
+}
+
+int run_trace(const CliTraceConfig& cfg) {
+    if (cfg.input.empty() || cfg.output.empty()) {
+        std::cerr << "Error: trace requires <input_image> and -o <output.svg>\n";
+        return 1;
+    }
+
+    auto img_res = ichnos::render::load_raster_image(cfg.input);
+    if (!img_res) {
+        std::cerr << "Error: " << img_res.error().message << '\n';
+        return 1;
+    }
+
+    if (cfg.spritesheet) {
+        auto frames_res = ichnos::trace::trace_spritesheet(*img_res, cfg.trace_opts);
+        if (!frames_res) {
+            std::cerr << "Error: " << frames_res.error().message << '\n';
+            return 1;
+        }
+        const std::filesystem::path parent = cfg.output.parent_path();
+        const std::string stem = cfg.output.stem().string();
+        for (std::size_t i = 0; i < frames_res->size(); ++i) {
+            char buf[32]{};
+            std::snprintf(buf, sizeof(buf), "_%03zu.svg", i);
+            const std::filesystem::path frame_path = parent / (stem + buf);
+            auto save_res = ichnos::svg::save_svg_file((*frames_res)[i].document, frame_path);
+            if (!save_res) {
+                std::cerr << "Error: " << save_res.error().message << '\n';
+                return 1;
+            }
+        }
+        if (cfg.json) {
+            std::cout << "{\"ok\":true,\"frames\":" << frames_res->size() << "}\n";
+        } else {
+            std::cout << "Exported " << frames_res->size() << " sprite frames.\n";
+        }
+        return 0;
+    }
+
+    auto trace_res = ichnos::trace::trace_image(*img_res, cfg.trace_opts);
+    if (!trace_res) {
+        std::cerr << "Error: " << trace_res.error().message << '\n';
+        return 1;
+    }
+
+    auto svg_res = ichnos::svg::write_svg(trace_res->document);
+    if (!svg_res) {
+        std::cerr << "Error: " << svg_res.error().message << '\n';
+        return 1;
+    }
+
+    auto write_res = ichnos::svg::write_file_atomic(cfg.output, *svg_res);
+    if (!write_res) {
+        std::cerr << "Error: " << write_res.error().message << '\n';
+        return 1;
+    }
+
+    double ssim = -1.0;
+    if (cfg.metrics) {
+        auto ren_res = ichnos::render::render_document(
+            trace_res->document, img_res->width(), img_res->height(),
+            ichnos::core::Color::white());
+        if (ren_res) {
+            auto ssim_res = ichnos::render::compute_ssim(*img_res, *ren_res);
+            if (ssim_res) {
+                ssim = *ssim_res;
+            }
+        }
+    }
+
+    if (cfg.json) {
+        std::cout << "{\"ok\":true,\"output\":\"" << json_escape(cfg.output.string())
+                  << "\",\"nodes\":" << trace_res->stats.node_count
+                  << ",\"paths\":" << trace_res->stats.path_count
+                  << ",\"colors\":" << trace_res->stats.color_count
+                  << ",\"svg_bytes\":" << svg_res->size()
+                  << ",\"elapsed_ms\":" << trace_res->stats.elapsed_ms;
+        if (ssim >= 0.0) {
+            std::cout << ",\"ssim\":" << ssim;
+        }
+        std::cout << "}\n";
+    } else {
+        std::cout << "Traced " << cfg.input.filename().string() << " -> " << cfg.output.string()
+                  << " (" << trace_res->stats.node_count << " nodes, "
+                  << trace_res->stats.color_count << " colors, " << svg_res->size() << " bytes";
+        if (ssim >= 0.0) {
+            std::cout << ", SSIM=" << ssim;
+        }
+        std::cout << ", " << trace_res->stats.elapsed_ms << " ms)\n";
+    }
+    return 0;
+}
+
+[[nodiscard]] bool is_raster_extension(const std::filesystem::path& p) {
+    std::string ext = p.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".webp";
+}
+
+int run_batch(const CliTraceConfig& cfg) {
+    if (cfg.input.empty() || cfg.output.empty()) {
+        std::cerr << "Error: batch requires <input_dir> and -o <output_dir>\n";
+        return 1;
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_directory(cfg.input, ec)) {
+        std::cerr << "Error: input is not a directory: " << cfg.input.string() << '\n';
+        return 1;
+    }
+
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(cfg.input, ec)) {
+        if (entry.is_regular_file() && is_raster_extension(entry.path())) {
+            files.push_back(entry.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+
+    std::size_t ok_count = 0;
+    std::size_t fail_count = 0;
+    for (const auto& file : files) {
+        CliTraceConfig item = cfg;
+        item.input = file;
+        item.output = cfg.output / (file.stem().string() + ".svg");
+        if (run_trace(item) == 0) {
+            ++ok_count;
+        } else {
+            ++fail_count;
+        }
+    }
+
+    if (cfg.json) {
+        std::cout << "{\"batch_complete\":true,\"succeeded\":" << ok_count
+                  << ",\"failed\":" << fail_count << "}\n";
+    } else {
+        std::cout << "Batch complete: " << ok_count << " succeeded, " << fail_count << " failed.\n";
+    }
+    return fail_count == 0 ? 0 : 1;
+}
+
+int run_validate(const CliTraceConfig& cfg) {
+    if (cfg.input.empty()) {
+        std::cerr << "Error: validate requires <input.svg>\n";
+        return 1;
+    }
+    auto res = ichnos::svg::load_svg_file(cfg.input);
+    if (!res) {
+        if (cfg.json) {
+            std::cout << "{\"valid\":false,\"error\":\"" << json_escape(res.error().message)
+                      << "\"}\n";
+        } else {
+            std::cerr << "Invalid SVG: " << res.error().message << '\n';
+        }
+        return 1;
+    }
+    if (cfg.json) {
+        std::cout << "{\"valid\":true,\"width\":" << res->document.width()
+                  << ",\"height\":" << res->document.height()
+                  << ",\"objects\":" << res->document.object_count()
+                  << ",\"nodes\":" << res->document.total_path_nodes()
+                  << ",\"warnings\":" << res->warnings.size() << "}\n";
+    } else {
+        std::cout << "Valid SVG (" << res->document.width() << "x" << res->document.height()
+                  << ", " << res->document.object_count() << " objects, "
+                  << res->document.total_path_nodes() << " nodes, " << res->warnings.size()
+                  << " warnings)\n";
+    }
+    return 0;
+}
+
+int run_render(const CliTraceConfig& cfg) {
+    if (cfg.input.empty() || cfg.output.empty()) {
+        std::cerr << "Error: render requires <input.svg> and -o <output.png>\n";
+        return 1;
+    }
+    auto svg_res = ichnos::svg::load_svg_file(cfg.input);
+    if (!svg_res) {
+        std::cerr << "Error: " << svg_res.error().message << '\n';
+        return 1;
+    }
+    auto img_res =
+        ichnos::render::render_document(svg_res->document, cfg.render_width, cfg.render_height);
+    if (!img_res) {
+        std::cerr << "Error: " << img_res.error().message << '\n';
+        return 1;
+    }
+    auto save_res = ichnos::render::save_png(*img_res, cfg.output);
+    if (!save_res) {
+        std::cerr << "Error: " << save_res.error().message << '\n';
+        return 1;
+    }
+    if (cfg.json) {
+        std::cout << "{\"ok\":true,\"output\":\"" << json_escape(cfg.output.string())
+                  << "\",\"width\":" << img_res->width() << ",\"height\":" << img_res->height()
+                  << "}\n";
+    } else {
+        std::cout << "Rendered " << cfg.output.string() << " (" << img_res->width() << "x"
+                  << img_res->height() << ")\n";
+    }
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    if (argc < 2) {
+        print_help();
+        return 1;
+    }
+
+    std::vector<std::string_view> args;
+    args.reserve(static_cast<std::size_t>(argc));
+    for (int i = 0; i < argc; ++i) {
+        args.emplace_back(argv[i]);
+    }
+
+    const std::string_view cmd = args[1];
+    if (cmd == "--help" || cmd == "-h") {
+        print_help();
+        return 0;
+    }
+    if (cmd == "--version" || cmd == "-v") {
+        std::cout << "ichnos-cli " << kVersion << '\n';
+        return 0;
+    }
+
+    CliTraceConfig cfg;
+    std::string err;
+    if (!parse_trace_flags(args, 2, cfg, err)) {
+        std::cerr << "Error: " << err << '\n';
+        return 1;
+    }
+
+    if (cmd == "trace") {
+        return run_trace(cfg);
+    }
+    if (cmd == "batch") {
+        return run_batch(cfg);
+    }
+    if (cmd == "validate") {
+        return run_validate(cfg);
+    }
+    if (cmd == "render") {
+        return run_render(cfg);
+    }
+
+    std::cerr << "Unknown command: " << cmd << '\n';
+    print_help();
+    return 1;
+}
