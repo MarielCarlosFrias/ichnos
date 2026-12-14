@@ -47,6 +47,9 @@ struct TraceOptions {
     bool ignore_white_bg{false};   ///< Skip near-white background layers in Color mode.
     bool discard_background{true}; ///< Detect and drop the border background (color mode, ADR 0006).
 
+    bool preserve_strokes{false};         ///< Emit centerline strokes for constant-width bands (D1 item 10).
+    double stroke_width_variation{0.05};  ///< Max width CV for stroke preservation (D1 item 10).
+
     // Perceptual palette options (ADR 0003).
     double merge_delta_e{12.0};    ///< Max Lab distance for merging color clusters.
     double min_color_fraction{0.1}; ///< Minimum pixel share (%) for a cluster to survive.

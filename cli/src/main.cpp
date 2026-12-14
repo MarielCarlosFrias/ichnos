@@ -49,6 +49,7 @@ void print_help() {
         "  --report                   Print the full quality report (nodes, error, IoU, SSIM, time)\n"
         "  --ignore-white-bg          Discard the near-white background layer (color mode)\n"
         "  --keep-background          Keep the near-white background layer (color mode)\n"
+        "  --preserve-strokes         Emit centerline strokes for constant-width bands (mono)\n"
         "  --json                     Emit machine-readable JSON output\n";
 }
 
@@ -103,6 +104,7 @@ struct CliTraceConfig {
     std::optional<std::uint32_t> pixel_scale;
     std::optional<bool> pixel_scale2x;
     std::optional<bool> ignore_white_bg;
+    std::optional<bool> preserve_strokes;
     std::filesystem::path input;
     std::filesystem::path output;
     bool spritesheet{false};
@@ -135,6 +137,7 @@ struct CliTraceConfig {
         if (pixel_scale) opts.pixel_scale = *pixel_scale;
         if (pixel_scale2x) opts.pixel_scale2x = *pixel_scale2x;
         if (ignore_white_bg) opts.ignore_white_bg = *ignore_white_bg;
+        if (preserve_strokes) opts.preserve_strokes = *preserve_strokes;
         return opts;
     }
 };
@@ -260,6 +263,8 @@ struct CliTraceConfig {
             cfg.ignore_white_bg = true;
         } else if (a == "--keep-background") {
             cfg.ignore_white_bg = false;
+        } else if (a == "--preserve-strokes") {
+            cfg.preserve_strokes = true;
         } else if (a == "--spritesheet") {
             cfg.spritesheet = true;
         } else if (a == "--metrics") {

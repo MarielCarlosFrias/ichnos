@@ -475,6 +475,201 @@ namespace {
     return best;
 }
 
+// ---------------------------------------------------------------------------
+// "Preservar tracos" (D1 item 10): bands of nearly constant width become a
+// centerline path with stroke-width instead of a double contour. Width is
+// measured with a distance transform over the band; the coefficient of
+// variation of the widths decides (default threshold 5 %).
+// ---------------------------------------------------------------------------
+
+[[nodiscard]] std::vector<float> interior_distance(const std::vector<std::uint8_t>& mask,
+                                                   std::uint32_t width, std::uint32_t height) {
+    // Two-pass chamfer distance to the nearest background pixel, clamped so the
+    // band interior reads ~width/2.
+    const float inf = std::numeric_limits<float>::max();
+    std::vector<float> dist(mask.size(), inf);
+    auto at = [&](std::int64_t x, std::int64_t y) -> float& {
+        return dist[static_cast<std::size_t>(y) * width + static_cast<std::size_t>(x)];
+    };
+    for (std::size_t i = 0; i < mask.size(); ++i) {
+        if (mask[i] != 0) {
+            dist[i] = (mask[i] != 0) ? 0.0F : dist[i];
+        }
+    }
+    // distance to background: invert the mask into the transform
+    std::vector<std::uint8_t> bg(mask.size(), 0);
+    for (std::size_t i = 0; i < mask.size(); ++i) {
+        bg[i] = (mask[i] != 0) ? 0U : 1U;
+    }
+    for (std::size_t i = 0; i < mask.size(); ++i) {
+        dist[i] = inf;
+    }
+    // forward
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            if (bg[static_cast<std::size_t>(y) * width + x] != 0) {
+                at(x, y) = 0.0F;
+                continue;
+            }
+            float best = at(x, y);
+            if (x > 0) best = std::min(best, at(x - 1, y) + 1.0F);
+            if (y > 0) best = std::min(best, at(x, y - 1) + 1.0F);
+            if (x > 0 && y > 0) best = std::min(best, at(x - 1, y - 1) + 1.41421356F);
+            if (x + 1 < width && y > 0) best = std::min(best, at(x + 1, y - 1) + 1.41421356F);
+            at(x, y) = best;
+        }
+    }
+    // backward
+    for (std::int64_t y = static_cast<std::int64_t>(height) - 1; y >= 0; --y) {
+        for (std::int64_t x = static_cast<std::int64_t>(width) - 1; x >= 0; --x) {
+            if (at(x, y) == 0.0F) {
+                continue;
+            }
+            float best = at(x, y);
+            if (x + 1 < static_cast<std::int64_t>(width)) best = std::min(best, at(x + 1, y) + 1.0F);
+            if (y + 1 < static_cast<std::int64_t>(height)) best = std::min(best, at(x, y + 1) + 1.0F);
+            if (x + 1 < static_cast<std::int64_t>(width) && y + 1 < static_cast<std::int64_t>(height)) {
+                best = std::min(best, at(x + 1, y + 1) + 1.41421356F);
+            }
+            if (x > 0 && y + 1 < static_cast<std::int64_t>(height)) {
+                best = std::min(best, at(x - 1, y + 1) + 1.41421356F);
+            }
+            at(x, y) = best;
+        }
+    }
+    return dist;
+}
+
+struct StrokeAnalysis {
+    bool usable{false};
+    double width_px{0.0};
+    double variation{1.0};
+    std::vector<detail::SkeletonPolyline> centerlines;
+};
+
+// Decides whether the foreground is a band of (nearly) constant width and, if
+// so, returns its centerlines and the mean width.
+[[nodiscard]] StrokeAnalysis analyze_stroke_band(const detail::CoverageField& coverage,
+                                                 const TraceOptions& options,
+                                                 const std::atomic<bool>* cancel_flag) {
+    StrokeAnalysis out;
+    const std::uint32_t w = coverage.width;
+    const std::uint32_t h = coverage.height;
+    std::vector<std::uint8_t> mask(static_cast<std::size_t>(w) * h, 0);
+    for (std::size_t i = 0; i < mask.size(); ++i) {
+        mask[i] = (coverage.value[i] >= 0.5F) ? 1U : 0U;
+    }
+    auto lines_res = detail::extract_centerlines(mask, w, h, cancel_flag);
+    if (!lines_res || lines_res->empty()) {
+        return out;
+    }
+    // The thinned skeleton fragments into many short polylines; chain them by
+    // nearest endpoints (within a couple of band widths) so the centerline is a
+    // small number of continuous curves instead of hundreds of fragments.
+    {
+        std::vector<detail::SkeletonPolyline> raw = std::move(*lines_res);
+        std::sort(raw.begin(), raw.end(), [](const detail::SkeletonPolyline& a,
+                                             const detail::SkeletonPolyline& b) {
+            return a.points.size() > b.points.size();
+        });
+        raw.erase(std::remove_if(raw.begin(), raw.end(),
+                                 [](const detail::SkeletonPolyline& l) {
+                                     return l.points.size() < 6U;
+                                 }),
+                  raw.end());
+        if (raw.empty()) {
+            return out;
+        }
+        std::vector<detail::SkeletonPolyline> chains;
+        chains.push_back(std::move(raw.front()));
+        std::vector<bool> used(raw.size(), false);
+        used[0] = true;
+        bool extended = true;
+        while (extended) {
+            extended = false;
+            auto& chain = chains.back();
+            if (chain.points.empty()) {
+                break;
+            }
+            const core::Point head = chain.points.front();
+            const core::Point tail = chain.points.back();
+            double best_d = std::numeric_limits<double>::max();
+            std::size_t best_i = 0;
+            int best_end = 0;  // 0 = append at tail, 1 = prepend at head
+            for (std::size_t i = 0; i < raw.size(); ++i) {
+                if (used[i]) {
+                    continue;
+                }
+                const auto& cand = raw[i].points;
+                const double d_tail = std::hypot(cand.front().x - tail.x, cand.front().y - tail.y);
+                if (d_tail < best_d) {
+                    best_d = d_tail;
+                    best_i = i;
+                    best_end = 0;
+                }
+                const double d_head = std::hypot(cand.back().x - head.x, cand.back().y - head.y);
+                if (d_head < best_d) {
+                    best_d = d_head;
+                    best_i = i;
+                    best_end = 1;
+                }
+            }
+            const double limit = std::max(8.0, 2.0 * out.width_px);
+            if (best_d <= limit && best_i < raw.size()) {
+                used[best_i] = true;
+                auto pts = std::move(raw[best_i].points);
+                if (best_end == 0) {
+                    chain.points.insert(chain.points.end(), pts.begin(), pts.end());
+                } else {
+                    chain.points.insert(chain.points.begin(), pts.rbegin(), pts.rend());
+                }
+                extended = true;
+            }
+        }
+        lines_res = std::move(chains);
+    }
+    const std::vector<float> dist = interior_distance(mask, w, h);
+    // Width samples along the skeleton: 2 x distance to the boundary.
+    std::vector<double> widths;
+    for (const auto& line : *lines_res) {
+        for (const auto& p : line.points) {
+            const std::int64_t x = static_cast<std::int64_t>(std::lround(p.x));
+            const std::int64_t y = static_cast<std::int64_t>(std::lround(p.y));
+            if (x < 0 || y < 0 || x >= static_cast<std::int64_t>(w) ||
+                y >= static_cast<std::int64_t>(h)) {
+                continue;
+            }
+            const double d = static_cast<double>(
+                dist[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)]);
+            if (d > 0.5) {
+                widths.push_back(2.0 * d);
+            }
+        }
+    }
+    if (widths.size() < 8) {
+        return out;
+    }
+    double sum = 0.0;
+    for (const double v : widths) {
+        sum += v;
+    }
+    const double mean = sum / static_cast<double>(widths.size());
+    if (mean <= 1.0) {
+        return out;
+    }
+    double var = 0.0;
+    for (const double v : widths) {
+        var += (v - mean) * (v - mean);
+    }
+    var /= static_cast<double>(widths.size());
+    const double cv = std::sqrt(var) / mean;
+    out.variation = cv;
+    out.width_px = mean;
+    out.centerlines = std::move(*lines_res);
+    out.usable = options.preserve_strokes && cv <= options.stroke_width_variation;
+    return out;
+}
+
 // Fits sub-pixel loops into a single compound path using the automatic
 // tolerance search (ADR 0005): each loop independently uses the largest
 // simplification tolerance that keeps its measured deviation inside the error
@@ -613,7 +808,70 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
     std::size_t nodes = 0;
     std::size_t removed = 0;
     core::PathData combined;
+
+    // "Preservar tracos" (D1 item 10): a band of nearly constant width becomes a
+    // centerline stroke, which is smaller and stays editable as a stroke.
+    StrokeAnalysis stroke;
     {
+        StageTimer timer(stage_ms, "stroke_analysis");
+        stroke = analyze_stroke_band(field, options, cancel_flag);
+    }
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+
+    bool emitted_stroke = false;
+    if (stroke.usable && !stroke.centerlines.empty()) {
+        // The centerline may drift by a fraction of the band width without
+        // moving the rendered boundary, so the budget scales with the width.
+        StageTimer timer(stage_ms, "geometry");
+        const double width = std::max(2.0, stroke.width_px);
+        const double budget = std::max(0.5, width * 0.15);
+        const double candidates[] = {width * 0.5, width * 0.3, width * 0.15, width * 0.08,
+                                     width * 0.04};
+        geom::BezierFitOptions fit_opts;
+        fit_opts.corner_angle_deg = options.corner_angle_deg;
+        std::size_t chosen_nodes = 0;
+        core::PathData chosen_path;
+        for (const double eps : candidates) {
+            core::PathData candidate;
+            std::size_t candidate_nodes = 0;
+            bool ok = true;
+            for (const auto& line : stroke.centerlines) {
+                const auto simplified = geom::simplify_rdp(line.points, eps, line.closed);
+                if (simplified.size() < 2) {
+                    continue;
+                }
+                fit_opts.max_error = std::max(0.05, budget - eps * 0.5);
+                auto bez_res = geom::fit_bezier(simplified, line.closed, fit_opts);
+                if (!bez_res) {
+                    ok = false;
+                    break;
+                }
+                if (path_deviation(*bez_res, line.points, budget) > budget) {
+                    ok = false;
+                    break;
+                }
+                candidate_nodes += bez_res->node_count();
+                for (const auto& seg : bez_res->segments()) {
+                    candidate.add_segment(seg);
+                }
+            }
+            if (!ok || candidate.empty()) {
+                continue;
+            }
+            if (chosen_path.empty() || candidate_nodes < chosen_nodes) {
+                chosen_nodes = candidate_nodes;
+                chosen_path = std::move(candidate);
+            }
+        }
+        if (!chosen_path.empty()) {
+            nodes = chosen_nodes;
+            combined = std::move(chosen_path);
+            emitted_stroke = true;
+        }
+    }
+    if (!emitted_stroke) {
         StageTimer timer(stage_ms, "geometry");
         auto fit_res = fit_loops(loops, options, nodes, removed, min_area);
         if (!fit_res) {
@@ -629,10 +887,18 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
 
     if (!combined.empty()) {
         core::SceneObject obj;
-        obj.name = "Contorno";
-        obj.style.fill = options.foreground_color;
-        obj.style.stroke = core::NoPaint{};
-        obj.style.fill_rule = core::FillRule::EvenOdd;
+        obj.name = emitted_stroke ? "Traco" : "Contorno";
+        if (emitted_stroke) {
+            obj.style.fill = core::NoPaint{};
+            obj.style.stroke = options.foreground_color;
+            obj.style.stroke_width = stroke.width_px;
+            obj.style.stroke_linecap = core::LineCap::Round;
+            obj.style.stroke_linejoin = core::LineJoin::Round;
+        } else {
+            obj.style.fill = options.foreground_color;
+            obj.style.stroke = core::NoPaint{};
+            obj.style.fill_rule = core::FillRule::EvenOdd;
+        }
         obj.geometry = std::move(combined);
         auto add_res = result.document.add_object(std::move(obj));
         if (!add_res) {

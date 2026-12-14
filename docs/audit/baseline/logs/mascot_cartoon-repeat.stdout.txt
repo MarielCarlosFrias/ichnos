@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.repeat.svg","nodes":358,"paths":6,"colors":6,"svg_bytes":9768,"elapsed_ms":159.311}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.repeat.svg","nodes":358,"paths":6,"colors":6,"svg_bytes":9768,"elapsed_ms":159.069}
