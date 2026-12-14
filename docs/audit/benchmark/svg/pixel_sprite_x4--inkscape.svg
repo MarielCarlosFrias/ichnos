@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   version="1.1"
+   id="svg1"
+   width="128"
+   height="128"
+   viewBox="0 0 128 128"
+   sodipodi:docname="pixel_sprite_x4.png"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1" />
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1" />
+  <g
+     inkscape:groupmode="layer"
+     inkscape:label="Image"
+     id="g1">
+    
+    <g
+       id="g2">
+      <path
+         style="fill:#ffffff"
+         d="M 0,64 V 0 h 64 64 v 64 64 H 64 0 Z m 40,48 v -8 h 4 4 v 8 8 h 4 4 v -8 -8 h 8 8 v 8 8 h 4 4 v -8 -8 h 4 4 v 8 8 h 8 8 v -4 -4 h -4 -4 v -8 -8 h 4 4 v -8 -8 h -4 -4 v -4 -4 h -4 -4 v -4 -4 h 4 4 v -4 -4 h 4 4 V 40 24 h -4 -4 V 20 16 H 92 88 V 12 8 H 64 40 v 4 4 h -4 -4 v 4 4 h -4 -4 v 16 16 h 4 4 v 4 4 h 4 4 v 4 4 h -4 -4 v 4 4 h -4 -4 v 8 8 h 4 4 v 8 8 h -4 -4 v 4 4 h 8 8 z"
+         id="path3" />
+      <path
+         style="fill:#ed953c"
+         d="m 24,116 v -4 h 4 4 v -8 -8 h -4 -4 v -8 -8 h 4 4 v -4 -4 h 4 4 V 68 64 H 36 32 V 60 56 H 28 24 V 40 24 h 4 4 v -4 -4 h 4 4 V 12 8 h 24 24 v 4 4 h 4 4 v 4 4 h 4 4 v 16 16 h -4 -4 v 4 4 h -4 -4 v 4 4 h 4 4 v 4 4 h 4 4 v 8 8 h -4 -4 v 8 8 h 4 4 v 4 4 h -8 -8 v -8 -8 h -4 -4 v 8 8 h -4 -4 v -8 -8 h -8 -8 v 8 8 h -4 -4 v -8 -8 h -4 -4 v 8 8 h -8 -8 z"
+         id="path2" />
+    </g>
+  </g>
+</svg>
