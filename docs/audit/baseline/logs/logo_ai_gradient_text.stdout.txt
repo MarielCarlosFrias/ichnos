@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg","nodes":544,"paths":4,"colors":4,"svg_bytes":10786,"elapsed_ms":35.5743,"ssim":0.969368}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg","nodes":328,"paths":6,"colors":6,"svg_bytes":6895,"elapsed_ms":141.634,"iou":0.975804,"ssim":0.940109,"hausdorff_max_px":50.7279,"hausdorff_mean_px":1.21305,"stage_ms":{"contours":12.7643,"coverage":6.70934,"denoise":0.856841,"geometry":12.9834,"labels":105.096,"quantize":9.82887}}

@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.repeat.svg","nodes":4266,"paths":8,"colors":8,"svg_bytes":112386,"elapsed_ms":42.0475,"ssim":0.770854}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.repeat.svg","nodes":595,"paths":4,"colors":4,"svg_bytes":12470,"elapsed_ms":110.308}

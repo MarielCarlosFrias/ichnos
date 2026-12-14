@@ -3,6 +3,7 @@ add_executable(ichnos_unit_tests
     unit/test_svg.cpp
     unit/test_geom_trace.cpp
     unit/test_render_cli.cpp
+    unit/test_engine.cpp
     unit/test_ai.cpp
 )
 
@@ -17,6 +18,7 @@ target_link_libraries(ichnos_unit_tests
         ichnos_compile_options
 )
 
+target_include_directories(ichnos_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../trace/src)
 target_compile_definitions(ichnos_unit_tests
     PRIVATE
         ICHNOS_CLI_BIN="$<TARGET_FILE:ichnos-cli>"

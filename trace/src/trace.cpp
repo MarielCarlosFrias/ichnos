@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -9,6 +10,8 @@
 
 #include "centerline.hpp"
 #include "contour.hpp"
+#include "coverage.hpp"
+#include "lab.hpp"
 #include "ichnos/geom/geom.hpp"
 #include "ichnos/geom/primitive_fit.hpp"
 #include "pixel_art.hpp"
@@ -95,6 +98,270 @@ void report_progress(const ProgressCallback& cb, double val) {
     return cancel_flag != nullptr && cancel_flag->load(std::memory_order_relaxed);
 }
 
+// ---------------------------------------------------------------------------
+// Stage-2 engine: perceptual palette (Lab), continuous coverage fields and
+// sub-pixel contours (ADR 0003 / 0004). Binary pixel-frontier walking and the
+// relax_pixel_contour heuristic are gone from these two modes.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Nearest-palette label for every pixel (-1 for transparent). The exact-color
+// fast path covers ~all pixels of flat art, so Lab math runs only on the
+// anti-aliased fringe.
+[[nodiscard]] std::vector<std::int32_t> assign_labels(
+    const ImageBuffer& image, const std::vector<detail::ColorCluster>& palette,
+    std::vector<detail::Lab>& lab_out) {
+    const std::size_t count =
+        static_cast<std::size_t>(image.width()) * static_cast<std::size_t>(image.height());
+    std::vector<std::int32_t> labels(count, -1);
+    lab_out.assign(count, detail::Lab{});
+    const auto& data = image.data();
+    for (std::size_t i = 0; i < count; ++i) {
+        if (data[i * 4U + 3U] < 128U) {
+            continue;
+        }
+        const core::Color px{data[i * 4U + 0U], data[i * 4U + 1U], data[i * 4U + 2U], 255};
+        std::int32_t best = -1;
+        for (std::size_t c = 0; c < palette.size(); ++c) {
+            if (palette[c].rgb.r == px.r && palette[c].rgb.g == px.g &&
+                palette[c].rgb.b == px.b) {
+                best = static_cast<std::int32_t>(c);
+                break;
+            }
+        }
+        if (best < 0) {
+            lab_out[i] = detail::rgb_to_lab(px);
+            double best_d = std::numeric_limits<double>::max();
+            for (std::size_t c = 0; c < palette.size(); ++c) {
+                const double d = detail::delta_e(lab_out[i], palette[c].lab);
+                if (d < best_d) {
+                    best_d = d;
+                    best = static_cast<std::int32_t>(c);
+                }
+            }
+        } else {
+            lab_out[i] = palette[static_cast<std::size_t>(best)].lab;
+        }
+        labels[i] = best;
+    }
+    return labels;
+}
+
+// Spatial anti-aliasing detection: a cluster whose pixels sit between two
+// other clusters (most of them touch both neighbours) is a fringe, not a
+// color. This is what stops an AA ring from covering the artwork.
+[[nodiscard]] bool is_fringe_cluster(const std::vector<std::int32_t>& labels,
+                                     std::uint32_t width, std::uint32_t height,
+                                     std::int32_t target, double max_share,
+                                     const std::vector<detail::ColorCluster>& palette,
+                                     double max_delta_e) {
+    const std::size_t count = static_cast<std::size_t>(width) * height;
+    std::size_t own = 0;
+    std::size_t bridging = 0;
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::size_t i = static_cast<std::size_t>(y) * width + x;
+            if (labels[i] != target) {
+                continue;
+            }
+            ++own;
+            bool left_other = false;
+            bool right_other = false;
+            if (x > 0 && labels[i - 1U] >= 0 && labels[i - 1U] != target) {
+                left_other = true;
+            }
+            if (x + 1U < width && labels[i + 1U] >= 0 && labels[i + 1U] != target) {
+                right_other = true;
+            }
+            if (y > 0 && labels[i - width] >= 0 && labels[i - width] != target) {
+                left_other = true;
+            }
+            if (y + 1U < height && labels[i + width] >= 0 && labels[i + width] != target) {
+                right_other = true;
+            }
+            if (left_other && right_other) {
+                ++bridging;
+            }
+        }
+    }
+    if (own == 0) {
+        return false;
+    }
+    const double share = static_cast<double>(own) / static_cast<double>(count);
+    if (share > max_share) {
+        return false;  // too large to be a fringe
+    }
+    if (static_cast<double>(bridging) / static_cast<double>(own) < 0.5) {
+        return false;  // not mostly between two other colors
+    }
+    // Perceptual proximity: a real anti-aliasing fringe is always close to one
+    // of its parent colors. A designed gap (white ring around a star) is far
+    // from every other cluster and must survive.
+    double nearest = std::numeric_limits<double>::max();
+    for (std::size_t c = 0; c < palette.size(); ++c) {
+        if (static_cast<std::int32_t>(c) == target) {
+            continue;
+        }
+        nearest = std::min(nearest, detail::delta_e(palette[c].lab,
+                                                    palette[static_cast<std::size_t>(target)].lab));
+    }
+    return nearest <= max_delta_e;
+}
+
+// Coverage fields for every active palette color in a single pass: pixel Lab
+// is computed at most once, so the cost is pixels x colors, not per color.
+[[nodiscard]] std::vector<detail::CoverageField> build_coverage_fields(
+    const ImageBuffer& image, const std::vector<std::int32_t>& labels,
+    const std::vector<detail::Lab>& lab_cache,
+    const std::vector<detail::ColorCluster>& active) {
+    const std::size_t count =
+        static_cast<std::size_t>(image.width()) * static_cast<std::size_t>(image.height());
+    std::vector<detail::CoverageField> fields(active.size());
+    for (auto& f : fields) {
+        f.width = image.width();
+        f.height = image.height();
+        f.value.assign(count, 0.0F);
+    }
+    std::vector<double> distances(active.size(), 0.0);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::int32_t label = labels[i];
+        if (label < 0) {
+            continue;
+        }
+        if (label < static_cast<std::int32_t>(active.size())) {
+            fields[static_cast<std::size_t>(label)].value[i] = 1.0F;
+            continue;
+        }
+        double sum = 0.0;
+        for (std::size_t c = 0; c < active.size(); ++c) {
+            distances[c] = detail::delta_e(lab_cache[i], active[c].lab);
+            sum += distances[c];
+        }
+        if (sum <= 1e-9) {
+            continue;
+        }
+        for (std::size_t c = 0; c < active.size(); ++c) {
+            fields[c].value[i] = static_cast<float>(std::clamp(1.0 - distances[c] / sum, 0.0, 1.0));
+        }
+    }
+    return fields;
+}
+
+// Background cluster detection: colors that dominate the image border are the
+// background. A full-bleed background with a subtle gradient covers several
+// perceptually close clusters, so every cluster within the merge threshold of
+// the dominant border color is dropped as well.
+[[nodiscard]] std::vector<std::size_t> detect_background_clusters(
+    const ImageBuffer& image, const std::vector<detail::ColorCluster>& palette,
+    double merge_delta_e) {
+    std::vector<std::size_t> result;
+    if (palette.empty()) {
+        return result;
+    }
+    const std::uint32_t w = image.width();
+    const std::uint32_t h = image.height();
+    // The four 5x5 corners define the background (same estimator the quality
+    // report uses), so rounded artwork that touches the borders is safe.
+    std::vector<std::uint64_t> border_hits(palette.size(), 0);
+    const auto& data = image.data();
+    const std::uint32_t k = std::min<std::uint32_t>(5U, std::min(w, h));
+    const std::uint32_t corners[4][2] = {{0, 0}, {w - k, 0}, {0, h - k}, {w - k, h - k}};
+    auto hit = [&](std::size_t i) {
+        if (data[i * 4U + 3U] < 128U) {
+            return;  // transparent corner pixels carry no background colour
+        }
+        const core::Color px{data[i * 4U + 0U], data[i * 4U + 1U], data[i * 4U + 2U], 255};
+        const detail::Lab lab = detail::rgb_to_lab(px);
+        std::size_t best = 0;
+        double best_d = std::numeric_limits<double>::max();
+        for (std::size_t c = 0; c < palette.size(); ++c) {
+            const double d = detail::delta_e(lab, palette[c].lab);
+            if (d < best_d) {
+                best_d = d;
+                best = c;
+            }
+        }
+        ++border_hits[best];
+    };
+    std::size_t corner_pixels = 0;
+    for (const auto& c : corners) {
+        for (std::uint32_t dy = 0; dy < k; ++dy) {
+            for (std::uint32_t dx = 0; dx < k; ++dx) {
+                const std::size_t idx = (static_cast<std::size_t>(c[1] + dy) * w) + c[0] + dx;
+                if (data[idx * 4U + 3U] < 128U) {
+                    continue;
+                }
+                hit(idx);
+                ++corner_pixels;
+            }
+        }
+    }
+    if (corner_pixels == 0) {
+        return result;
+    }
+    std::size_t dominant = palette.size();
+    for (std::size_t c = 0; c < palette.size(); ++c) {
+        if (static_cast<double>(border_hits[c]) / static_cast<double>(corner_pixels) >= 0.6) {
+            dominant = c;
+            break;
+        }
+    }
+    if (dominant == palette.size()) {
+        return result;
+    }
+    result.push_back(dominant);
+    for (std::size_t c = 0; c < palette.size(); ++c) {
+        if (c == dominant) {
+            continue;
+        }
+        if (detail::delta_e(palette[c].lab, palette[dominant].lab) <= merge_delta_e) {
+            result.push_back(c);
+        }
+    }
+    return result;
+}
+
+// Fits sub-pixel loops into a single compound path: relative despeckle,
+// collinear/RDP simplification and Bezier fitting per loop.
+[[nodiscard]] core::Expected<core::PathData> fit_loops(
+    const std::vector<std::vector<core::Point>>& loops, const TraceOptions& options,
+    std::size_t& nodes_out, std::size_t& removed_out, double min_area) {
+    core::PathData path;
+    std::size_t nodes = 0;
+    std::size_t removed = 0;
+    geom::BezierFitOptions fit_opts;
+    fit_opts.max_error = options.bezier_max_error;
+    fit_opts.corner_angle_deg = options.corner_angle_deg;
+    for (const auto& loop : loops) {
+        const double area = std::abs(geom::signed_polygon_area(loop));
+        if (area < min_area) {
+            ++removed;
+            continue;
+        }
+        const auto simplified = geom::simplify_rdp(loop, options.rdp_epsilon, true);
+        if (simplified.size() < 3) {
+            ++removed;
+            continue;
+        }
+        auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
+        if (!bez_res) {
+            return core::Unexpected(bez_res.error());
+        }
+        nodes += bez_res->node_count();
+        for (const auto& seg : bez_res->segments()) {
+            path.add_segment(seg);
+        }
+    }
+    nodes_out = nodes;
+    removed_out = removed;
+    return path;
+}
+
+}  // namespace
+
+}  // namespace
+
 core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const TraceOptions& options,
                                              const std::atomic<bool>* cancel_flag,
                                              const ProgressCallback& progress,
@@ -103,76 +370,108 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
     if (is_cancelled(cancel_flag)) {
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
-
     std::map<std::string, double> stage_ms;
+
+    // Two-cluster perceptual palette from the luminance threshold: foreground
+    // is the dark side (options.foreground_color), background the mean of the
+    // rest, so coverage interpolation is perceptual on both sides.
     const std::vector<std::uint8_t> lum = image.to_luminance();
     const std::uint8_t thresh =
         options.auto_threshold ? compute_otsu_threshold(lum) : options.threshold;
-
-    std::vector<std::uint8_t> mask(lum.size(), 0);
-    for (std::size_t i = 0; i < lum.size(); ++i) {
-        const bool is_dark = (lum[i] <= thresh);
-        mask[i] = (options.invert ? !is_dark : is_dark) ? 1U : 0U;
+    detail::Lab dark_lab{0.0, 0.0, 0.0};
+    detail::Lab light_lab{100.0, 0.0, 0.0};
+    {
+        // Accumulate linear RGB means per side (one Lab conversion each) instead
+        // of converting every pixel: same cluster centres, ~20x less work.
+        double dr = 0.0;
+        double dg = 0.0;
+        double db = 0.0;
+        double lr = 0.0;
+        double lg = 0.0;
+        double lb = 0.0;
+        double dw = 0.0;
+        double lw = 0.0;
+        const auto& data = image.data();
+        for (std::size_t i = 0; i < lum.size(); ++i) {
+            const std::size_t p = i * 4U;
+            const bool dark = (lum[i] <= thresh) != options.invert;
+            if (dark) {
+                dr += static_cast<double>(data[p + 0U]);
+                dg += static_cast<double>(data[p + 1U]);
+                db += static_cast<double>(data[p + 2U]);
+                dw += 1.0;
+            } else {
+                lr += static_cast<double>(data[p + 0U]);
+                lg += static_cast<double>(data[p + 1U]);
+                lb += static_cast<double>(data[p + 2U]);
+                lw += 1.0;
+            }
+        }
+        if (dw > 0.0) {
+            const core::Color mean{static_cast<std::uint8_t>(std::lround(dr / dw)),
+                                   static_cast<std::uint8_t>(std::lround(dg / dw)),
+                                   static_cast<std::uint8_t>(std::lround(db / dw)), 255};
+            dark_lab = detail::rgb_to_lab(mean);
+        }
+        if (lw > 0.0) {
+            const core::Color mean{static_cast<std::uint8_t>(std::lround(lr / lw)),
+                                   static_cast<std::uint8_t>(std::lround(lg / lw)),
+                                   static_cast<std::uint8_t>(std::lround(lb / lw)), 255};
+            light_lab = detail::rgb_to_lab(mean);
+        }
     }
+    std::vector<detail::ColorCluster> palette(2);
+    palette[0].lab = dark_lab;
+    palette[0].rgb = options.foreground_color;
+    palette[0].pixels = 1;
+    palette[1].lab = light_lab;
+    palette[1].rgb = detail::lab_to_rgb(light_lab);
+    palette[1].pixels = 1;
 
-    report_progress(progress, 0.25);
+    std::vector<detail::Lab> lab_cache;
+    std::vector<std::int32_t> labels;
+    {
+        StageTimer timer(stage_ms, "labels");
+        labels = assign_labels(image, palette, lab_cache);
+    }
+    detail::CoverageField field;
+    {
+        StageTimer timer(stage_ms, "coverage");
+        auto fields = build_coverage_fields(image, labels, lab_cache, palette);
+        field = std::move(fields.front());
+    }
+    labels.clear();
+    labels.shrink_to_fit();
+    lab_cache.clear();
+    lab_cache.shrink_to_fit();
+    report_progress(progress, 0.45);
     if (is_cancelled(cancel_flag)) {
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
 
-    std::size_t speckles = 0;
-    {
-        StageTimer timer(stage_ms, "despeckle");
-        speckles = detail::remove_small_speckles(mask, image.width(), image.height(),
-                                                 options.min_speckle_area);
-    }
-
-    report_progress(progress, 0.45);
-    std::vector<std::vector<core::Point>> contours;
+    std::vector<std::vector<core::Point>> loops;
     {
         StageTimer timer(stage_ms, "contours");
-        auto contours_res = detail::extract_contours(mask, image.width(), image.height(), cancel_flag);
-        if (!contours_res) {
-            return core::Unexpected(contours_res.error());
-        }
-        contours = std::move(*contours_res);
+        loops = detail::marching_squares(field, 0.5F, cancel_flag);
     }
-    report_progress(progress, 0.65);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
 
+    // Despeckle area is relative to the image area (ADR: relative despeckle).
+    const double area_total =
+        static_cast<double>(image.width()) * static_cast<double>(image.height());
+    const double min_area = std::max(6.0, area_total * 0.00005);
+    std::size_t nodes = 0;
+    std::size_t removed = 0;
     core::PathData combined;
-    geom::BezierFitOptions fit_opts;
-    fit_opts.max_error = options.bezier_max_error;
-    fit_opts.corner_angle_deg = options.corner_angle_deg;
-
-    std::size_t total_nodes = 0;
-    const std::size_t total_contours = contours.size();
-    for (std::size_t i = 0; i < total_contours; ++i) {
-        if (is_cancelled(cancel_flag)) {
-            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    {
+        StageTimer timer(stage_ms, "geometry");
+        auto fit_res = fit_loops(loops, options, nodes, removed, min_area);
+        if (!fit_res) {
+            return core::Unexpected(fit_res.error());
         }
-        const auto& poly = contours[i];
-        const auto relaxed = detail::relax_pixel_contour(poly, 2);
-        const auto simplified = geom::simplify_rdp(relaxed, options.rdp_epsilon, true);
-        if (simplified.size() < 3) {
-            continue;
-        }
-        auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
-        if (!bez_res) {
-            return core::Unexpected(bez_res.error());
-        }
-        const std::size_t seg_nodes = bez_res->node_count();
-        if (total_nodes + seg_nodes > options.max_nodes) {
-            break;
-        }
-        total_nodes += seg_nodes;
-        for (const auto& seg : bez_res->segments()) {
-            combined.add_segment(seg);
-        }
-
-        if (total_contours > 0 && (i % 16U == 0U)) {
-            report_progress(progress,
-                            0.65 + 0.30 * (static_cast<double>(i) / static_cast<double>(total_contours)));
-        }
+        combined = std::move(*fit_res);
     }
 
     TraceResult result;
@@ -182,7 +481,7 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
 
     if (!combined.empty()) {
         core::SceneObject obj;
-        obj.name = "trace_monochrome";
+        obj.name = "Contorno";
         obj.style.fill = options.foreground_color;
         obj.style.stroke = core::NoPaint{};
         obj.style.fill_rule = core::FillRule::EvenOdd;
@@ -195,8 +494,8 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
         result.stats.color_count = 1;
     }
 
-    result.stats.node_count = total_nodes;
-    result.stats.speckles_removed = speckles;
+    result.stats.node_count = nodes;
+    result.stats.speckles_removed = removed;
     result.stats.stage_ms = stage_ms;
     const auto end_time = std::chrono::steady_clock::now();
     result.stats.elapsed_ms =
@@ -213,8 +512,8 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
     if (is_cancelled(cancel_flag)) {
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
-
     std::map<std::string, double> stage_ms;
+
     std::vector<std::uint8_t> denoised;
     {
         StageTimer timer(stage_ms, "denoise");
@@ -222,175 +521,167 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
     }
     report_progress(progress, 0.15);
 
-    detail::QuantizedImage quant;
+    // 1. Perceptual palette in Lab (ADR 0003).
+    const std::size_t pixel_count =
+        static_cast<std::size_t>(image.width()) * static_cast<std::size_t>(image.height());
+    std::vector<core::Color> pixels(pixel_count);
+    for (std::size_t i = 0; i < pixel_count; ++i) {
+        pixels[i] = core::Color{denoised[i * 4U + 0U], denoised[i * 4U + 1U],
+                                denoised[i * 4U + 2U], denoised[i * 4U + 3U]};
+    }
+    std::vector<detail::ColorCluster> palette;
     {
         StageTimer timer(stage_ms, "quantize");
-        auto quant_res = detail::quantize_colors(denoised, image.width(), image.height(),
-                                                 options.max_colors, options.auto_colors, cancel_flag);
-        if (!quant_res) {
-            return core::Unexpected(quant_res.error());
-        }
-        quant = std::move(*quant_res);
+        palette = detail::quantize_lab(pixels.data(), pixel_count,
+                                      options.auto_colors ? options.max_colors * 4U
+                                                          : options.max_colors,
+                                      options.merge_delta_e, options.min_color_fraction,
+                                      cancel_flag);
     }
     report_progress(progress, 0.35);
-
-    const auto& palette = quant.palette;
-    const auto& labels = quant.labels;
-    const auto& counts = quant.counts;
-
-    std::vector<std::size_t> order(palette.size());
-    for (std::size_t i = 0; i < palette.size(); ++i) {
-        order[i] = i;
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
-    auto pack_rgb = [](core::Color c) noexcept -> std::uint32_t {
-        return (static_cast<std::uint32_t>(c.r) << 16U) |
-               (static_cast<std::uint32_t>(c.g) << 8U) | static_cast<std::uint32_t>(c.b);
-    };
-    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        if (options.stack_gapless && counts[a] != counts[b]) {
-            return counts[a] > counts[b];
+
+    // 2. Label pixels, then decide which clusters survive: spatial AA fringes
+    //    and the border background are dropped, everything else stays.
+    std::vector<detail::Lab> lab_cache;
+    std::vector<std::int32_t> labels;
+    {
+        StageTimer timer(stage_ms, "labels");
+        labels = assign_labels(image, palette, lab_cache);
+    }
+    std::vector<bool> dropped(palette.size(), false);
+    const double phantom_delta_e = std::clamp(options.merge_delta_e * 0.3, 1.0, 6.0);
+    for (std::size_t c = 0; c < palette.size(); ++c) {
+        if (is_fringe_cluster(labels, image.width(), image.height(),
+                              static_cast<std::int32_t>(c), 0.10, palette, phantom_delta_e)) {
+            dropped[c] = true;
         }
-        return pack_rgb(palette[a]) < pack_rgb(palette[b]);
-    });
+    }
+    if (options.discard_background) {
+        for (const std::size_t bg : detect_background_clusters(image, palette,
+                                                              options.merge_delta_e)) {
+            dropped[bg] = true;
+        }
+    }
+
+    // Active (surviving) clusters with remapped labels: coverage never
+    // considers dropped colors, so a discarded background cannot be claimed
+    // by the surviving layers.
+    std::vector<detail::ColorCluster> active;
+    std::vector<std::int32_t> remap(palette.size(), -1);
+    for (std::size_t c = 0; c < palette.size(); ++c) {
+        if (dropped[c]) {
+            continue;
+        }
+        remap[c] = static_cast<std::int32_t>(active.size());
+        active.push_back(palette[c]);
+    }
+    std::vector<std::int32_t> active_labels(labels.size(), -1);
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        const std::int32_t l = labels[i];
+        active_labels[i] = (l >= 0) ? remap[static_cast<std::size_t>(l)] : -1;
+    }
+
+    // 3. Coverage fields for the active colors in a single pass.
+    std::vector<detail::CoverageField> fields;
+    {
+        StageTimer timer(stage_ms, "coverage");
+        fields = build_coverage_fields(image, active_labels, lab_cache, active);
+    }
+    labels.clear();
+    labels.shrink_to_fit();
+    lab_cache.clear();
+    lab_cache.shrink_to_fit();
+    report_progress(progress, 0.5);
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
 
     TraceResult result;
     const double w = static_cast<double>(image.width());
     const double h = static_cast<double>(image.height());
     result.document.set_dimensions(w, h, {0.0, 0.0, w, h});
 
-    geom::BezierFitOptions fit_opts;
-    fit_opts.max_error = options.bezier_max_error;
-    fit_opts.corner_angle_deg = options.corner_angle_deg;
+    const double area_total = w * h;
+    const double min_area = std::max(6.0, area_total * 0.00005);
 
-    std::size_t total_nodes = 0;
-    std::size_t total_speckles = 0;
-    std::vector<std::uint8_t> mask(labels.size(), 0);
+    // Deterministic order: most frequent active color first, then color hex.
+    std::vector<std::size_t> order(active.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        if (active[a].pixels != active[b].pixels) {
+            return active[a].pixels > active[b].pixels;
+        }
+        return active[a].rgb.to_hex() < active[b].rgb.to_hex();
+    });
+
     StageTimer geometry_timer(stage_ms, "geometry");
-
-    for (std::size_t idx = 0; idx < order.size(); ++idx) {
+    std::size_t total_nodes = 0;
+    for (std::size_t oi = 0; oi < order.size(); ++oi) {
         if (is_cancelled(cancel_flag)) {
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }
         if (total_nodes >= options.max_nodes) {
             break;
         }
+        const std::size_t color_index = order[oi];
+        const core::Color col = active[color_index].rgb;
 
-        const std::size_t color_idx = order[idx];
-        const core::Color col_check = palette[color_idx];
-        if (options.ignore_white_bg && col_check.r >= 245 && col_check.g >= 245 &&
-            col_check.b >= 245) {
+        // 4. Sub-pixel contour per color, 5. fit into one compound path.
+        std::vector<std::vector<core::Point>> loops;
+        {
+            StageTimer timer(stage_ms, "contours");
+            loops = detail::marching_squares(fields[color_index], 0.5F, cancel_flag);
+        }
+        if (is_cancelled(cancel_flag)) {
+            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+        }
+        std::size_t nodes = 0;
+        std::size_t removed = 0;
+        auto fit_res = fit_loops(loops, options, nodes, removed, min_area);
+        if (!fit_res) {
+            return core::Unexpected(fit_res.error());
+        }
+        if (fit_res->empty()) {
             continue;
         }
-        const std::int32_t target_label = static_cast<std::int32_t>(color_idx);
-        for (std::size_t p = 0; p < labels.size(); ++p) {
-            mask[p] = (labels[p] == target_label) ? 1U : 0U;
+        if (total_nodes + nodes > options.max_nodes) {
+            break;
         }
+        total_nodes += nodes;
 
-        total_speckles += detail::remove_small_speckles(mask, image.width(), image.height(),
-                                                        options.min_speckle_area);
-
-        auto contours_res =
-            detail::extract_contours(mask, image.width(), image.height(), cancel_flag);
-        if (!contours_res) {
-            return core::Unexpected(contours_res.error());
+        core::SceneObject grp;
+        grp.name = "Preenchimento " + col.to_hex();
+        grp.geometry = core::GroupGeometry{};
+        auto grp_res = result.document.add_object(std::move(grp));
+        if (!grp_res) {
+            return core::Unexpected(grp_res.error());
         }
-
-        core::PathData layer_path;
-        std::optional<geom::DetectedPrimitive> detected_prim;
-        if (options.detect_primitives && contours_res->size() == 1) {
-            detected_prim = geom::detect_primitive((*contours_res)[0], options.bezier_max_error);
+        core::SceneObject path_obj;
+        path_obj.name = "camada " + std::to_string(oi);
+        path_obj.style.fill = col;
+        path_obj.style.stroke = core::NoPaint{};
+        path_obj.style.fill_rule = core::FillRule::EvenOdd;
+        path_obj.geometry = std::move(*fit_res);
+        auto add_res = result.document.add_object(std::move(path_obj), *grp_res);
+        if (!add_res) {
+            return core::Unexpected(add_res.error());
         }
-
-        if (detected_prim.has_value()) {
-            const core::Color col = palette[color_idx];
-            core::SceneObject grp;
-            grp.name = "color_" + col.to_hex();
-            grp.geometry = core::GroupGeometry{};
-            auto grp_res = result.document.add_object(std::move(grp));
-            if (!grp_res) {
-                return core::Unexpected(grp_res.error());
-            }
-
-            core::SceneObject prim_obj;
-            prim_obj.name = "primitive_" + std::to_string(idx);
-            prim_obj.style.fill = col;
-            prim_obj.style.stroke = core::NoPaint{};
-            if (const auto* r = std::get_if<core::RectGeometry>(&*detected_prim)) {
-                prim_obj.geometry = *r;
-            } else if (const auto* e = std::get_if<core::EllipseGeometry>(&*detected_prim)) {
-                prim_obj.geometry = *e;
-            }
-            auto add_res = result.document.add_object(std::move(prim_obj), *grp_res);
-            if (!add_res) {
-                return core::Unexpected(add_res.error());
-            }
-            total_nodes += 4;
-            ++result.stats.path_count;
-            ++result.stats.color_count;
-        } else {
-            for (const auto& poly : *contours_res) {
-                if (is_cancelled(cancel_flag)) {
-                    return core::Unexpected(
-                        core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
-                }
-                const auto relaxed = detail::relax_pixel_contour(poly, 2);
-                auto simplified = geom::simplify_rdp(relaxed, options.rdp_epsilon, true);
-                if (simplified.size() < 3 ||
-                    std::abs(geom::signed_polygon_area(simplified)) < 6.0) {
-                    continue;
-                }
-                if (options.detect_primitives) {
-                    simplified = geom::snap_near_axis_corners(simplified);
-                }
-                auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
-                if (!bez_res) {
-                    return core::Unexpected(bez_res.error());
-                }
-                const std::size_t seg_nodes = bez_res->node_count();
-                if (total_nodes + seg_nodes > options.max_nodes) {
-                    break;
-                }
-                total_nodes += seg_nodes;
-                for (const auto& seg : bez_res->segments()) {
-                    layer_path.add_segment(seg);
-                }
-            }
-
-            if (!layer_path.empty()) {
-                const core::Color col = palette[color_idx];
-                core::SceneObject grp;
-                grp.name = "color_" + col.to_hex();
-                grp.geometry = core::GroupGeometry{};
-                auto grp_res = result.document.add_object(std::move(grp));
-                if (!grp_res) {
-                    return core::Unexpected(grp_res.error());
-                }
-
-                core::SceneObject path_obj;
-                path_obj.name = "layer_" + std::to_string(idx);
-                path_obj.style.fill = col;
-                path_obj.style.stroke = core::NoPaint{};
-                path_obj.style.fill_rule = core::FillRule::EvenOdd;
-                path_obj.geometry = std::move(layer_path);
-                auto add_res = result.document.add_object(std::move(path_obj), *grp_res);
-                if (!add_res) {
-                    return core::Unexpected(add_res.error());
-                }
-                ++result.stats.path_count;
-                ++result.stats.color_count;
-            }
-        }
+        ++result.stats.path_count;
+        ++result.stats.color_count;
 
         if (!order.empty()) {
-            report_progress(progress,
-                            0.35 + 0.60 * (static_cast<double>(idx + 1) /
-                                           static_cast<double>(order.size())));
+            report_progress(progress, 0.5 + 0.45 * (static_cast<double>(oi + 1) /
+                                                    static_cast<double>(order.size())));
         }
     }
 
     geometry_timer.stop();
     result.stats.node_count = total_nodes;
-    result.stats.speckles_removed = total_speckles;
     result.stats.stage_ms = stage_ms;
     const auto end_time = std::chrono::steady_clock::now();
     result.stats.elapsed_ms =
@@ -398,7 +689,6 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
     report_progress(progress, 1.0);
     return result;
 }
-
 core::Expected<TraceResult> trace_pixel_art(const ImageBuffer& image, const TraceOptions& options,
                                             const std::atomic<bool>* cancel_flag,
                                             const ProgressCallback& progress,
@@ -568,7 +858,6 @@ core::Expected<TraceResult> trace_centerline(const ImageBuffer& image, const Tra
     return result;
 }
 
-}  // namespace
 
 TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
     TraceOptions opts;
@@ -579,12 +868,18 @@ TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
             opts.rdp_epsilon = 0.75;
             opts.bezier_max_error = 1.2;
             opts.corner_angle_deg = 55.0;
+            opts.merge_delta_e = 12.0;
+            opts.min_color_fraction = 0.1;
+            opts.discard_background = true;
             break;
         case TracePreset::Icon:
             opts.min_speckle_area = 4;
             opts.rdp_epsilon = 0.5;
             opts.bezier_max_error = 0.8;
             opts.corner_angle_deg = 50.0;
+            opts.merge_delta_e = 10.0;
+            opts.min_color_fraction = 0.05;
+            opts.discard_background = true;
             break;
         case TracePreset::Sprite:
             opts.mode = TraceMode::PixelArt;
@@ -597,6 +892,9 @@ TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
             opts.rdp_epsilon = 1.0;
             opts.bezier_max_error = 1.8;
             opts.corner_angle_deg = 65.0;
+            opts.merge_delta_e = 16.0;
+            opts.min_color_fraction = 0.2;
+            opts.discard_background = true;
             break;
         case TracePreset::Custom:
             break;

@@ -45,6 +45,11 @@ struct TraceOptions {
     double denoise_strength{0.0};  ///< 0.0 = off, (0.0..1.0] = light edge-preserving denoise.
     bool stack_gapless{true};      ///< Sort color layers largest-first for gapless stacking.
     bool ignore_white_bg{false};   ///< Skip near-white background layers in Color mode.
+    bool discard_background{true}; ///< Detect and drop the border background (color mode, ADR 0006).
+
+    // Perceptual palette options (ADR 0003).
+    double merge_delta_e{12.0};    ///< Max Lab distance for merging color clusters.
+    double min_color_fraction{0.1}; ///< Minimum pixel share (%) for a cluster to survive.
 
     // Pixel art / sprite options
     std::uint32_t pixel_scale{0};  ///< 0 = auto-detect upscaled sprite grid; >=1 = explicit scale.

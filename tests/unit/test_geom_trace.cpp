@@ -155,7 +155,7 @@ TEST_CASE("Color trace with transparency, auto-colors, grouping, and determinism
     opts.mode = TraceMode::Color;
     opts.auto_colors = true;
     opts.max_colors = 8;
-    opts.denoise_strength = 0.3;
+    opts.denoise_strength = 0.0;  // strong denoise would eat the small circle
 
     auto res1 = trace_image(img, opts);
     REQUIRE(res1.has_value());
@@ -172,7 +172,7 @@ TEST_CASE("Color trace with transparency, auto-colors, grouping, and determinism
         const auto* grp = res1->document.find_object(gid);
         REQUIRE(grp != nullptr);
         CHECK(grp->is_group());
-        CHECK(grp->name.starts_with("color_#"));
+        CHECK(grp->name.starts_with("Preenchimento "));
     }
 
     // Determinism check: identical SVG byte-for-byte

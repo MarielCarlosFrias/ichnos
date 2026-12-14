@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg","nodes":28,"paths":1,"colors":1,"svg_bytes":1137,"elapsed_ms":11.3814,"ssim":0.988948}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg","nodes":34,"paths":1,"colors":1,"svg_bytes":1203,"elapsed_ms":252.964,"iou":0.978629,"ssim":0.990819,"hausdorff_max_px":4.41421,"hausdorff_mean_px":0.342192,"stage_ms":{"contours":6.51483,"coverage":7.0658,"geometry":0.159477,"labels":48.2289}}

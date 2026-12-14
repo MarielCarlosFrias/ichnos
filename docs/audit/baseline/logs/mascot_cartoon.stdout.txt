@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg","nodes":262,"paths":5,"colors":5,"svg_bytes":7661,"elapsed_ms":40.3567,"ssim":0.917765}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg","nodes":208,"paths":5,"colors":5,"svg_bytes":6353,"elapsed_ms":89.9429,"iou":0.962566,"ssim":0.916658,"hausdorff_max_px":116.368,"hausdorff_mean_px":12.1127,"stage_ms":{"contours":23.5558,"coverage":8.13335,"denoise":0.979415,"geometry":24.1893,"labels":39.3645,"quantize":9.0713}}
