@@ -48,3 +48,14 @@ pencil_sketch cai em logo (deveria ser line_art): o limiar de line_art usa
 poucas cores + AA baixa; o esboço tem 6 cores efetivas e AA 4x, mas a borda não é
 esparsa o suficiente. Ajuste fino na proxima rodada; o modo centerline continua
 disponivel explicitamente.
+
+## Integracao GUI e MCP (parte 2)
+
+* TracePanel: ao carregar a imagem, analisa e pre-seleciona modo/preset
+  (pixel_art -> sprite, line_art -> centerline/sketch, logo -> cor ou
+  monocromatico quando <= 2 cores efetivas, photo -> cor) e mostra o tipo
+  detectado. A ficha de metricas passa a exibir IoU e SSIM (Fase 1).
+* MCP trace_image aceita "auto": true e devolve "analysis" no resultado.
+
+Captura: docs/audit/screenshots/02-vectorize-workspace.png mostra o fluxo completo
+em pt-BR com IoU 0,981 / SSIM 0,991 no cursor.

@@ -19,6 +19,7 @@
 
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/analyze.hpp"
 #include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 
@@ -791,6 +792,18 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
         return make_error_payload(QString::fromStdString(img_res.error().message));
     }
     trace::TraceOptions opts = trace::TraceOptions::from_preset(trace::TracePreset::Logo);
+    // auto: true analyses the image and uses the suggested pipeline as the base;
+    // explicit mode/colors still win.
+    QJsonObject analysis_json;
+    if (args.value("auto").toBool()) {
+        const auto analysis = trace::analyze_image(*img_res);
+        opts = trace::suggested_options(analysis);
+        analysis_json["type"] = QString::fromStdString(std::string(trace::to_string(analysis.type)));
+        analysis_json["confidence"] = analysis.confidence;
+        analysis_json["distinct_colors"] = static_cast<qint64>(analysis.distinct_colors);
+        analysis_json["effective_colors"] = static_cast<qint64>(analysis.effective_colors);
+        analysis_json["detail"] = QString::fromStdString(analysis.detail);
+    }
     const QString mode = args.value("mode").toString("color");
     if (mode == "mono") opts.mode = trace::TraceMode::Monochrome;
     else if (mode == "sprite") opts.mode = trace::TraceMode::PixelArt;
@@ -826,6 +839,9 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
                         {"paths", static_cast<qint64>(tr->stats.path_count)}};
     if (!quality.isEmpty()) {
         payload["quality"] = quality;
+    }
+    if (!analysis_json.isEmpty()) {
+        payload["analysis"] = analysis_json;
     }
     return make_tool_result(payload);
 }

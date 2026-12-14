@@ -8,8 +8,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 
 #include "ichnos/render/render.hpp"
+#include "ichnos/trace/analyze.hpp"
 #include "ichnos/trace/quality.hpp"
 #include "ichnos/svg/svg_io.hpp"
 
@@ -379,6 +381,37 @@ void TracePanel::set_source_image(trace::ImageBuffer image) {
     latest_doc_.reset();
     apply_btn_->setEnabled(false);
     preview_->set_images(source_qimage_, {});
+
+    // One-step flow: analyse the image and pre-select the pipeline, so dropping
+    // an image yields a good result without touching a single control.
+    const auto analysis = trace::analyze_image(*full_image_);
+    updating_ui_ = true;
+    switch (analysis.type) {
+        case trace::ImageType::PixelArt:
+            preset_combo_->setCurrentIndex(2);  // Sprite
+            mode_combo_->setCurrentIndex(2);    // Pixel art
+            break;
+        case trace::ImageType::LineArt:
+            preset_combo_->setCurrentIndex(3);  // Sketch
+            mode_combo_->setCurrentIndex(3);    // Centerline
+            break;
+        case trace::ImageType::Photo:
+            preset_combo_->setCurrentIndex(0);  // Logo
+            mode_combo_->setCurrentIndex(0);    // Color
+            break;
+        case trace::ImageType::Logo:
+        case trace::ImageType::Unknown:
+        default:
+            preset_combo_->setCurrentIndex(0);  // Logo
+            mode_combo_->setCurrentIndex(analysis.effective_colors <= 2U ? 1 : 0);
+            break;
+    }
+    updating_ui_ = false;
+    metrics_label_->setText(tr("Detected: %1 (%2) - %3")
+                                .arg(QString::fromStdString(
+                                    std::string(trace::to_string(analysis.type))))
+                                .arg(analysis.confidence, 0, 'f', 2)
+                                .arg(QString::fromStdString(analysis.detail)));
     schedule_trace(false);
 }
 
