@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.repeat.svg","nodes":33,"paths":1,"colors":1,"svg_bytes":812,"elapsed_ms":121.157}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.repeat.svg","nodes":33,"paths":1,"colors":1,"svg_bytes":812,"elapsed_ms":63.7694}

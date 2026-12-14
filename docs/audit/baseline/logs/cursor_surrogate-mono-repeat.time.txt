@@ -1,18 +1,18 @@
 	Command being timed: "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_surrogate.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.repeat.svg --mode mono --preset logo --json"
-	User time (seconds): 0.11
-	System time (seconds): 0.03
-	Percent of CPU this job got: 101%
-	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.14
+	User time (seconds): 0.05
+	System time (seconds): 0.02
+	Percent of CPU this job got: 96%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.08
 	Average shared text size (kbytes): 0
 	Average unshared data size (kbytes): 0
 	Average stack size (kbytes): 0
 	Average total size (kbytes): 0
-	Maximum resident set size (kbytes): 62312
+	Maximum resident set size (kbytes): 62028
 	Average resident set size (kbytes): 0
 	Major (requiring I/O) page faults: 0
-	Minor (reclaiming a frame) page faults: 19078
+	Minor (reclaiming a frame) page faults: 13803
 	Voluntary context switches: 14
-	Involuntary context switches: 4
+	Involuntary context switches: 45
 	Swaps: 0
 	File system inputs: 0
 	File system outputs: 8

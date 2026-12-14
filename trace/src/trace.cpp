@@ -797,6 +797,10 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
         StageTimer timer(stage_ms, "contours");
         loops = detail::marching_squares(field, 0.5F, cancel_flag);
     }
+    // The coverage field is dead once the contours exist: release it before the
+    // fitting stage so the peak stays flat.
+    field.value.clear();
+    field.value.shrink_to_fit();
     if (is_cancelled(cancel_flag)) {
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
@@ -812,7 +816,7 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
     // "Preservar tracos" (D1 item 10): a band of nearly constant width becomes a
     // centerline stroke, which is smaller and stays editable as a stroke.
     StrokeAnalysis stroke;
-    {
+    if (options.preserve_strokes) {
         StageTimer timer(stage_ms, "stroke_analysis");
         stroke = analyze_stroke_band(field, options, cancel_flag);
     }
@@ -1051,6 +1055,10 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
             StageTimer timer(stage_ms, "contours");
             loops = detail::marching_squares(fields[color_index], 0.5F, cancel_flag);
         }
+        // Release this color's coverage field before fitting: the next color
+        // reuses the memory instead of peaking with all fields alive.
+        fields[color_index].value.clear();
+        fields[color_index].value.shrink_to_fit();
         if (is_cancelled(cancel_flag)) {
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }

@@ -14,7 +14,7 @@ namespace {
 struct GreyImage {
     std::uint32_t width{0};
     std::uint32_t height{0};
-    std::vector<double> luma;  ///< Rec.709 luma in 0..255
+    std::vector<float> luma;  ///< Rec.709 luma in 0..255 (float keeps SSIM light in memory)
 };
 
 [[nodiscard]] GreyImage to_grey(const ImageBuffer& image) {
@@ -27,8 +27,9 @@ struct GreyImage {
         const std::uint32_t r = image.data()[i * 4U + 0U];
         const std::uint32_t g = image.data()[i * 4U + 1U];
         const std::uint32_t b = image.data()[i * 4U + 2U];
-        out.luma[i] = 0.2126 * static_cast<double>(r) + 0.7152 * static_cast<double>(g) +
-                      0.0722 * static_cast<double>(b);
+        out.luma[i] = static_cast<float>(0.2126 * static_cast<double>(r) +
+                                         0.7152 * static_cast<double>(g) +
+                                         0.0722 * static_cast<double>(b));
     }
     return out;
 }
@@ -166,26 +167,26 @@ struct GreyImage {
 }
 
 /// Separable Gaussian blur (11 taps, sigma 1.5), clamped edges.
-[[nodiscard]] std::vector<double> gaussian_blur(const std::vector<double>& src,
-                                                std::uint32_t width, std::uint32_t height) {
+[[nodiscard]] std::vector<float> gaussian_blur(const std::vector<float>& src,
+                                               std::uint32_t width, std::uint32_t height) {
     constexpr int kRadius = 5;
-    constexpr double sigma = 1.5;
-    double kernel[2 * kRadius + 1]{};
-    double sum = 0.0;
+    constexpr float sigma = 1.5F;
+    float kernel[2 * kRadius + 1]{};
+    float sum = 0.0F;
     for (int i = -kRadius; i <= kRadius; ++i) {
-        const double v = std::exp(-(static_cast<double>(i) * static_cast<double>(i)) /
-                                  (2.0 * sigma * sigma));
+        const float fi = static_cast<float>(i);
+        const float v = std::exp(-(fi * fi) / (2.0F * sigma * sigma));
         kernel[i + kRadius] = v;
         sum += v;
     }
     for (int i = 0; i < 2 * kRadius + 1; ++i) {
         kernel[i] /= sum;
     }
-    std::vector<double> tmp(src.size(), 0.0);
-    std::vector<double> out(src.size(), 0.0);
+    std::vector<float> tmp(src.size(), 0.0F);
+    std::vector<float> out(src.size(), 0.0F);
     for (std::uint32_t y = 0; y < height; ++y) {
         for (std::uint32_t x = 0; x < width; ++x) {
-            double acc = 0.0;
+            float acc = 0.0F;
             for (int k = -kRadius; k <= kRadius; ++k) {
                 const std::int64_t sx = std::clamp<std::int64_t>(static_cast<std::int64_t>(x) + k,
                                                                  0,
@@ -198,7 +199,7 @@ struct GreyImage {
     }
     for (std::uint32_t y = 0; y < height; ++y) {
         for (std::uint32_t x = 0; x < width; ++x) {
-            double acc = 0.0;
+            float acc = 0.0F;
             for (int k = -kRadius; k <= kRadius; ++k) {
                 const std::int64_t sy = std::clamp<std::int64_t>(static_cast<std::int64_t>(y) + k,
                                                                  0,
@@ -213,6 +214,9 @@ struct GreyImage {
 
 }  // namespace
 
+// Canonical SSIM (Gaussian 11x11, sigma 1.5, K1=0.01, K2=0.03) on Rec.709 luma.
+// Memory-lean: at most five float planes alive (the two means plus variance A,
+// variance B and covariance), so a 1408x768 comparison peaks near 30 MB.
 double ssim_canonical(const ImageBuffer& reference, const ImageBuffer& rendered) {
     if (reference.empty() || rendered.empty() || reference.width() != rendered.width() ||
         reference.height() != rendered.height()) {
@@ -220,34 +224,54 @@ double ssim_canonical(const ImageBuffer& reference, const ImageBuffer& rendered)
     }
     const GreyImage a = to_grey(reference);
     const GreyImage b = to_grey(rendered);
-    const std::vector<double> mu_a = gaussian_blur(a.luma, a.width, a.height);
-    const std::vector<double> mu_b = gaussian_blur(b.luma, b.width, b.height);
-    // Local variance/covariance use the same 11x11 window (blur of x^2 and x*y).
-    const double c1 = (0.01 * 255.0) * (0.01 * 255.0);
-    const double c2 = (0.03 * 255.0) * (0.03 * 255.0);
+    const std::size_t n = a.luma.size();
+    if (n == 0) {
+        return 1.0;
+    }
+    const float c1 = static_cast<float>((0.01 * 255.0) * (0.01 * 255.0));
+    const float c2 = static_cast<float>((0.03 * 255.0) * (0.03 * 255.0));
+
+    const std::vector<float> mu_a = gaussian_blur(a.luma, a.width, a.height);
+    const std::vector<float> mu_b = gaussian_blur(b.luma, b.width, b.height);
+
+    // Local variances and covariance, one blurred plane at a time.
+    std::vector<float> var_a(n, 0.0F);
+    std::vector<float> var_b(n, 0.0F);
+    std::vector<float> cov_ab(n, 0.0F);
+    std::vector<float> plane(n, 0.0F);
+    for (int which = 0; which < 3; ++which) {
+        for (std::size_t i = 0; i < n; ++i) {
+            switch (which) {
+                case 0: plane[i] = a.luma[i] * a.luma[i]; break;
+                case 1: plane[i] = b.luma[i] * b.luma[i]; break;
+                default: plane[i] = a.luma[i] * b.luma[i]; break;
+            }
+        }
+        const std::vector<float> blurred = gaussian_blur(plane, a.width, a.height);
+        if (which == 0) {
+            for (std::size_t i = 0; i < n; ++i) {
+                var_a[i] = blurred[i] - mu_a[i] * mu_a[i];
+            }
+        } else if (which == 1) {
+            for (std::size_t i = 0; i < n; ++i) {
+                var_b[i] = blurred[i] - mu_b[i] * mu_b[i];
+            }
+        } else {
+            for (std::size_t i = 0; i < n; ++i) {
+                cov_ab[i] = blurred[i] - mu_a[i] * mu_b[i];
+            }
+        }
+    }
+
     double total = 0.0;
-    std::vector<double> a2(a.luma.size(), 0.0);
-    std::vector<double> b2(b.luma.size(), 0.0);
-    std::vector<double> ab(b.luma.size(), 0.0);
-    for (std::size_t i = 0; i < a.luma.size(); ++i) {
-        a2[i] = a.luma[i] * a.luma[i];
-        b2[i] = b.luma[i] * b.luma[i];
-        ab[i] = a.luma[i] * b.luma[i];
+    for (std::size_t i = 0; i < n; ++i) {
+        const float mu1 = mu_a[i];
+        const float mu2 = mu_b[i];
+        const float num = (2.0F * mu1 * mu2 + c1) * (2.0F * cov_ab[i] + c2);
+        const float den = (mu1 * mu1 + mu2 * mu2 + c1) * (var_a[i] + var_b[i] + c2);
+        total += (den > 1e-6F) ? static_cast<double>(num / den) : 1.0;
     }
-    const std::vector<double> mu_a2 = gaussian_blur(a2, a.width, a.height);
-    const std::vector<double> mu_b2 = gaussian_blur(b2, b.width, b.height);
-    const std::vector<double> mu_ab = gaussian_blur(ab, b.width, b.height);
-    for (std::size_t i = 0; i < a.luma.size(); ++i) {
-        const double mu1 = mu_a[i];
-        const double mu2 = mu_b[i];
-        const double var1 = mu_a2[i] - mu1 * mu1;
-        const double var2 = mu_b2[i] - mu2 * mu2;
-        const double cov = mu_ab[i] - mu1 * mu2;
-        const double num = (2.0 * mu1 * mu2 + c1) * (2.0 * cov + c2);
-        const double den = (mu1 * mu1 + mu2 * mu2 + c1) * (var1 + var2 + c2);
-        total += (den > 1e-12) ? (num / den) : 1.0;
-    }
-    return a.luma.empty() ? 1.0 : std::clamp(total / static_cast<double>(a.luma.size()), 0.0, 1.0);
+    return std::clamp(total / static_cast<double>(n), 0.0, 1.0);
 }
 
 QualityReport evaluate_quality(const ImageBuffer& reference, const ImageBuffer& rendered) {
