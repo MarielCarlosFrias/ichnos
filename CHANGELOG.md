@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     with side-by-side comparison sheets.
   - `docs/PLAN.md`, `docs/decisions/0003..0012` (ADRs), `docs/design/DESIGN.md` and
     `docs/design/prototypes/` (Inicio, Workspace de Vetorizacao, Editor).
+- **Automatic image-type analysis (`ichnos-trace`):** `analyze_image()` classifies an
+  image by statistics only (colour histogram + entropy, effective colours through the
+  pipeline quantizer, anti-aliasing ratio, pixel-grid period, edge sharpness; analysed
+  at <= 256 px in a few milliseconds) and `suggested_options()` maps it to mode+preset.
+  Wired into the CLI (`--auto`/`--analyze`, also per file in `batch --auto`), the MCP
+  `trace_image` tool (`"auto": true`) and the GUI `TracePanel` (pre-selects mode and
+  preset when an image is dropped).
 
 ### Changed
 - **Vectorization engine rewritten (Stage D, phases 0-4):**
@@ -38,7 +45,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `TraceOptions.preserve_strokes` / `--preserve-strokes` (opt-in, calibration
     documented in `docs/audit/phases/fase-4`).
   - Per-stage timings and a canonical quality report (`trace::QualityReport`,
-    ADR 0008) exposed in GUI, CLI (`--report`, `--json`) and MCP.
+    ADR 0008) exposed in GUI, CLI (`--report`, `--json`) and MCP; the GUI metrics
+    strip now shows IoU and SSIM.
+
+### Performance
+- **Peak memory halved (phase 5):** canonical SSIM runs on float planes with
+  scoped intermediates and coverage fields are released as soon as their contours
+  exist. Measured on `cursor_ai.jpg` (1408x768): 132 MB -> 62 MB (trace) /
+  77 MB (trace + render + SSIM); mono 210 ms -> 141 ms, color 223 ms -> 159 ms,
+  with identical quality numbers.
 
 ### Fixed
 - **CLI flags are now order independent** (ADR 0009): `--preset` no longer wipes
@@ -64,8 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 | pixel_sprite / spritesheet | 1.000 (unchanged) | 0 | - |
 
 Known debts (documented per phase): node counts rose in exchange for boundary
-accuracy (minimizer in phase 5), 132 MB peak RSS and 70-210 ms mono latency
-(phase 5), icon_64 metric artifact at 64 px, icon and gradient-logo Hausdorff.
+accuracy (minimizer in phase 5), centerline mode for thin sketches still weak,
+icon_64 metric artifact at 64 px, gradient-logo Hausdorff, and the remaining
+phases (stage cache, GUI batch/palette/clipboard, full design implementation).
 
 ## [1.1.0] - 2026-12-14
 
