@@ -7,6 +7,7 @@ add_library(ichnos-trace STATIC
     src/trace.cpp
     src/quality.cpp
     src/lab.cpp
+    src/analyze.cpp
     src/coverage.cpp
 )
 

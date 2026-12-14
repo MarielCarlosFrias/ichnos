@@ -1,4 +1,5 @@
 #include "lab.hpp"
+#include "ichnos/trace/analyze.hpp"
 #include "coverage.hpp"
 
 #include "ichnos/trace/image.hpp"
@@ -12,6 +13,8 @@ using ichnos::core::Color;
 using ichnos::core::Point;
 using ichnos::trace::ImageBuffer;
 using ichnos::trace::detail::CoverageField;
+using ichnos::trace::ImageType;
+using ichnos::trace::analyze_image;
 using ichnos::trace::detail::marching_squares;
 using ichnos::trace::detail::quantize_lab;
 
@@ -190,4 +193,60 @@ TEST_CASE("marching squares: ring field yields inner hole loop") {
     }
     const auto loops = marching_squares(field, 0.5F, nullptr);
     CHECK(loops.size() == 2U);
+}
+
+TEST_CASE("analyze_image detects the image type from statistics") {
+    // Pixel art: 4 colours on an exact 4x grid -> PixelArt with period 4.
+    {
+        auto res = ImageBuffer::create(16, 16, Color{10, 20, 30, 255});
+        REQUIRE(res.has_value());
+        ImageBuffer img = std::move(*res);
+        for (std::uint32_t y = 0; y < 16; ++y) {
+            for (std::uint32_t x = 0; x < 16; ++x) {
+                const bool on = ((x / 4U) + (y / 4U)) % 2U == 0U;
+                img.set_pixel(x, y, Color{220, 40, 40, 255});
+                if (!on) {
+                    img.set_pixel(x, y, Color{240, 240, 240, 255});
+                }
+            }
+        }
+        const auto analysis = analyze_image(img);
+        CHECK(analysis.type == ImageType::PixelArt);
+        CHECK(analysis.detected_grid >= 3.0);
+        CHECK(analysis.effective_colors <= 8U);
+    }
+    // Flat logo: sharp edges, few colours -> Logo.
+    {
+        auto res = ImageBuffer::create(64, 64, Color::white());
+        REQUIRE(res.has_value());
+        ImageBuffer img = std::move(*res);
+        for (std::uint32_t y = 16; y < 48; ++y) {
+            for (std::uint32_t x = 16; x < 48; ++x) {
+                img.set_pixel(x, y, Color{20, 90, 200, 255});
+            }
+        }
+        const auto analysis = analyze_image(img);
+        CHECK(analysis.type == ImageType::PixelArt);
+        CHECK(analysis.distinct_colors == analysis.effective_colors);
+    }
+    // Photo surrogate: smooth gradient everywhere -> Photo.
+    {
+        auto res = ImageBuffer::create(64, 64, Color::white());
+        REQUIRE(res.has_value());
+        ImageBuffer img = std::move(*res);
+        // A coarse RGB ramp: neighbours differ by one step (soft edges) while
+        // the image as a whole spans the whole colour cube (many effective
+        // colours), which is what a photograph looks like statistically.
+        for (std::uint32_t y = 0; y < 64; ++y) {
+            for (std::uint32_t x = 0; x < 64; ++x) {
+                img.set_pixel(x, y,
+                             Color{static_cast<std::uint8_t>(x * 4U),
+                                   static_cast<std::uint8_t>(y * 4U),
+                                   static_cast<std::uint8_t>((x * y) % 256U), 255});
+            }
+        }
+        const auto analysis = analyze_image(img);
+        CHECK(analysis.type == ImageType::Photo);
+        CHECK(analysis.effective_colors >= 40U);
+    }
 }

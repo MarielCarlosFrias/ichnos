@@ -12,6 +12,7 @@
 #include "ichnos/core/document.hpp"
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/analyze.hpp"
 #include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 
@@ -50,6 +51,7 @@ void print_help() {
         "  --ignore-white-bg          Discard the near-white background layer (color mode)\n"
         "  --keep-background          Keep the near-white background layer (color mode)\n"
         "  --preserve-strokes         Emit centerline strokes for constant-width bands (mono)\n"
+        "  --auto                     Analyse the image type and choose mode/preset automatically\n"
         "  --json                     Emit machine-readable JSON output\n";
 }
 
@@ -105,6 +107,8 @@ struct CliTraceConfig {
     std::optional<bool> pixel_scale2x;
     std::optional<bool> ignore_white_bg;
     std::optional<bool> preserve_strokes;
+    bool auto_analyze{false};
+    std::optional<ichnos::trace::TraceOptions> from_analysis_;
     std::filesystem::path input;
     std::filesystem::path output;
     bool spritesheet{false};
@@ -116,8 +120,9 @@ struct CliTraceConfig {
 
     // Applies the collected overrides on top of the requested preset.
     [[nodiscard]] ichnos::trace::TraceOptions trace_options() const {
-        ichnos::trace::TraceOptions opts =
-            ichnos::trace::TraceOptions::from_preset(preset.value_or(ichnos::trace::TracePreset::Logo));
+        ichnos::trace::TraceOptions opts = from_analysis_
+            ? *from_analysis_
+            : ichnos::trace::TraceOptions::from_preset(preset.value_or(ichnos::trace::TracePreset::Logo));
         if (mode) opts.mode = *mode;
         if (auto_colors) opts.auto_colors = *auto_colors;
         if (max_colors) {
@@ -263,6 +268,8 @@ struct CliTraceConfig {
             cfg.ignore_white_bg = true;
         } else if (a == "--keep-background") {
             cfg.ignore_white_bg = false;
+        } else if (a == "--auto" || a == "--analyze") {
+            cfg.auto_analyze = true;
         } else if (a == "--preserve-strokes") {
             cfg.preserve_strokes = true;
         } else if (a == "--spritesheet") {
@@ -307,8 +314,21 @@ int run_trace(const CliTraceConfig& cfg) {
         return 1;
     }
 
+    CliTraceConfig effective = cfg;
+    if (cfg.auto_analyze) {
+        const auto analysis = ichnos::trace::analyze_image(*img_res);
+        effective.from_analysis_ = ichnos::trace::suggested_options(analysis);
+        if (!cfg.json) {
+            std::cout << "Analysed " << cfg.input.filename().string() << ": type="
+                      << ichnos::trace::to_string(analysis.type) << " confidence="
+                      << analysis.confidence << " distinct=" << analysis.distinct_colors
+                      << " effective=" << analysis.effective_colors << " grid="
+                      << analysis.detected_grid << "\n  " << analysis.detail << "\n";
+        }
+    }
+
     if (cfg.spritesheet) {
-        auto frames_res = ichnos::trace::trace_spritesheet(*img_res, cfg.trace_options());
+        auto frames_res = ichnos::trace::trace_spritesheet(*img_res, effective.trace_options());
         if (!frames_res) {
             std::cerr << "Error: " << frames_res.error().message << '\n';
             return 1;
@@ -333,7 +353,7 @@ int run_trace(const CliTraceConfig& cfg) {
         return 0;
     }
 
-    auto trace_res = ichnos::trace::trace_image(*img_res, cfg.trace_options());
+    auto trace_res = ichnos::trace::trace_image(*img_res, effective.trace_options());
     if (!trace_res) {
         std::cerr << "Error: " << trace_res.error().message << '\n';
         return 1;
@@ -457,6 +477,13 @@ int run_batch(const CliTraceConfig& cfg) {
         CliTraceConfig item = cfg;
         item.input = file;
         item.output = cfg.output / (file.stem().string() + ".svg");
+        if (cfg.auto_analyze) {
+            auto img_res = ichnos::render::load_raster_image(file);
+            if (img_res) {
+                const auto analysis = ichnos::trace::analyze_image(*img_res);
+                item.from_analysis_ = ichnos::trace::suggested_options(analysis);
+            }
+        }
         if (run_trace(item) == 0) {
             ++ok_count;
         } else {
