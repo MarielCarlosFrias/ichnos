@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="820" viewBox="0 0 1280 820" font-family="Inter, Segoe UI, sans-serif">
+<title>Ichnos - Inicio</title>
+<rect width="1280" height="820" fill="#0E0F12"/>
+<rect x="0" y="0" width="1280" height="48" fill="#14161B" rx="0"/>
+<text x="20" y="30" font-family="Inter, Segoe UI, sans-serif" font-size="15" fill="#E8EAEE" text-anchor="start" font-weight="700">Ichnos</text>
+<text x="96" y="30" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="start" font-weight="400">Arquivo    Editar    Exibir    Objeto    Ajuda</text>
+<rect x="1140" y="12" width="120" height="24" fill="#1B1E25" rx="6"/>
+<text x="1200" y="28" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="middle" font-weight="400">Ctrl+K  comandos</text>
+<rect x="340" y="130" width="600" height="240" fill="#14161B" rx="12" stroke="#38BDF8" stroke-dasharray="8 6"/>
+<path d="M588 178 c 10 -14 24 -14 26 -2 c 2 12 -14 10 -14 20 c 0 8 12 8 18 2" stroke="#38BDF8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="640" y="218" font-family="Inter, Segoe UI, sans-serif" font-size="20" fill="#E8EAEE" text-anchor="middle" font-weight="600">Solte uma imagem para vetorizar</text>
+<text x="640" y="246" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#6B7280" text-anchor="middle" font-weight="400">PNG, JPG, BMP ou WebP  -  ou clique para escolher</text>
+<rect x="556" y="268" width="168" height="34" fill="#38BDF8" rx="8"/>
+<text x="640" y="290" font-family="Inter, Segoe UI, sans-serif" font-size="13" fill="#04121C" text-anchor="middle" font-weight="600">Escolher imagem</text>
+<text x="640" y="330" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="middle" font-weight="400">100 % offline  -  nada sai do seu computador</text>
+<text x="340" y="416" font-family="Inter, Segoe UI, sans-serif" font-size="13" fill="#E8EAEE" text-anchor="start" font-weight="600">Projetos recentes</text>
+<rect x="340" y="432" width="136" height="104" fill="#14161B" rx="8" stroke="#2A2E37"/>
+<rect x="350" y="444" width="116" height="60" fill="#F7F8FA" rx="4"/>
+<path d="M384 482 l 22 -18 l 12 10 l 16 -14 l 18 22 z" stroke="#6B7280" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="432" cy="462" r="5" fill="#6B7280"/>
+<text x="350" y="522" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">cursor_ai.jpg</text>
+<text x="350" y="534" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">ha 2 min</text>
+<rect x="492" y="432" width="136" height="104" fill="#14161B" rx="8" stroke="#2A2E37"/>
+<rect x="502" y="444" width="116" height="60" fill="#F7F8FA" rx="4"/>
+<path d="M536 482 l 22 -18 l 12 10 l 16 -14 l 18 22 z" stroke="#6B7280" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="584" cy="462" r="5" fill="#6B7280"/>
+<text x="502" y="522" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">logo_color.png</text>
+<text x="502" y="534" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">ontem</text>
+<rect x="644" y="432" width="136" height="104" fill="#14161B" rx="8" stroke="#2A2E37"/>
+<rect x="654" y="444" width="116" height="60" fill="#F7F8FA" rx="4"/>
+<path d="M688 482 l 22 -18 l 12 10 l 16 -14 l 18 22 z" stroke="#6B7280" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="736" cy="462" r="5" fill="#6B7280"/>
+<text x="654" y="522" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">mascot.png</text>
+<text x="654" y="534" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">ha 3 dias</text>
+<rect x="796" y="432" width="136" height="104" fill="#14161B" rx="8" stroke="#2A2E37"/>
+<rect x="806" y="444" width="116" height="60" fill="#F7F8FA" rx="4"/>
+<path d="M840 482 l 22 -18 l 12 10 l 16 -14 l 18 22 z" stroke="#6B7280" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="888" cy="462" r="5" fill="#6B7280"/>
+<text x="806" y="522" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">seta-final.svg</text>
+<text x="806" y="534" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">semana passada</text>
+<text x="340" y="580" font-family="Inter, Segoe UI, sans-serif" font-size="13" fill="#E8EAEE" text-anchor="start" font-weight="600">Exemplos</text>
+<rect x="340" y="596" width="136" height="84" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<text x="408" y="630" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="middle" font-weight="400">Logo</text>
+<text x="408" y="648" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="middle" font-weight="400">abrir exemplo</text>
+<rect x="492" y="596" width="136" height="84" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<text x="560" y="630" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="middle" font-weight="400">Ilustracao</text>
+<text x="560" y="648" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="middle" font-weight="400">abrir exemplo</text>
+<rect x="644" y="596" width="136" height="84" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<text x="712" y="630" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="middle" font-weight="400">Pixel art</text>
+<text x="712" y="648" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="middle" font-weight="400">abrir exemplo</text>
+<rect x="796" y="596" width="136" height="84" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<text x="864" y="630" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="middle" font-weight="400">Traco fino</text>
+<text x="864" y="648" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="middle" font-weight="400">abrir exemplo</text>
+<text x="640" y="730" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="middle" font-weight="400">Dica: arraste qualquer imagem para comecar  -  Ctrl+T tambem funciona</text>
+</svg>

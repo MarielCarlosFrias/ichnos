@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="820" viewBox="0 0 1280 820" font-family="Inter, Segoe UI, sans-serif">
+<title>Ichnos - Workspace de Vetorizacao</title>
+<rect width="1280" height="820" fill="#0E0F12"/>
+<rect x="0" y="0" width="1280" height="40" fill="#14161B" rx="0"/>
+<text x="16" y="25" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="start" font-weight="400">cursor_ai.jpg  -  vetorizacao</text>
+<text x="1264" y="25" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#38BDF8" text-anchor="end" font-weight="600">Auto</text>
+<rect x="0" y="40" width="52" height="700" fill="#14161B" rx="0"/>
+<rect x="10" y="56" width="32" height="32" fill="#23272F" rx="8"/>
+<path d="M8 8 h24 v24 h-24 z" stroke="#38BDF8" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="100" width="32" height="32" fill="none" rx="8"/>
+<path d="M14 8 a8 8 0 1 0 0.1 0 z" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="144" width="32" height="32" fill="none" rx="8"/>
+<path d="M8 24 L32 8" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="188" width="32" height="32" fill="none" rx="8"/>
+<path d="M10 30 c 8 -20 16 -20 24 0" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="232" width="32" height="32" fill="none" rx="8"/>
+<path d="M8 8 L32 32 M32 8 L8 32" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="276" width="32" height="32" fill="none" rx="8"/>
+<path d="M16 8 v24 M8 16 h24" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="320" width="32" height="32" fill="none" rx="8"/>
+<path d="M8 20 a8 8 0 0 1 16 0 v8 h-16 z" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="52" y="40" width="830" height="560" fill="#0E0F12" rx="0"/>
+<rect x="72" y="64" width="790" height="470" fill="#FFFFFF" rx="6"/>
+<path d="M520 150 L610 330 L568 350 L700 430 L690 478 L560 405 L580 240 Z" stroke="#000000" stroke-width="1" fill="#000000" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M150 120 L240 300 L200 320 L380 420 L370 470 L200 400 L220 210 Z" stroke="#6B7280" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="462" y1="64" x2="462" y2="534" stroke="#38BDF8" stroke-width="2"/>
+<circle cx="462" cy="299" r="10" fill="#38BDF8"/>
+<text x="120" y="92" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">ORIGINAL</text>
+<text x="800" y="92" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#38BDF8" text-anchor="end" font-weight="600">VETORIZADO</text>
+<rect x="72" y="544" width="790" height="36" fill="#14161B" rx="6"/>
+<text x="88" y="566" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="start" font-weight="400"> diferenca   |   sobreposicao   |   dividir</text>
+<rect x="882" y="40" width="398" height="700" fill="#14161B" rx="0"/>
+<text x="902" y="68" font-family="Inter, Segoe UI, sans-serif" font-size="15" fill="#E8EAEE" text-anchor="start" font-weight="700">Auto</text>
+<text x="902" y="88" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">tipo detectado: logo/traco  -  preset Logo</text>
+<rect x="902" y="104" width="358" height="74" fill="#1B1E25" rx="8"/>
+<text x="918" y="126" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">Qualidade</text>
+<text x="918" y="148" font-family="Inter, Segoe UI, sans-serif" font-size="20" fill="#E8EAEE" text-anchor="start" font-weight="700">96,4 %</text>
+<text x="918" y="168" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">IoU 0,964  -  Hausdorff 7,6 px  -  28 nos  -  11 ms</text>
+<text x="902" y="210" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#E8EAEE" text-anchor="start" font-weight="600">Paleta detectada</text>
+<rect x="902" y="222" width="82" height="40" fill="#1B1E25" rx="8" stroke="#38BDF8"/>
+<rect x="910" y="232" width="20" height="20" fill="#000000" rx="4" stroke="#2A2E37"/>
+<text x="936" y="246" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#A0A6B2" text-anchor="start" font-weight="400">Preto</text>
+<rect x="992" y="222" width="82" height="40" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<rect x="1000" y="232" width="20" height="20" fill="#010101" rx="4" stroke="#2A2E37"/>
+<text x="1026" y="246" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#A0A6B2" text-anchor="start" font-weight="400">quase preto</text>
+<rect x="1082" y="222" width="82" height="40" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<rect x="1090" y="232" width="20" height="20" fill="#4B4B4B" rx="4" stroke="#2A2E37"/>
+<text x="1116" y="246" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#A0A6B2" text-anchor="start" font-weight="400">cinza</text>
+<rect x="1172" y="222" width="82" height="40" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<rect x="1180" y="232" width="20" height="20" fill="#FFFFFF" rx="4" stroke="#2A2E37"/>
+<text x="1206" y="246" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#A0A6B2" text-anchor="start" font-weight="400">fundo</text>
+<text x="902" y="288" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">toque uma cor para fundir, editar ou travar</text>
+<rect x="902" y="306" width="358" height="34" fill="#1B1E25" rx="8"/>
+<text x="918" y="328" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="start" font-weight="400">Avancado</text>
+<text x="1244" y="328" font-family="Inter, Segoe UI, sans-serif" font-size="14" fill="#A0A6B2" text-anchor="end" font-weight="400">+</text>
+<rect x="902" y="356" width="358" height="92" fill="#1B1E25" rx="8"/>
+<text x="920" y="382" font-family="Inter, Segoe UI, sans-serif" font-size="14" fill="#E8EAEE" text-anchor="start" font-weight="700">28</text>
+<text x="920" y="398" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">nos</text>
+<text x="990" y="382" font-family="Inter, Segoe UI, sans-serif" font-size="14" fill="#E8EAEE" text-anchor="start" font-weight="700">1</text>
+<text x="990" y="398" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">caminhos</text>
+<text x="1060" y="382" font-family="Inter, Segoe UI, sans-serif" font-size="14" fill="#E8EAEE" text-anchor="start" font-weight="700">1</text>
+<text x="1060" y="398" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">cores</text>
+<text x="1130" y="382" font-family="Inter, Segoe UI, sans-serif" font-size="14" fill="#E8EAEE" text-anchor="start" font-weight="700">1,1 KB</text>
+<text x="1130" y="398" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">arquivo</text>
+<text x="1200" y="382" font-family="Inter, Segoe UI, sans-serif" font-size="14" fill="#E8EAEE" text-anchor="start" font-weight="700">11 ms</text>
+<text x="1200" y="398" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">tempo</text>
+<text x="920" y="430" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">erro max. 7,6 px   medio 0,62 px   area +1,8 %</text>
+<rect x="902" y="466" width="172" height="36" fill="#1B1E25" rx="8" stroke="#2A2E37"/>
+<text x="988" y="489" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#E8EAEE" text-anchor="middle" font-weight="600">Abrir no editor</text>
+<rect x="1088" y="466" width="172" height="36" fill="#38BDF8" rx="8"/>
+<text x="1174" y="489" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#04121C" text-anchor="middle" font-weight="600">Exportar SVG</text>
+<rect x="902" y="514" width="358" height="32" fill="#1B1E25" rx="6" stroke="#2A2E37"/>
+<text x="1081" y="534" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="middle" font-weight="400">Copiar SVG</text>
+<rect x="902" y="556" width="358" height="32" fill="#1B1E25" rx="6" stroke="#2A2E37"/>
+<text x="1081" y="576" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="middle" font-weight="400">Exportar otimizado</text>
+<rect x="0" y="740" width="1280" height="80" fill="#14161B" rx="0"/>
+<text x="72" y="768" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">pronto  -  previa em 212 ms  -  determinismo verificado</text>
+<text x="1264" y="768" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="end" font-weight="400">100 %</text>
+</svg>

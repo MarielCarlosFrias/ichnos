@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="820" viewBox="0 0 1280 820" font-family="Inter, Segoe UI, sans-serif">
+<title>Ichnos - Editor</title>
+<rect width="1280" height="820" fill="#0E0F12"/>
+<rect x="0" y="0" width="1280" height="32" fill="#14161B" rx="0"/>
+<text x="14" y="21" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="start" font-weight="400">Arquivo   Editar   Exibir   Objeto   Vetorizar   Ajuda</text>
+<text x="1266" y="21" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="end" font-weight="400">seta-final.svg *</text>
+<rect x="0" y="32" width="1280" height="44" fill="#1B1E25" rx="0"/>
+<text x="14" y="59" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#E8EAEE" text-anchor="start" font-weight="600">Traco selecionado:  Contorno  </text>
+<rect x="190" y="40" width="120" height="28" fill="#23272F" rx="6"/>
+<text x="250" y="58" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="middle" font-weight="400">cor: #000000</text>
+<rect x="320" y="40" width="90" height="28" fill="#23272F" rx="6"/>
+<text x="365" y="58" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="middle" font-weight="400">traco 12 px</text>
+<rect x="420" y="40" width="90" height="28" fill="#23272F" rx="6"/>
+<text x="465" y="58" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="middle" font-weight="400">unir</text>
+<rect x="1240" y="40" width="26" height="28" fill="#23272F" rx="6"/>
+<text x="1253" y="59" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="middle" font-weight="400">x</text>
+<rect x="0" y="76" width="52" height="664" fill="#14161B" rx="0"/>
+<rect x="10" y="92" width="32" height="32" fill="#23272F" rx="8"/>
+<path d="M10 10 h20 v20 h-20 z" stroke="#38BDF8" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="136" width="32" height="32" fill="none" rx="8"/>
+<path d="M14 8 a8 8 0 1 0 0.1 0 z" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="180" width="32" height="32" fill="none" rx="8"/>
+<path d="M8 24 L32 8" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="10" y1="246" x2="42" y2="246" stroke="#2A2E37" stroke-width="1"/>
+<rect x="10" y="224" width="32" height="32" fill="none" rx="8"/>
+<path d="M10 30 c 8 -20 16 -20 24 0" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="584" width="32" height="32" fill="none" rx="8"/>
+<path d="M16 8 v24 M8 16 h24" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="10" y="312" width="32" height="32" fill="none" rx="8"/>
+<path d="M8 20 a8 8 0 0 1 16 0 v8 h-16 z" stroke="#A0A6B2" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="52" y="76" width="700" height="664" fill="#0E0F12" rx="0"/>
+<rect x="52" y="76" width="700" height="16" fill="#14161B" rx="0"/>
+<rect x="52" y="76" width="16" height="664" fill="#14161B" rx="0"/>
+<line x1="110" y1="76" x2="110" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="168" y1="76" x2="168" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="226" y1="76" x2="226" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="284" y1="76" x2="284" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="342" y1="76" x2="342" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="400" y1="76" x2="400" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="458" y1="76" x2="458" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="516" y1="76" x2="516" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="574" y1="76" x2="574" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="632" y1="76" x2="632" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="690" y1="76" x2="690" y2="84" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="136" x2="60" y2="136" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="196" x2="60" y2="196" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="256" x2="60" y2="256" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="316" x2="60" y2="316" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="376" x2="60" y2="376" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="436" x2="60" y2="436" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="496" x2="60" y2="496" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="556" x2="60" y2="556" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="616" x2="60" y2="616" stroke="#2A2E37" stroke-width="1"/>
+<line x1="52" y1="676" x2="60" y2="676" stroke="#2A2E37" stroke-width="1"/>
+<rect x="140" y="150" width="560" height="320" fill="#000000" rx="4" stroke="none" opacity="0.35"/>
+<rect x="136" y="146" width="560" height="320" fill="#FFFFFF" rx="4" stroke="#2A2E37"/>
+<path d="M470 250 L470 338 L490 320 L505 364 L523 356 L508 309 L541 309 Z" stroke="#000000" stroke-width="1" fill="#000000" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="470" cy="250" r="4" fill="#38BDF8"/>
+<circle cx="470" cy="250" r="7" fill="none"/>
+<circle cx="490" cy="320" r="4" fill="#38BDF8"/>
+<circle cx="490" cy="320" r="7" fill="none"/>
+<circle cx="505" cy="364" r="4" fill="#38BDF8"/>
+<circle cx="505" cy="364" r="7" fill="none"/>
+<circle cx="523" cy="356" r="4" fill="#38BDF8"/>
+<circle cx="523" cy="356" r="7" fill="none"/>
+<circle cx="508" cy="309" r="4" fill="#38BDF8"/>
+<circle cx="508" cy="309" r="7" fill="none"/>
+<circle cx="541" cy="309" r="4" fill="#38BDF8"/>
+<circle cx="541" cy="309" r="7" fill="none"/>
+<circle cx="470" cy="338" r="4" fill="#38BDF8"/>
+<circle cx="470" cy="338" r="7" fill="none"/>
+<line x1="303" y1="196" x2="318" y2="190" stroke="#6B7280" stroke-width="1"/>
+<circle cx="490" cy="240" r="3" fill="#A0A6B2"/>
+<line x1="536" y1="146" x2="536" y2="466" stroke="#38BDF8" stroke-width="0.5"/>
+<rect x="752" y="76" width="528" height="664" fill="#14161B" rx="0"/>
+<rect x="768" y="92" width="150" height="26" fill="#23272F" rx="6"/>
+<text x="843" y="110" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="middle" font-weight="600">Camadas</text>
+<rect x="922" y="92" width="150" height="26" fill="none" rx="6"/>
+<text x="997" y="110" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="middle" font-weight="400">Propriedades</text>
+<rect x="1076" y="92" width="180" height="26" fill="none" rx="6"/>
+<text x="1166" y="110" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="middle" font-weight="400">Vetorizacao</text>
+<rect x="768" y="130" width="496" height="150" fill="#1B1E25" rx="8"/>
+<text x="782" y="150" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#E8EAEE" text-anchor="start" font-weight="400">Contorno</text>
+<rect x="796" y="158" width="14" height="14" fill="none" rx="3" stroke="#A0A6B2"/>
+<circle cx="803" cy="165" r="4" fill="none"/>
+<text x="782" y="190" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="start" font-weight="400">  camada 1  (preto)</text>
+<text x="782" y="212" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">Fundo</text>
+<text x="782" y="232" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#38BDF8" text-anchor="start" font-weight="400">+ nova camada</text>
+<rect x="782" y="252" width="466" height="16" fill="#23272F" rx="4"/>
+<text x="790" y="264" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">renomear  -  duplicar  -  excluir  -  reordenar</text>
+<text x="768" y="316" font-family="Inter, Segoe UI, sans-serif" font-size="13" fill="#E8EAEE" text-anchor="start" font-weight="600">Propriedades</text>
+<text x="768" y="344" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">Preenchimento</text>
+<rect x="880" y="646" width="384" height="24" fill="#1B1E25" rx="6" stroke="#2A2E37"/>
+<text x="892" y="347" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">#000000</text>
+<text x="768" y="378" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">Contorno</text>
+<rect x="880" y="364" width="384" height="24" fill="#1B1E25" rx="6" stroke="#2A2E37"/>
+<text x="892" y="381" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">nenhum</text>
+<text x="768" y="412" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">Espessura</text>
+<rect x="880" y="398" width="384" height="24" fill="#1B1E25" rx="6" stroke="#2A2E37"/>
+<text x="892" y="415" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">-</text>
+<text x="768" y="446" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">Opacidade</text>
+<rect x="880" y="432" width="384" height="24" fill="#1B1E25" rx="6" stroke="#2A2E37"/>
+<text x="892" y="449" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">100 %</text>
+<text x="768" y="480" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">Juncao</text>
+<rect x="880" y="466" width="384" height="24" fill="#1B1E25" rx="6" stroke="#2A2E37"/>
+<text x="892" y="483" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#E8EAEE" text-anchor="start" font-weight="400">retangular</text>
+<rect x="0" y="740" width="1280" height="80" fill="#14161B" rx="0"/>
+<text x="68" y="768" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#6B7280" text-anchor="start" font-weight="400">x 416  y 299      zoom 63 %      ajustar a janela: Ctrl+0      dica: espaco arrasta</text>
+<text x="1264" y="768" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#A0A6B2" text-anchor="end" font-weight="400">1 objeto  -  7 nos</text>
+<rect x="340" y="556" width="600" height="44" fill="#23272F" rx="10" stroke="#38BDF8"/>
+<text x="360" y="584" font-family="Inter, Segoe UI, sans-serif" font-size="13" fill="#E8EAEE" text-anchor="start" font-weight="400">vetor</text>
+<rect x="340" y="600" width="600" height="200" fill="#1B1E25" rx="10" stroke="#2A2E37"/>
+<text x="360" y="626" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#E8EAEE" text-anchor="start" font-weight="400">Vetorizar imagem...</text>
+<text x="360" y="646" font-family="Inter, Segoe UI, sans-serif" font-size="10" fill="#6B7280" text-anchor="start" font-weight="400">Ctrl+T</text>
+<rect x="352" y="612" width="584" height="24" fill="#23272F" rx="6"/>
+<text x="360" y="666" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="start" font-weight="400">Exportar SVG</text>
+<text x="360" y="686" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="start" font-weight="400">Exportar PNG</text>
+<text x="360" y="706" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="start" font-weight="400">Ajustar a janela</text>
+<text x="360" y="726" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#A0A6B2" text-anchor="start" font-weight="400">Alternar tema</text>
+</svg>
