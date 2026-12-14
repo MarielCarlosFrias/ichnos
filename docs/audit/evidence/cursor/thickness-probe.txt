@@ -1,0 +1,9 @@
+# Stroke thickness cross-sections (mono trace vs original, cursor_ai.jpg)
+# runs of dark pixels per scanline (start,end) inclusive
+y=300 orig: [(506,545),(793,868)]  mono: [(506,545),(791,868)]
+y=400 orig: [(534,574),(748,802)]  mono: [(534,574),(748,802)]
+y=500 orig: [(563,602),(616,660),(715,769),(848,903)]  mono: [(562,603),(616,657),(715,770),(848,903)]
+# -> uniform thickening is NOT reproduced at mid-body (<=1 px)
+y=160 orig: [(483,557)]  mono: [(483,576)]   <- tip blunted/fattened +19 px on one side
+y=180 orig: [(475,605)]  mono: [(474,616)]   <- tip blunted +11 px
+# -> corners/tip are blunted; that is where area and Hausdorff error concentrate

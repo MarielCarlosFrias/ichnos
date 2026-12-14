@@ -1,0 +1,57 @@
+[1/57] Building CXX object core/CMakeFiles/ichnos-core.dir/src/style.cpp.o
+[2/57] Building CXX object core/CMakeFiles/ichnos-core.dir/src/types.cpp.o
+[3/57] Building CXX object core/CMakeFiles/ichnos-core.dir/src/document.cpp.o
+[4/57] Building CXX object geom/CMakeFiles/ichnos-geom.dir/src/bezier_fit.cpp.o
+[5/57] Building CXX object geom/CMakeFiles/ichnos-geom.dir/src/rdp.cpp.o
+[6/57] Building CXX object core/CMakeFiles/ichnos-core.dir/src/path.cpp.o
+[7/57] Building CXX object geom/CMakeFiles/ichnos-geom.dir/src/primitive_fit.cpp.o
+[8/57] Building CXX object core/CMakeFiles/ichnos-core.dir/src/command.cpp.o
+[9/57] Building CXX object trace/CMakeFiles/ichnos-trace.dir/src/image.cpp.o
+[10/57] Linking CXX static library core/libichnos-core.a
+[11/57] Linking CXX static library geom/libichnos-geom.a
+[12/57] Building CXX object trace/CMakeFiles/ichnos-trace.dir/src/contour.cpp.o
+[13/57] Building CXX object trace/CMakeFiles/ichnos-trace.dir/src/quantize.cpp.o
+[14/57] Building CXX object trace/CMakeFiles/ichnos-trace.dir/src/centerline.cpp.o
+[15/57] Building CXX object trace/CMakeFiles/ichnos-trace.dir/src/pixel_art.cpp.o
+[16/57] Building CXX object svg/CMakeFiles/ichnos-svg.dir/src/svg_parser.cpp.o
+[17/57] Building CXX object svg/CMakeFiles/ichnos-svg.dir/src/file_io.cpp.o
+[18/57] Building CXX object svg/CMakeFiles/ichnos-svg.dir/src/svg_writer.cpp.o
+[19/57] Linking CXX static library svg/libichnos-svg.a
+[20/57] Building CXX object trace/CMakeFiles/ichnos-trace.dir/src/trace.cpp.o
+[21/57] Linking CXX static library trace/libichnos-trace.a
+[22/57] Building CXX object render/CMakeFiles/ichnos-render.dir/src/render.cpp.o
+[23/57] Linking CXX static library render/libichnos-render.a
+[24/57] Building CXX object mcp/CMakeFiles/ichnos-mcp-lib.dir/src/components.cpp.o
+[25/57] Building CXX object mcp/CMakeFiles/ichnos-mcp.dir/src/main.cpp.o
+[26/57] Building CXX object tests/CMakeFiles/ichnos_unit_tests.dir/unit/test_core.cpp.o
+[27/57] Building CXX object cli/CMakeFiles/ichnos-cli.dir/src/main.cpp.o
+[28/57] Building CXX object ai/CMakeFiles/ichnos-ai.dir/src/ai_engine.cpp.o
+[29/57] Linking CXX static library ai/libichnos-ai.a
+[30/57] Building CXX object tests/CMakeFiles/ichnos_unit_tests.dir/unit/test_svg.cpp.o
+[31/57] Automatic MOC for target ichnos-gui-lib
+[32/57] Building CXX object tests/CMakeFiles/ichnos_unit_tests.dir/unit/test_geom_trace.cpp.o
+[33/57] Building CXX object gui/CMakeFiles/ichnos-gui-lib.dir/src/theme.cpp.o
+[34/57] Building CXX object tests/CMakeFiles/ichnos_unit_tests.dir/unit/test_render_cli.cpp.o
+[35/57] Building CXX object mcp/CMakeFiles/ichnos-mcp-lib.dir/src/mcp_server.cpp.o
+[36/57] Building CXX object gui/CMakeFiles/ichnos-gui-lib.dir/src/icons.cpp.o
+[37/57] Building CXX object gui/CMakeFiles/ichnos-gui-lib.dir/src/panels.cpp.o
+[38/57] Building CXX object gui/CMakeFiles/ichnos-gui-lib.dir/ichnos-gui-lib_autogen/mocs_compilation.cpp.o
+[39/57] Linking CXX static library mcp/libichnos-mcp-lib.a
+[40/57] Building CXX object tests/CMakeFiles/ichnos_unit_tests.dir/unit/test_ai.cpp.o
+[41/57] Building CXX object gui/CMakeFiles/ichnos-gui-lib.dir/src/trace_panel.cpp.o
+[42/57] Building CXX object gui/CMakeFiles/ichnos-gui-lib.dir/src/canvas_widget.cpp.o
+[43/57] Building CXX object bench/CMakeFiles/ichnos_bench.dir/bench_trace.cpp.o
+[44/57] Linking CXX executable cli/ichnos-cli
+[45/57] Linking CXX executable mcp/ichnos-mcp
+[46/57] Building CXX object gui/CMakeFiles/ichnos-gui-lib.dir/src/main_window.cpp.o
+[47/57] Building CXX object tests/CMakeFiles/ichnos_mcp_tests.dir/unit/test_mcp.cpp.o
+[48/57] Linking CXX executable tests/ichnos_unit_tests
+[49/57] Linking CXX static library gui/libichnos-gui-lib.a
+[50/57] Linking CXX executable bench/ichnos_bench
+[51/57] Automatic MOC for target ichnos-gui
+[52/57] Linking CXX executable tests/ichnos_mcp_tests
+[53/57] Building CXX object gui/CMakeFiles/ichnos-gui.dir/ichnos-gui_autogen/mocs_compilation.cpp.o
+[54/57] Building CXX object tests/CMakeFiles/ichnos_gui_tests.dir/unit/test_gui.cpp.o
+[55/57] Linking CXX executable tests/ichnos_gui_tests
+[56/57] Building CXX object gui/CMakeFiles/ichnos-gui.dir/src/main.cpp.o
+[57/57] Linking CXX executable gui/ichnos-gui

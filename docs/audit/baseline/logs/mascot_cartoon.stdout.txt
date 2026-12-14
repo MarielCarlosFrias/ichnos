@@ -1,0 +1,1 @@
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg","nodes":262,"paths":5,"colors":5,"svg_bytes":7661,"elapsed_ms":40.3567,"ssim":0.917765}

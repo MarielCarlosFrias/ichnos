@@ -1,0 +1,22 @@
+$ ichnos-cli --version
+ichnos-cli 0.1.0
+
+$ ichnos-cli trace cursor --mode color --preset logo --auto-colors (BEFORE preset => mono bug)
+{"ok":true,"output":"/tmp/order1.svg","nodes":28,"paths":1,"colors":1,"svg_bytes":1137,"elapsed_ms":11.555,"ssim":0.988948}
+
+$ ichnos-cli trace cursor --preset logo --mode color --auto-colors (after preset => color)
+{"ok":true,"output":"/tmp/order2.svg","nodes":65,"paths":2,"colors":2,"svg_bytes":2445,"elapsed_ms":106.348,"ssim":0.984616}
+
+$ ichnos-cli --help (mode list mentions centerline)
+ichnos-cli 0.1.0 - Offline SVG editor & vectorizer
+
+Usage:
+  ichnos-cli trace <input_image> -o <output.svg> [options]
+  ichnos-cli batch <input_dir> -o <output_dir> [options]
+  ichnos-cli validate <input.svg> [--json]
+  ichnos-cli render <input.svg> -o <output.png> [--width W] [--height H]
+  ichnos-cli --version | --help
+
+Trace options:
+  --mode mono|color|sprite   Vectorization mode (default: mono)
+  --preset logo|icon|sprite|sketch

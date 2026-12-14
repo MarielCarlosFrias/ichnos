@@ -1,0 +1,1 @@
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.svg","nodes":59,"paths":5,"colors":5,"svg_bytes":1934,"elapsed_ms":1.04179,"ssim":0.837217}

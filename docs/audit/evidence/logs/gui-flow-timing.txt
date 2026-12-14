@@ -1,0 +1,2 @@
+flow_start_epoch_ms=1797220310465
+Action: click Trace Image at (650,470); elapsed includes 2 s observation delay

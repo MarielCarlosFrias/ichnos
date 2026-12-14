@@ -1,0 +1,6 @@
+clang-format availability:
+MISSING: clang-format; check not run
+clang-tidy availability:
+MISSING: clang-tidy; check not run
+cppcheck availability:
+MISSING: cppcheck; check not run

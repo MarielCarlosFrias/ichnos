@@ -1,0 +1,27 @@
+# Ichnos v1.0.0 quantize_colors() probe (unmodified program)
+$ quant_probe tests/data/mascot_cartoon.png 8 auto
+palette entries: 5
+  #fce6d0  count=350855   <- white bg + cream muzzle + orange face + dark-orange ears FUSED
+  #010306  count=1968
+  #322b25  count=3313
+  #141619  count=33665
+  #2a8ab2  count=19799
+
+# original palette (ground truth, tests/data/mascot_cartoon.png):
+#   (255,255,255) 234108   white background
+#   (239,143,62)   47839   orange face
+#   (255,225,174)  46047   cream muzzle
+#   (20,22,25)     23209   outline
+#   (39,139,180)   17522   blue collar
+#   (232,129,54)    9980   dark-orange ears
+
+$ quant_probe tests/data/mascot_cartoon.png 64 auto
+palette entries: 23  (colors separate only at high budget; includes junk clusters of 27-38 px)
+
+$ quant_probe tests/data/cursor_ai.jpg 8 auto
+palette entries: 5
+  #010101  count=61218
+  #4b4b4b  count=730      <- anti-alias gray phantom
+  #1e1e1e  count=614      <- anti-alias gray phantom
+  #939293  count=1299     <- anti-alias gray phantom
+  #ffffff  count=1017483

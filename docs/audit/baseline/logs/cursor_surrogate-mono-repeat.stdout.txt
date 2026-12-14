@@ -1,0 +1,1 @@
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.repeat.svg","nodes":26,"paths":1,"colors":1,"svg_bytes":946,"elapsed_ms":11.4541,"ssim":0.944434}

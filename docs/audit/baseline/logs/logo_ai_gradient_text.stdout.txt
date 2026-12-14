@@ -1,0 +1,1 @@
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg","nodes":544,"paths":4,"colors":4,"svg_bytes":10786,"elapsed_ms":35.5743,"ssim":0.969368}

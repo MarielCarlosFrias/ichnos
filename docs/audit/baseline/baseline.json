@@ -1,0 +1,1620 @@
+{
+  "schema": 1,
+  "program_revision": "e9fa431b0223c6ca25605d3419dbad7cae3e664b",
+  "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+  "numpy": "2.5.5",
+  "pillow": "13.0.0",
+  "scipy": "1.16.3",
+  "cursor_ai_original_available": true,
+  "method": {
+    "ssim": "grayscale Rec.709 luma, Gaussian 11x11 sigma=1.5, K1=.01 K2=.03, white composite",
+    "hausdorff": "symmetric directed distances between 8-connected foreground boundaries; max and pooled mean",
+    "time": "GNU time process wall and Ichnos core-reported trace elapsed; per-stage timings unavailable",
+    "memory": "GNU time maximum resident set size of each CLI process"
+  },
+  "records": [
+    {
+      "case": "cursor_ai-color",
+      "source": "cursor_ai.jpg",
+      "options": [
+        "--preset",
+        "logo",
+        "--mode",
+        "color",
+        "--auto-colors"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_ai.jpg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.svg",
+          "--preset",
+          "logo",
+          "--mode",
+          "color",
+          "--auto-colors",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.svg\",\"nodes\":65,\"paths\":2,\"colors\":2,\"svg_bytes\":2445,\"elapsed_ms\":109.318,\"ssim\":0.984616}\n",
+        "stderr": "",
+        "python_wall_ms": 353.612,
+        "wall_ms": 320.0,
+        "max_rss_kib": 50040,
+        "cpu_percent": 49,
+        "major_faults": 7,
+        "minor_faults": 10794,
+        "voluntary_context_switches": 42,
+        "involuntary_context_switches": 12,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_ai.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.svg --preset logo --mode color --auto-colors --metrics --json\"\n\tUser time (seconds): 0.14\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 49%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.32\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 50040\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 7\n\tMinor (reclaiming a frame) page faults: 10794\n\tVoluntary context switches: 42\n\tInvoluntary context switches: 12\n\tSwaps: 0\n\tFile system inputs: 15208\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.svg",
+        "nodes": 65,
+        "paths": 2,
+        "colors": 2,
+        "svg_bytes": 2445,
+        "elapsed_ms": 109.318,
+        "ssim": 0.984616
+      },
+      "deterministic": true,
+      "repeat_sha256": "6c41d7b3fa7dfea79d91d947c940ce75180471a6ed9191e0b6359282550e5aca",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.png",
+          "--width",
+          "1408",
+          "--height",
+          "768"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.png (1408x768)\n",
+        "stderr": "",
+        "python_wall_ms": 72.391,
+        "wall_ms": 70.0,
+        "max_rss_kib": 30348,
+        "cpu_percent": 102,
+        "major_faults": 0,
+        "minor_faults": 4083,
+        "voluntary_context_switches": 13,
+        "involuntary_context_switches": 3,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.png --width 1408 --height 768\"\n\tUser time (seconds): 0.06\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 102%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.07\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 30348\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 4083\n\tVoluntary context switches: 13\n\tInvoluntary context switches: 3\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 80\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.9338010107867541,
+        "ssim_gaussian_11x11": 0.9847892549788019,
+        "hausdorff_max_px": 10.63014581273465,
+        "hausdorff_mean_px": 1.231122436238905,
+        "reference_foreground_pixels": 64422,
+        "output_foreground_pixels": 63760,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          254.0,
+          254.0,
+          254.0
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 946.922
+      },
+      "svg": {
+        "actual_svg_bytes": 2445,
+        "path_elements": 2,
+        "group_elements": 2,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#010101",
+          "#ffffff"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "6c41d7b3fa7dfea79d91d947c940ce75180471a6ed9191e0b6359282550e5aca"
+      }
+    },
+    {
+      "case": "cursor_ai-mono",
+      "source": "cursor_ai.jpg",
+      "options": [
+        "--mode",
+        "mono",
+        "--preset",
+        "logo"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_ai.jpg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.svg",
+          "--mode",
+          "mono",
+          "--preset",
+          "logo",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.svg\",\"nodes\":28,\"paths\":1,\"colors\":1,\"svg_bytes\":1137,\"elapsed_ms\":11.4345,\"ssim\":0.988948}\n",
+        "stderr": "",
+        "python_wall_ms": 93.081,
+        "wall_ms": 90.0,
+        "max_rss_kib": 36992,
+        "cpu_percent": 67,
+        "major_faults": 1,
+        "minor_faults": 7208,
+        "voluntary_context_switches": 42,
+        "involuntary_context_switches": 21,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_ai.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.svg --mode mono --preset logo --metrics --json\"\n\tUser time (seconds): 0.05\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 67%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.09\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 36992\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 1\n\tMinor (reclaiming a frame) page faults: 7208\n\tVoluntary context switches: 42\n\tInvoluntary context switches: 21\n\tSwaps: 0\n\tFile system inputs: 1384\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.svg",
+        "nodes": 28,
+        "paths": 1,
+        "colors": 1,
+        "svg_bytes": 1137,
+        "elapsed_ms": 11.4345,
+        "ssim": 0.988948
+      },
+      "deterministic": true,
+      "repeat_sha256": "6e2131304a4534ab6c4bf1da8d531ba15c36dd96fa1a377b1d35ae3345b8d578",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.png",
+          "--width",
+          "1408",
+          "--height",
+          "768"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.png (1408x768)\n",
+        "stderr": "",
+        "python_wall_ms": 69.064,
+        "wall_ms": 60.0,
+        "max_rss_kib": 30344,
+        "cpu_percent": 101,
+        "major_faults": 0,
+        "minor_faults": 4088,
+        "voluntary_context_switches": 12,
+        "involuntary_context_switches": 5,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono.png --width 1408 --height 768\"\n\tUser time (seconds): 0.06\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 101%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.06\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 30344\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 4088\n\tVoluntary context switches: 12\n\tInvoluntary context switches: 5\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 40\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.9640738962788609,
+        "ssim_gaussian_11x11": 0.9884617585167066,
+        "hausdorff_max_px": 7.615773105863909,
+        "hausdorff_mean_px": 0.6249778811103579,
+        "reference_foreground_pixels": 62843,
+        "output_foreground_pixels": 63991,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          254.0,
+          254.0,
+          254.0
+        ],
+        "mask_definition": "luminance<128",
+        "metric_wall_ms": 721.198
+      },
+      "svg": {
+        "actual_svg_bytes": 1137,
+        "path_elements": 1,
+        "group_elements": 0,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#000000"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "6e2131304a4534ab6c4bf1da8d531ba15c36dd96fa1a377b1d35ae3345b8d578"
+      }
+    },
+    {
+      "case": "cursor_ai-mono-proper-order",
+      "source": "cursor_ai.jpg",
+      "options": [
+        "--mode",
+        "mono",
+        "--preset",
+        "logo"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_ai.jpg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg",
+          "--mode",
+          "mono",
+          "--preset",
+          "logo",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg\",\"nodes\":28,\"paths\":1,\"colors\":1,\"svg_bytes\":1137,\"elapsed_ms\":11.3814,\"ssim\":0.988948}\n",
+        "stderr": "",
+        "python_wall_ms": 91.802,
+        "wall_ms": 60.0,
+        "max_rss_kib": 37304,
+        "cpu_percent": 89,
+        "major_faults": 0,
+        "minor_faults": 7214,
+        "voluntary_context_switches": 38,
+        "involuntary_context_switches": 18,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_ai.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg --mode mono --preset logo --metrics --json\"\n\tUser time (seconds): 0.05\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 89%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.06\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 37304\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 7214\n\tVoluntary context switches: 38\n\tInvoluntary context switches: 18\n\tSwaps: 0\n\tFile system inputs: 216\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg",
+        "nodes": 28,
+        "paths": 1,
+        "colors": 1,
+        "svg_bytes": 1137,
+        "elapsed_ms": 11.3814,
+        "ssim": 0.988948
+      },
+      "deterministic": true,
+      "repeat_sha256": "6e2131304a4534ab6c4bf1da8d531ba15c36dd96fa1a377b1d35ae3345b8d578",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.png",
+          "--width",
+          "1408",
+          "--height",
+          "768"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.png (1408x768)\n",
+        "stderr": "",
+        "python_wall_ms": 69.413,
+        "wall_ms": 60.0,
+        "max_rss_kib": 30344,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 4092,
+        "voluntary_context_switches": 12,
+        "involuntary_context_switches": 5,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-mono-proper-order.png --width 1408 --height 768\"\n\tUser time (seconds): 0.06\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.06\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 30344\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 4092\n\tVoluntary context switches: 12\n\tInvoluntary context switches: 5\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 40\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.9640738962788609,
+        "ssim_gaussian_11x11": 0.9884617585167066,
+        "hausdorff_max_px": 7.615773105863909,
+        "hausdorff_mean_px": 0.6249778811103579,
+        "reference_foreground_pixels": 62843,
+        "output_foreground_pixels": 63991,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          254.0,
+          254.0,
+          254.0
+        ],
+        "mask_definition": "luminance<128",
+        "metric_wall_ms": 741.922
+      },
+      "svg": {
+        "actual_svg_bytes": 1137,
+        "path_elements": 1,
+        "group_elements": 0,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#000000"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "6e2131304a4534ab6c4bf1da8d531ba15c36dd96fa1a377b1d35ae3345b8d578"
+      }
+    },
+    {
+      "case": "cursor_surrogate-mono",
+      "source": "cursor_surrogate.jpg",
+      "options": [
+        "--mode",
+        "mono",
+        "--preset",
+        "logo"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_surrogate.jpg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.svg",
+          "--mode",
+          "mono",
+          "--preset",
+          "logo",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.svg\",\"nodes\":26,\"paths\":1,\"colors\":1,\"svg_bytes\":946,\"elapsed_ms\":11.5213,\"ssim\":0.944434}\n",
+        "stderr": "",
+        "python_wall_ms": 61.236,
+        "wall_ms": 50.0,
+        "max_rss_kib": 37216,
+        "cpu_percent": 106,
+        "major_faults": 0,
+        "minor_faults": 7203,
+        "voluntary_context_switches": 38,
+        "involuntary_context_switches": 21,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_surrogate.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.svg --mode mono --preset logo --metrics --json\"\n\tUser time (seconds): 0.04\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 106%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.05\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 37216\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 7203\n\tVoluntary context switches: 38\n\tInvoluntary context switches: 21\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.svg",
+        "nodes": 26,
+        "paths": 1,
+        "colors": 1,
+        "svg_bytes": 946,
+        "elapsed_ms": 11.5213,
+        "ssim": 0.944434
+      },
+      "deterministic": true,
+      "repeat_sha256": "120f1266c7fb1d31bfc04a9b09d576f590a4110b004e8c5ff53d032057d5c034",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.png",
+          "--width",
+          "1408",
+          "--height",
+          "768"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.png (1408x768)\n",
+        "stderr": "",
+        "python_wall_ms": 65.407,
+        "wall_ms": 60.0,
+        "max_rss_kib": 30492,
+        "cpu_percent": 103,
+        "major_faults": 0,
+        "minor_faults": 4089,
+        "voluntary_context_switches": 15,
+        "involuntary_context_switches": 8,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-mono.png --width 1408 --height 768\"\n\tUser time (seconds): 0.05\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 103%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.06\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 30492\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 4089\n\tVoluntary context switches: 15\n\tInvoluntary context switches: 8\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 40\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.8290071770334928,
+        "ssim_gaussian_11x11": 0.940920833604307,
+        "hausdorff_max_px": 30.4138126514911,
+        "hausdorff_mean_px": 3.3718960445441195,
+        "reference_foreground_pixels": 55926,
+        "output_foreground_pixels": 66398,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "luminance<128",
+        "metric_wall_ms": 953.905
+      },
+      "svg": {
+        "actual_svg_bytes": 946,
+        "path_elements": 1,
+        "group_elements": 0,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#000000"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "120f1266c7fb1d31bfc04a9b09d576f590a4110b004e8c5ff53d032057d5c034"
+      }
+    },
+    {
+      "case": "cursor_surrogate-color",
+      "source": "cursor_surrogate.jpg",
+      "options": [
+        "--preset",
+        "logo",
+        "--mode",
+        "color",
+        "--auto-colors"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_surrogate.jpg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.svg",
+          "--preset",
+          "logo",
+          "--mode",
+          "color",
+          "--auto-colors",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.svg\",\"nodes\":126,\"paths\":4,\"colors\":4,\"svg_bytes\":3888,\"elapsed_ms\":99.6418,\"ssim\":0.972847}\n",
+        "stderr": "",
+        "python_wall_ms": 149.836,
+        "wall_ms": 140.0,
+        "max_rss_kib": 49956,
+        "cpu_percent": 101,
+        "major_faults": 0,
+        "minor_faults": 10779,
+        "voluntary_context_switches": 39,
+        "involuntary_context_switches": 38,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/cursor_surrogate.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.svg --preset logo --mode color --auto-colors --metrics --json\"\n\tUser time (seconds): 0.13\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 101%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.14\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 49956\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 10779\n\tVoluntary context switches: 39\n\tInvoluntary context switches: 38\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.svg",
+        "nodes": 126,
+        "paths": 4,
+        "colors": 4,
+        "svg_bytes": 3888,
+        "elapsed_ms": 99.6418,
+        "ssim": 0.972847
+      },
+      "deterministic": true,
+      "repeat_sha256": "9bd68374ef1126cbeaa16388ed4770232aa402dace232d81395915e52494df81",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.png",
+          "--width",
+          "1408",
+          "--height",
+          "768"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.png (1408x768)\n",
+        "stderr": "",
+        "python_wall_ms": 72.572,
+        "wall_ms": 70.0,
+        "max_rss_kib": 30512,
+        "cpu_percent": 102,
+        "major_faults": 0,
+        "minor_faults": 4091,
+        "voluntary_context_switches": 18,
+        "involuntary_context_switches": 6,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_surrogate-color.png --width 1408 --height 768\"\n\tUser time (seconds): 0.06\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 102%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.07\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 30512\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 4091\n\tVoluntary context switches: 18\n\tInvoluntary context switches: 6\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 88\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.7533391479828296,
+        "ssim_gaussian_11x11": 0.9735916220496394,
+        "hausdorff_max_px": 241.89667215569543,
+        "hausdorff_mean_px": 9.119273406416932,
+        "reference_foreground_pixels": 57265,
+        "output_foreground_pixels": 45258,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 1056.167
+      },
+      "svg": {
+        "actual_svg_bytes": 3888,
+        "path_elements": 4,
+        "group_elements": 4,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#010105",
+          "#15161a",
+          "#57575a",
+          "#ffffff"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "9bd68374ef1126cbeaa16388ed4770232aa402dace232d81395915e52494df81"
+      }
+    },
+    {
+      "case": "logo_color",
+      "source": "logo_color.png",
+      "options": [
+        "--preset",
+        "logo",
+        "--mode",
+        "color",
+        "--auto-colors"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/logo_color.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.svg",
+          "--preset",
+          "logo",
+          "--mode",
+          "color",
+          "--auto-colors",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.svg\",\"nodes\":185,\"paths\":5,\"colors\":5,\"svg_bytes\":4683,\"elapsed_ms\":27.7703,\"ssim\":0.959532}\n",
+        "stderr": "",
+        "python_wall_ms": 70.578,
+        "wall_ms": 60.0,
+        "max_rss_kib": 26120,
+        "cpu_percent": 71,
+        "major_faults": 0,
+        "minor_faults": 3116,
+        "voluntary_context_switches": 13,
+        "involuntary_context_switches": 5,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/logo_color.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.svg --preset logo --mode color --auto-colors --metrics --json\"\n\tUser time (seconds): 0.04\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 71%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.06\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 26120\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 3116\n\tVoluntary context switches: 13\n\tInvoluntary context switches: 5\n\tSwaps: 0\n\tFile system inputs: 64\n\tFile system outputs: 16\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.svg",
+        "nodes": 185,
+        "paths": 5,
+        "colors": 5,
+        "svg_bytes": 4683,
+        "elapsed_ms": 27.7703,
+        "ssim": 0.959532
+      },
+      "deterministic": true,
+      "repeat_sha256": "fdaaabe5e7eb07ace17bd3cc93ae393ae0a72ef4239d892ca3b19eee97667e9d",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.png",
+          "--width",
+          "512",
+          "--height",
+          "512"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.png (512x512)\n",
+        "stderr": "",
+        "python_wall_ms": 27.446,
+        "wall_ms": 20.0,
+        "max_rss_kib": 21164,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 1686,
+        "voluntary_context_switches": 16,
+        "involuntary_context_switches": 6,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_color.png --width 512 --height 512\"\n\tUser time (seconds): 0.01\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.02\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 21164\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 1686\n\tVoluntary context switches: 16\n\tInvoluntary context switches: 6\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 56\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.9882576988338929,
+        "ssim_gaussian_11x11": 0.960499435344087,
+        "hausdorff_max_px": 130.86252328302402,
+        "hausdorff_mean_px": 14.754441247138343,
+        "reference_foreground_pixels": 110779,
+        "output_foreground_pixels": 109512,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 129.934
+      },
+      "svg": {
+        "actual_svg_bytes": 4683,
+        "path_elements": 5,
+        "group_elements": 5,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#1cb5a9",
+          "#1d3566",
+          "#7b9b93",
+          "#f6ad3b",
+          "#ffffff"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "fdaaabe5e7eb07ace17bd3cc93ae393ae0a72ef4239d892ca3b19eee97667e9d"
+      }
+    },
+    {
+      "case": "logo_ai_gradient_text",
+      "source": "logo_ai_gradient_text.png",
+      "options": [
+        "--preset",
+        "logo",
+        "--mode",
+        "color",
+        "--auto-colors"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/logo_ai_gradient_text.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg",
+          "--preset",
+          "logo",
+          "--mode",
+          "color",
+          "--auto-colors",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg\",\"nodes\":544,\"paths\":4,\"colors\":4,\"svg_bytes\":10786,\"elapsed_ms\":35.5743,\"ssim\":0.969368}\n",
+        "stderr": "",
+        "python_wall_ms": 65.6,
+        "wall_ms": 60.0,
+        "max_rss_kib": 27020,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 4642,
+        "voluntary_context_switches": 18,
+        "involuntary_context_switches": 5,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/logo_ai_gradient_text.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg --preset logo --mode color --auto-colors --metrics --json\"\n\tUser time (seconds): 0.06\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.06\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 27020\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 4642\n\tVoluntary context switches: 18\n\tInvoluntary context switches: 5\n\tSwaps: 0\n\tFile system inputs: 64\n\tFile system outputs: 24\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg",
+        "nodes": 544,
+        "paths": 4,
+        "colors": 4,
+        "svg_bytes": 10786,
+        "elapsed_ms": 35.5743,
+        "ssim": 0.969368
+      },
+      "deterministic": true,
+      "repeat_sha256": "02bffabf9993e4882828061f34c6a5dd89b2939a3315198c275f1ee6d62ef967",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.png",
+          "--width",
+          "768",
+          "--height",
+          "512"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.png (768x512)\n",
+        "stderr": "",
+        "python_wall_ms": 34.555,
+        "wall_ms": 30.0,
+        "max_rss_kib": 22668,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 2075,
+        "voluntary_context_switches": 15,
+        "involuntary_context_switches": 7,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.png --width 768 --height 512\"\n\tUser time (seconds): 0.02\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.03\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 22668\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 2075\n\tVoluntary context switches: 15\n\tInvoluntary context switches: 7\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 56\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.9830803531947179,
+        "ssim_gaussian_11x11": 0.9710920312783361,
+        "hausdorff_max_px": 10.0,
+        "hausdorff_mean_px": 0.7046023495115994,
+        "reference_foreground_pixels": 213925,
+        "output_foreground_pixels": 212118,
+        "output_components_8_connected": 5,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 212.135
+      },
+      "svg": {
+        "actual_svg_bytes": 10786,
+        "path_elements": 4,
+        "group_elements": 4,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#6b5dd0",
+          "#728cc5",
+          "#73bbb6",
+          "#ffffff"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "02bffabf9993e4882828061f34c6a5dd89b2939a3315198c275f1ee6d62ef967"
+      }
+    },
+    {
+      "case": "mascot_cartoon",
+      "source": "mascot_cartoon.png",
+      "options": [
+        "--preset",
+        "logo",
+        "--mode",
+        "color",
+        "--auto-colors"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/mascot_cartoon.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg",
+          "--preset",
+          "logo",
+          "--mode",
+          "color",
+          "--auto-colors",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg\",\"nodes\":262,\"paths\":5,\"colors\":5,\"svg_bytes\":7661,\"elapsed_ms\":40.3567,\"ssim\":0.917765}\n",
+        "stderr": "",
+        "python_wall_ms": 71.591,
+        "wall_ms": 70.0,
+        "max_rss_kib": 27808,
+        "cpu_percent": 101,
+        "major_faults": 0,
+        "minor_faults": 4899,
+        "voluntary_context_switches": 12,
+        "involuntary_context_switches": 1,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/mascot_cartoon.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg --preset logo --mode color --auto-colors --metrics --json\"\n\tUser time (seconds): 0.06\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 101%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.07\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 27808\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 4899\n\tVoluntary context switches: 12\n\tInvoluntary context switches: 1\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 16\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg",
+        "nodes": 262,
+        "paths": 5,
+        "colors": 5,
+        "svg_bytes": 7661,
+        "elapsed_ms": 40.3567,
+        "ssim": 0.917765
+      },
+      "deterministic": true,
+      "repeat_sha256": "f68f509a1d5810d135fff700cf499e7077d60775fefa1d5ce3757759fa5bb18e",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.png",
+          "--width",
+          "640",
+          "--height",
+          "640"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.png (640x640)\n",
+        "stderr": "",
+        "python_wall_ms": 38.812,
+        "wall_ms": 30.0,
+        "max_rss_kib": 22744,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 2120,
+        "voluntary_context_switches": 16,
+        "involuntary_context_switches": 4,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/mascot_cartoon.png --width 640 --height 640\"\n\tUser time (seconds): 0.03\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.03\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 22744\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 2120\n\tVoluntary context switches: 16\n\tInvoluntary context switches: 4\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 104\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.4140513848485589,
+        "ssim_gaussian_11x11": 0.9158031527517337,
+        "hausdorff_max_px": 200.80089641234176,
+        "hausdorff_mean_px": 30.191898019166818,
+        "reference_foreground_pixels": 172279,
+        "output_foreground_pixels": 406167,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 277.297
+      },
+      "svg": {
+        "actual_svg_bytes": 7661,
+        "path_elements": 5,
+        "group_elements": 5,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#010306",
+          "#141619",
+          "#2a8ab2",
+          "#322b25",
+          "#fce6d0"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "f68f509a1d5810d135fff700cf499e7077d60775fefa1d5ce3757759fa5bb18e"
+      }
+    },
+    {
+      "case": "icon_64",
+      "source": "icon_64.png",
+      "options": [
+        "--preset",
+        "icon",
+        "--mode",
+        "color",
+        "--auto-colors"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/icon_64.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.svg",
+          "--preset",
+          "icon",
+          "--mode",
+          "color",
+          "--auto-colors",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.svg\",\"nodes\":59,\"paths\":5,\"colors\":5,\"svg_bytes\":1934,\"elapsed_ms\":1.04179,\"ssim\":0.837217}\n",
+        "stderr": "",
+        "python_wall_ms": 10.894,
+        "wall_ms": 0.0,
+        "max_rss_kib": 21096,
+        "cpu_percent": 88,
+        "major_faults": 0,
+        "minor_faults": 1004,
+        "voluntary_context_switches": 2,
+        "involuntary_context_switches": 1,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/icon_64.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.svg --preset icon --mode color --auto-colors --metrics --json\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 88%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 21096\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 1004\n\tVoluntary context switches: 2\n\tInvoluntary context switches: 1\n\tSwaps: 0\n\tFile system inputs: 8\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.svg",
+        "nodes": 59,
+        "paths": 5,
+        "colors": 5,
+        "svg_bytes": 1934,
+        "elapsed_ms": 1.04179,
+        "ssim": 0.837217
+      },
+      "deterministic": true,
+      "repeat_sha256": "dfed07a677a062c47e50e86239f91c2c32dd525b43bc21ba4f0a0ca1eb879ce5",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.png",
+          "--width",
+          "64",
+          "--height",
+          "64"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.png (64x64)\n",
+        "stderr": "",
+        "python_wall_ms": 10.051,
+        "wall_ms": 0.0,
+        "max_rss_kib": 20952,
+        "cpu_percent": 87,
+        "major_faults": 0,
+        "minor_faults": 849,
+        "voluntary_context_switches": 1,
+        "involuntary_context_switches": 1,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/icon_64.png --width 64 --height 64\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 87%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 20952\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 849\n\tVoluntary context switches: 1\n\tInvoluntary context switches: 1\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.9545596991538703,
+        "ssim_gaussian_11x11": 0.8254927573042496,
+        "hausdorff_max_px": 26.0,
+        "hausdorff_mean_px": 2.4006393560753345,
+        "reference_foreground_pixels": 3070,
+        "output_foreground_pixels": 3167,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 3.333
+      },
+      "svg": {
+        "actual_svg_bytes": 1934,
+        "path_elements": 5,
+        "group_elements": 5,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#1b273d",
+          "#46d5be",
+          "#c6c9ce",
+          "#fdcd46",
+          "#fdfefe"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "dfed07a677a062c47e50e86239f91c2c32dd525b43bc21ba4f0a0ca1eb879ce5"
+      }
+    },
+    {
+      "case": "pixel_sprite_32",
+      "source": "pixel_sprite_32.png",
+      "options": [
+        "--preset",
+        "sprite",
+        "--mode",
+        "sprite"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/pixel_sprite_32.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.svg",
+          "--preset",
+          "sprite",
+          "--mode",
+          "sprite",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.svg\",\"nodes\":164,\"paths\":41,\"colors\":4,\"svg_bytes\":4410,\"elapsed_ms\":0.054512,\"ssim\":1}\n",
+        "stderr": "",
+        "python_wall_ms": 9.546,
+        "wall_ms": 0.0,
+        "max_rss_kib": 20760,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 813,
+        "voluntary_context_switches": 2,
+        "involuntary_context_switches": 1,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/pixel_sprite_32.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.svg --preset sprite --mode sprite --metrics --json\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 20760\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 813\n\tVoluntary context switches: 2\n\tInvoluntary context switches: 1\n\tSwaps: 0\n\tFile system inputs: 8\n\tFile system outputs: 16\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.svg",
+        "nodes": 164,
+        "paths": 41,
+        "colors": 4,
+        "svg_bytes": 4410,
+        "elapsed_ms": 0.054512,
+        "ssim": 1
+      },
+      "deterministic": true,
+      "repeat_sha256": "1155550ed9c5124a9ebaec504d979c2acfd03cded673f779c0abc453093cb3aa",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.png",
+          "--width",
+          "32",
+          "--height",
+          "32"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.png (32x32)\n",
+        "stderr": "",
+        "python_wall_ms": 9.403,
+        "wall_ms": 0.0,
+        "max_rss_kib": 20780,
+        "cpu_percent": 87,
+        "major_faults": 0,
+        "minor_faults": 830,
+        "voluntary_context_switches": 1,
+        "involuntary_context_switches": 0,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.png --width 32 --height 32\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 87%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 20780\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 830\n\tVoluntary context switches: 1\n\tInvoluntary context switches: 0\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 1.0,
+        "ssim_gaussian_11x11": 1.0,
+        "hausdorff_max_px": 0.0,
+        "hausdorff_mean_px": 0.0,
+        "reference_foreground_pixels": 456,
+        "output_foreground_pixels": 456,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "alpha>=128",
+        "metric_wall_ms": 1.843
+      },
+      "svg": {
+        "actual_svg_bytes": 4410,
+        "path_elements": 0,
+        "group_elements": 4,
+        "rect_elements": 41,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#181920",
+          "#2aa89d",
+          "#ed903c",
+          "#fad24d"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "1155550ed9c5124a9ebaec504d979c2acfd03cded673f779c0abc453093cb3aa"
+      }
+    },
+    {
+      "case": "pixel_sprite_x4",
+      "source": "pixel_sprite_x4.png",
+      "options": [
+        "--preset",
+        "sprite",
+        "--mode",
+        "sprite"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/pixel_sprite_x4.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.svg",
+          "--preset",
+          "sprite",
+          "--mode",
+          "sprite",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.svg\",\"nodes\":164,\"paths\":41,\"colors\":4,\"svg_bytes\":4466,\"elapsed_ms\":0.210329,\"ssim\":1}\n",
+        "stderr": "",
+        "python_wall_ms": 21.29,
+        "wall_ms": 20.0,
+        "max_rss_kib": 20876,
+        "cpu_percent": 40,
+        "major_faults": 0,
+        "minor_faults": 888,
+        "voluntary_context_switches": 2,
+        "involuntary_context_switches": 0,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/pixel_sprite_x4.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.svg --preset sprite --mode sprite --metrics --json\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 40%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.02\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 20876\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 888\n\tVoluntary context switches: 2\n\tInvoluntary context switches: 0\n\tSwaps: 0\n\tFile system inputs: 8\n\tFile system outputs: 16\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.svg",
+        "nodes": 164,
+        "paths": 41,
+        "colors": 4,
+        "svg_bytes": 4466,
+        "elapsed_ms": 0.210329,
+        "ssim": 1
+      },
+      "deterministic": true,
+      "repeat_sha256": "9cba02d171229c851030982f3cd321ce1d222928b4f12bebe96ccd8c8b09a478",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.png",
+          "--width",
+          "128",
+          "--height",
+          "128"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.png (128x128)\n",
+        "stderr": "",
+        "python_wall_ms": 10.467,
+        "wall_ms": 0.0,
+        "max_rss_kib": 21060,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 882,
+        "voluntary_context_switches": 1,
+        "involuntary_context_switches": 1,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x4.png --width 128 --height 128\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 21060\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 882\n\tVoluntary context switches: 1\n\tInvoluntary context switches: 1\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 1.0,
+        "ssim_gaussian_11x11": 1.0,
+        "hausdorff_max_px": 0.0,
+        "hausdorff_mean_px": 0.0,
+        "reference_foreground_pixels": 7296,
+        "output_foreground_pixels": 7296,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "alpha>=128",
+        "metric_wall_ms": 6.668
+      },
+      "svg": {
+        "actual_svg_bytes": 4466,
+        "path_elements": 0,
+        "group_elements": 4,
+        "rect_elements": 41,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#181920",
+          "#2aa89d",
+          "#ed903c",
+          "#fad24d"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "9cba02d171229c851030982f3cd321ce1d222928b4f12bebe96ccd8c8b09a478"
+      }
+    },
+    {
+      "case": "pixel_sprite_x8",
+      "source": "pixel_sprite_x8.png",
+      "options": [
+        "--preset",
+        "sprite",
+        "--mode",
+        "sprite"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/pixel_sprite_x8.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.svg",
+          "--preset",
+          "sprite",
+          "--mode",
+          "sprite",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.svg\",\"nodes\":164,\"paths\":41,\"colors\":4,\"svg_bytes\":4560,\"elapsed_ms\":0.797782,\"ssim\":1}\n",
+        "stderr": "",
+        "python_wall_ms": 13.143,
+        "wall_ms": 10.0,
+        "max_rss_kib": 20864,
+        "cpu_percent": 83,
+        "major_faults": 0,
+        "minor_faults": 1192,
+        "voluntary_context_switches": 2,
+        "involuntary_context_switches": 1,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/pixel_sprite_x8.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.svg --preset sprite --mode sprite --metrics --json\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 83%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.01\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 20864\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 1192\n\tVoluntary context switches: 2\n\tInvoluntary context switches: 1\n\tSwaps: 0\n\tFile system inputs: 8\n\tFile system outputs: 16\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.svg",
+        "nodes": 164,
+        "paths": 41,
+        "colors": 4,
+        "svg_bytes": 4560,
+        "elapsed_ms": 0.797782,
+        "ssim": 1
+      },
+      "deterministic": true,
+      "repeat_sha256": "caf6103de65e0dfc541ace57a2f253d2bf975f0c16aab57f2942dcccef85b800",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.png",
+          "--width",
+          "256",
+          "--height",
+          "256"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.png (256x256)\n",
+        "stderr": "",
+        "python_wall_ms": 13.223,
+        "wall_ms": 10.0,
+        "max_rss_kib": 20812,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 1053,
+        "voluntary_context_switches": 1,
+        "involuntary_context_switches": 0,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_x8.png --width 256 --height 256\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.01\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 20812\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 1053\n\tVoluntary context switches: 1\n\tInvoluntary context switches: 0\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 1.0,
+        "ssim_gaussian_11x11": 1.0,
+        "hausdorff_max_px": 0.0,
+        "hausdorff_mean_px": 0.0,
+        "reference_foreground_pixels": 29184,
+        "output_foreground_pixels": 29184,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "alpha>=128",
+        "metric_wall_ms": 23.767
+      },
+      "svg": {
+        "actual_svg_bytes": 4560,
+        "path_elements": 0,
+        "group_elements": 4,
+        "rect_elements": 41,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#181920",
+          "#2aa89d",
+          "#ed903c",
+          "#fad24d"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "caf6103de65e0dfc541ace57a2f253d2bf975f0c16aab57f2942dcccef85b800"
+      }
+    },
+    {
+      "case": "spritesheet",
+      "source": "spritesheet.png",
+      "options": [
+        "--preset",
+        "sprite",
+        "--mode",
+        "sprite"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/spritesheet.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg",
+          "--preset",
+          "sprite",
+          "--mode",
+          "sprite",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg\",\"nodes\":656,\"paths\":164,\"colors\":7,\"svg_bytes\":17219,\"elapsed_ms\":0.268548,\"ssim\":1}\n",
+        "stderr": "",
+        "python_wall_ms": 10.556,
+        "wall_ms": 0.0,
+        "max_rss_kib": 20900,
+        "cpu_percent": 88,
+        "major_faults": 0,
+        "minor_faults": 867,
+        "voluntary_context_switches": 2,
+        "involuntary_context_switches": 0,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/spritesheet.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg --preset sprite --mode sprite --metrics --json\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 88%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 20900\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 867\n\tVoluntary context switches: 2\n\tInvoluntary context switches: 0\n\tSwaps: 0\n\tFile system inputs: 8\n\tFile system outputs: 40\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg",
+        "nodes": 656,
+        "paths": 164,
+        "colors": 7,
+        "svg_bytes": 17219,
+        "elapsed_ms": 0.268548,
+        "ssim": 1
+      },
+      "deterministic": true,
+      "repeat_sha256": "a576685ca85cea12127e5fa825962c6b99dac77cbcc1cca456d6e2fb7462a2c4",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.png",
+          "--width",
+          "176",
+          "--height",
+          "48"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.png (176x48)\n",
+        "stderr": "",
+        "python_wall_ms": 10.489,
+        "wall_ms": 0.0,
+        "max_rss_kib": 21140,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 880,
+        "voluntary_context_switches": 1,
+        "involuntary_context_switches": 2,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.png --width 176 --height 48\"\n\tUser time (seconds): 0.00\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.00\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 21140\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 880\n\tVoluntary context switches: 1\n\tInvoluntary context switches: 2\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 8\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 1.0,
+        "ssim_gaussian_11x11": 1.0,
+        "hausdorff_max_px": 0.0,
+        "hausdorff_mean_px": 0.0,
+        "reference_foreground_pixels": 1824,
+        "output_foreground_pixels": 1824,
+        "output_components_8_connected": 4,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          255.0,
+          255.0,
+          255.0
+        ],
+        "mask_definition": "alpha>=128",
+        "metric_wall_ms": 3.891
+      },
+      "svg": {
+        "actual_svg_bytes": 17219,
+        "path_elements": 0,
+        "group_elements": 7,
+        "rect_elements": 164,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#181920",
+          "#2aa89d",
+          "#3e9ca7",
+          "#5290b1",
+          "#6684bb",
+          "#ed903c",
+          "#fad24d"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "a576685ca85cea12127e5fa825962c6b99dac77cbcc1cca456d6e2fb7462a2c4"
+      }
+    },
+    {
+      "case": "pencil_sketch",
+      "source": "pencil_sketch.png",
+      "options": [
+        "--preset",
+        "sketch",
+        "--mode",
+        "centerline"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/pencil_sketch.png",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.svg",
+          "--preset",
+          "sketch",
+          "--mode",
+          "centerline",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.svg\",\"nodes\":4926,\"paths\":1,\"colors\":1,\"svg_bytes\":64363,\"elapsed_ms\":19.0793,\"ssim\":0.860028}\n",
+        "stderr": "",
+        "python_wall_ms": 116.503,
+        "wall_ms": 110.0,
+        "max_rss_kib": 33144,
+        "cpu_percent": 100,
+        "major_faults": 0,
+        "minor_faults": 7866,
+        "voluntary_context_switches": 27,
+        "involuntary_context_switches": 6,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/pencil_sketch.png -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.svg --preset sketch --mode centerline --metrics --json\"\n\tUser time (seconds): 0.10\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 100%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.11\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 33144\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 7866\n\tVoluntary context switches: 27\n\tInvoluntary context switches: 6\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 128\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.svg",
+        "nodes": 4926,
+        "paths": 1,
+        "colors": 1,
+        "svg_bytes": 64363,
+        "elapsed_ms": 19.0793,
+        "ssim": 0.860028
+      },
+      "deterministic": true,
+      "repeat_sha256": "5684306ef93c7802e24c3b5141be2001c0a99454c8a79834ff242ed0e58115ae",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.png",
+          "--width",
+          "800",
+          "--height",
+          "600"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.png (800x600)\n",
+        "stderr": "",
+        "python_wall_ms": 96.997,
+        "wall_ms": 90.0,
+        "max_rss_kib": 28756,
+        "cpu_percent": 101,
+        "major_faults": 0,
+        "minor_faults": 3660,
+        "voluntary_context_switches": 12,
+        "involuntary_context_switches": 4,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.png --width 800 --height 600\"\n\tUser time (seconds): 0.08\n\tSystem time (seconds): 0.01\n\tPercent of CPU this job got: 101%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.09\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 28756\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 3660\n\tVoluntary context switches: 12\n\tInvoluntary context switches: 4\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 24\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.35637125220458554,
+        "ssim_gaussian_11x11": 0.8679136245777518,
+        "hausdorff_max_px": 101.21264743103995,
+        "hausdorff_mean_px": 6.056936362136109,
+        "reference_foreground_pixels": 6116,
+        "output_foreground_pixels": 6189,
+        "output_components_8_connected": 25,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          243.5,
+          243.5,
+          243.5
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 291.193
+      },
+      "svg": {
+        "actual_svg_bytes": 64363,
+        "path_elements": 1,
+        "group_elements": 0,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "none"
+        ],
+        "unique_stroke_values": [
+          "#000000"
+        ],
+        "sha256": "5684306ef93c7802e24c3b5141be2001c0a99454c8a79834ff242ed0e58115ae"
+      }
+    },
+    {
+      "case": "photo_surrogate",
+      "source": "photo_surrogate.jpg",
+      "options": [
+        "--preset",
+        "logo",
+        "--mode",
+        "color",
+        "--auto-colors"
+      ],
+      "trace": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "trace",
+          "/home/theking1x/Projetos IA/Ichnnos/tests/data/photo_surrogate.jpg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg",
+          "--preset",
+          "logo",
+          "--mode",
+          "color",
+          "--auto-colors",
+          "--metrics",
+          "--json"
+        ],
+        "exit_code": 0,
+        "stdout": "{\"ok\":true,\"output\":\"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg\",\"nodes\":4266,\"paths\":8,\"colors\":8,\"svg_bytes\":112386,\"elapsed_ms\":40.7196,\"ssim\":0.770854}\n",
+        "stderr": "",
+        "python_wall_ms": 127.641,
+        "wall_ms": 120.0,
+        "max_rss_kib": 26992,
+        "cpu_percent": 67,
+        "major_faults": 2,
+        "minor_faults": 3905,
+        "voluntary_context_switches": 26,
+        "involuntary_context_switches": 11,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/photo_surrogate.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg --preset logo --mode color --auto-colors --metrics --json\"\n\tUser time (seconds): 0.07\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 67%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.12\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 26992\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 2\n\tMinor (reclaiming a frame) page faults: 3905\n\tVoluntary context switches: 26\n\tInvoluntary context switches: 11\n\tSwaps: 0\n\tFile system inputs: 904\n\tFile system outputs: 224\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "trace_json": {
+        "ok": true,
+        "output": "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg",
+        "nodes": 4266,
+        "paths": 8,
+        "colors": 8,
+        "svg_bytes": 112386,
+        "elapsed_ms": 40.7196,
+        "ssim": 0.770854
+      },
+      "deterministic": true,
+      "repeat_sha256": "6eb490c4f207a2f8e230ab09b385464b880a629112a586262b826f4107f6d3cd",
+      "render": {
+        "command": [
+          "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli",
+          "render",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg",
+          "-o",
+          "/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.png",
+          "--width",
+          "640",
+          "--height",
+          "480"
+        ],
+        "exit_code": 0,
+        "stdout": "Rendered /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.png (640x480)\n",
+        "stderr": "",
+        "python_wall_ms": 51.885,
+        "wall_ms": 50.0,
+        "max_rss_kib": 22132,
+        "cpu_percent": 102,
+        "major_faults": 0,
+        "minor_faults": 1901,
+        "voluntary_context_switches": 15,
+        "involuntary_context_switches": 3,
+        "time_log": "\tCommand being timed: \"/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.png --width 640 --height 480\"\n\tUser time (seconds): 0.04\n\tSystem time (seconds): 0.00\n\tPercent of CPU this job got: 102%\n\tElapsed (wall clock) time (h:mm:ss or m:ss): 0:00.05\n\tAverage shared text size (kbytes): 0\n\tAverage unshared data size (kbytes): 0\n\tAverage stack size (kbytes): 0\n\tAverage total size (kbytes): 0\n\tMaximum resident set size (kbytes): 22132\n\tAverage resident set size (kbytes): 0\n\tMajor (requiring I/O) page faults: 0\n\tMinor (reclaiming a frame) page faults: 1901\n\tVoluntary context switches: 15\n\tInvoluntary context switches: 3\n\tSwaps: 0\n\tFile system inputs: 0\n\tFile system outputs: 232\n\tSocket messages sent: 0\n\tSocket messages received: 0\n\tSignals delivered: 0\n\tPage size (bytes): 4096\n\tExit status: 0\n"
+      },
+      "quality": {
+        "iou_foreground": 0.9844368489583334,
+        "ssim_gaussian_11x11": 0.8002082061935746,
+        "hausdorff_max_px": 147.0,
+        "hausdorff_mean_px": 24.49288936236651,
+        "reference_foreground_pixels": 304332,
+        "output_foreground_pixels": 305287,
+        "output_components_8_connected": 1,
+        "output_components_area_lt_6": 0,
+        "estimated_background_rgb": [
+          80.5,
+          127.5,
+          138.5
+        ],
+        "mask_definition": "RGB distance from corner median>32",
+        "metric_wall_ms": 163.176
+      },
+      "svg": {
+        "actual_svg_bytes": 112386,
+        "path_elements": 8,
+        "group_elements": 8,
+        "rect_elements": 0,
+        "ellipse_elements": 0,
+        "unique_fill_values": [
+          "#2d5339",
+          "#394d53",
+          "#628cac",
+          "#74a4cb",
+          "#88a6b9",
+          "#8fb9d9",
+          "#a1b8c0",
+          "#b4d0de"
+        ],
+        "unique_stroke_values": [],
+        "sha256": "6eb490c4f207a2f8e230ab09b385464b880a629112a586262b826f4107f6d3cd"
+      }
+    }
+  ]
+}

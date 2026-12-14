@@ -1,0 +1,13 @@
+[baseline] cursor_ai-color
+[baseline] cursor_ai-mono
+[baseline] logo_color
+[baseline] logo_ai_gradient_text
+[baseline] mascot_cartoon
+[baseline] icon_64
+[baseline] pixel_sprite_32
+[baseline] pixel_sprite_x4
+[baseline] pixel_sprite_x8
+[baseline] spritesheet
+[baseline] pencil_sketch
+[baseline] photo_surrogate
+Wrote 12 baseline records to /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline

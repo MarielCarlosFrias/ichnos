@@ -1,0 +1,1 @@
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/cursor_ai-color.svg","nodes":65,"paths":2,"colors":2,"svg_bytes":2445,"elapsed_ms":109.318,"ssim":0.984616}
