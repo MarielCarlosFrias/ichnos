@@ -1,10 +1,14 @@
 #include "ichnos/gui/panels.hpp"
 
+#include <QClipboard>
 #include <QColorDialog>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QMessageBox>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <variant>
@@ -448,8 +452,8 @@ void CommandPalette::trigger_selected() {
 }
 
 ManageModelsDialog::ManageModelsDialog(QWidget* parent) : QDialog(parent) {
-    setWindowTitle(tr("Manage Offline AI Models"));
-    resize(520, 360);
+    setWindowTitle(tr("Manage Offline AI Models & Catalog"));
+    resize(640, 480);
 
     auto* layout = new QVBoxLayout(this);
     ai::AiEngine engine;
@@ -459,17 +463,55 @@ ManageModelsDialog::ManageModelsDialog(QWidget* parent) : QDialog(parent) {
     runtime_label_->setWordWrap(true);
     layout->addWidget(runtime_label_);
 
+    auto* cat_label = new QLabel(tr("Recommended Models Catalog (for Vectorization):"), this);
+    layout->addWidget(cat_label);
+
+    catalog_list_ = new QListWidget(this);
+    layout->addWidget(catalog_list_);
+
+    catalog_detail_ = new QLabel(tr("Select a catalog model to view details and download URL."), this);
+    catalog_detail_->setWordWrap(true);
+    layout->addWidget(catalog_detail_);
+
+    auto* cat_btns = new QHBoxLayout();
+    auto* copy_url_btn = new QPushButton(tr("Copy Download URL"), this);
+    auto* open_dir_btn = new QPushButton(tr("Open Models Folder"), this);
+    cat_btns->addWidget(copy_url_btn);
+    cat_btns->addWidget(open_dir_btn);
+    cat_btns->addStretch();
+    layout->addLayout(cat_btns);
+
+    auto* inst_label = new QLabel(tr("Installed Local .onnx Models:"), this);
+    layout->addWidget(inst_label);
+
     models_list_ = new QListWidget(this);
     layout->addWidget(models_list_);
 
     auto* btn_row = new QHBoxLayout();
     auto* import_btn = new QPushButton(tr("Import .onnx Model..."), this);
+    import_btn->setObjectName("primaryButton");
     auto* close_btn = new QPushButton(tr("Close"), this);
     btn_row->addWidget(import_btn);
     btn_row->addStretch();
     btn_row->addWidget(close_btn);
     layout->addLayout(btn_row);
 
+    connect(catalog_list_, &QListWidget::currentRowChanged, this, [this](int row) {
+        const auto catalog = ai::AiEngine::recommended_models();
+        if (row < 0 || static_cast<std::size_t>(row) >= catalog.size()) {
+            return;
+        }
+        const auto& m = catalog[static_cast<std::size_t>(row)];
+        catalog_detail_->setText(
+            QString("%1\nSize: %2 | Est. RAM: %3 MB | License: %4\nURL: %5")
+                .arg(QString::fromStdString(m.purpose))
+                .arg(QString::fromStdString(m.approx_size))
+                .arg(m.estimated_ram_mb)
+                .arg(QString::fromStdString(m.license))
+                .arg(QString::fromStdString(m.source_url)));
+    });
+    connect(copy_url_btn, &QPushButton::clicked, this, &ManageModelsDialog::on_copy_url);
+    connect(open_dir_btn, &QPushButton::clicked, this, &ManageModelsDialog::on_open_folder);
     connect(import_btn, &QPushButton::clicked, this, &ManageModelsDialog::on_import_model);
     connect(close_btn, &QPushButton::clicked, this, &QDialog::accept);
 
@@ -477,9 +519,31 @@ ManageModelsDialog::ManageModelsDialog(QWidget* parent) : QDialog(parent) {
 }
 
 void ManageModelsDialog::refresh_models() {
-    models_list_->clear();
     const auto dir = ai::AiEngine::default_models_dir();
     const auto installed = ai::AiEngine::list_installed_models(dir);
+    const auto catalog = ai::AiEngine::recommended_models();
+
+    catalog_list_->clear();
+    for (const auto& spec : catalog) {
+        bool is_installed = false;
+        for (const auto& inst : installed) {
+            if (inst.spec.id == spec.id) {
+                is_installed = true;
+                break;
+            }
+        }
+        catalog_list_->addItem(
+            QString("[%1] %2 (%3, %4)")
+                .arg(is_installed ? tr("Installed") : tr("Not Installed"))
+                .arg(QString::fromStdString(spec.display_name))
+                .arg(QString::fromStdString(spec.approx_size))
+                .arg(QString::fromStdString(spec.license)));
+    }
+    if (catalog_list_->count() > 0) {
+        catalog_list_->setCurrentRow(0);
+    }
+
+    models_list_->clear();
     if (installed.empty()) {
         models_list_->addItem(tr("No local .onnx models installed in: %1")
                                   .arg(QString::fromStdString(dir.string())));
@@ -492,6 +556,22 @@ void ManageModelsDialog::refresh_models() {
                                   .arg(mb, 0, 'f', 1)
                                   .arg(QString::fromStdString(m.sha256.substr(0, 12))));
     }
+}
+
+void ManageModelsDialog::on_copy_url() {
+    const int row = catalog_list_->currentRow();
+    const auto catalog = ai::AiEngine::recommended_models();
+    if (row >= 0 && static_cast<std::size_t>(row) < catalog.size()) {
+        QGuiApplication::clipboard()->setText(
+            QString::fromStdString(catalog[static_cast<std::size_t>(row)].source_url));
+    }
+}
+
+void ManageModelsDialog::on_open_folder() {
+    const auto dir = ai::AiEngine::default_models_dir();
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(dir.string())));
 }
 
 void ManageModelsDialog::on_import_model() {

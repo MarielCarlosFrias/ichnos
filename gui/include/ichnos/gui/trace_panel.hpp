@@ -90,8 +90,13 @@ private:
     QLabel* colors_val_{nullptr};
     QSlider* detail_slider_{nullptr};
     QLabel* detail_val_{nullptr};
+    QSlider* denoise_slider_{nullptr};
+    QLabel* denoise_val_{nullptr};
+    QSlider* speckle_slider_{nullptr};
+    QLabel* speckle_val_{nullptr};
     QCheckBox* auto_thresh_cb_{nullptr};
     QSlider* thresh_slider_{nullptr};
+    QCheckBox* invert_cb_{nullptr};
     QCheckBox* scale2x_cb_{nullptr};
     QProgressBar* progress_bar_{nullptr};
     QLabel* metrics_label_{nullptr};
@@ -99,6 +104,7 @@ private:
     QPushButton* apply_btn_{nullptr};
 
     bool slider_dragging_{false};
+    bool updating_ui_{false};
     std::atomic<bool> cancel_flag_{false};
     std::atomic<bool> running_{false};
     std::atomic<std::uint64_t> active_job_id_{0};
@@ -106,6 +112,7 @@ private:
     std::thread worker_thread_;
 
     [[nodiscard]] trace::TraceOptions current_options() const noexcept;
+    void update_mode_controls();
     void schedule_trace(bool low_res);
     void cancel_worker();
     void on_worker_done(std::uint64_t job_id, bool ok, const QString& error_msg,

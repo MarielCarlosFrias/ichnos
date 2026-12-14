@@ -4,10 +4,10 @@
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
@@ -56,7 +56,7 @@ namespace {
 }  // namespace
 
 BeforeAfterPreview::BeforeAfterPreview(QWidget* parent) : QWidget(parent) {
-    setMinimumHeight(180);
+    setMinimumHeight(220);
     setAccessibleName(tr("Before and After Vectorization Preview"));
 }
 
@@ -85,18 +85,15 @@ void BeforeAfterPreview::paintEvent(QPaintEvent* /*event*/) {
     const QRect target((width() - target_sz.width()) / 2, (height() - target_sz.height()) / 2,
                        target_sz.width(), target_sz.height());
 
-    // Checkerboard background for transparent images
     p.fillRect(target, Qt::white);
 
     const int split_x = target.left() + static_cast<int>(target.width() * split_ratio_);
 
-    // Left: Before (original raster)
     p.save();
     p.setClipRect(QRect(target.left(), target.top(), split_x - target.left(), target.height()));
     p.drawImage(target, before_);
     p.restore();
 
-    // Right: After (traced vector)
     p.save();
     p.setClipRect(QRect(split_x, target.top(), target.right() - split_x + 1, target.height()));
     if (!after_.isNull()) {
@@ -106,7 +103,6 @@ void BeforeAfterPreview::paintEvent(QPaintEvent* /*event*/) {
     }
     p.restore();
 
-    // Divider line & handle
     p.setPen(QPen(QColor("#38BDF8"), 2.0));
     p.drawLine(split_x, target.top(), split_x, target.bottom());
     p.setBrush(QColor("#38BDF8"));
@@ -134,13 +130,13 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
-    layout->setSpacing(8);
+    layout->setSpacing(6);
 
     preview_ = new BeforeAfterPreview(this);
     layout->addWidget(preview_);
 
     auto* form = new QFormLayout();
-    form->setSpacing(6);
+    form->setSpacing(5);
 
     mode_combo_ = new QComboBox(this);
     mode_combo_->addItem(tr("Color (Logo / Illustration)"),
@@ -161,7 +157,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     form->addRow(tr("Preset:"), preset_combo_);
 
     auto_colors_cb_ = new QCheckBox(tr("Auto-detect colors"), this);
-    auto_colors_cb_->setChecked(true);
+    auto_colors_cb_->setChecked(false);
     form->addRow(QString(), auto_colors_cb_);
 
     auto* colors_row = new QHBoxLayout();
@@ -171,16 +167,34 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     colors_val_ = new QLabel("8", this);
     colors_row->addWidget(colors_slider_);
     colors_row->addWidget(colors_val_);
-    form->addRow(tr("Max Colors:"), colors_row);
+    form->addRow(tr("Colors:"), colors_row);
 
     auto* detail_row = new QHBoxLayout();
     detail_slider_ = new QSlider(Qt::Horizontal, this);
-    detail_slider_->setRange(1, 20);  // maps to 0.2 .. 4.0
+    detail_slider_->setRange(1, 20);
     detail_slider_->setValue(6);
     detail_val_ = new QLabel("1.2", this);
     detail_row->addWidget(detail_slider_);
     detail_row->addWidget(detail_val_);
     form->addRow(tr("Smoothness:"), detail_row);
+
+    auto* denoise_row = new QHBoxLayout();
+    denoise_slider_ = new QSlider(Qt::Horizontal, this);
+    denoise_slider_->setRange(0, 10);
+    denoise_slider_->setValue(2);
+    denoise_val_ = new QLabel("20%", this);
+    denoise_row->addWidget(denoise_slider_);
+    denoise_row->addWidget(denoise_val_);
+    form->addRow(tr("Denoise:"), denoise_row);
+
+    auto* speckle_row = new QHBoxLayout();
+    speckle_slider_ = new QSlider(Qt::Horizontal, this);
+    speckle_slider_->setRange(0, 32);
+    speckle_slider_->setValue(6);
+    speckle_val_ = new QLabel("6 px", this);
+    speckle_row->addWidget(speckle_slider_);
+    speckle_row->addWidget(speckle_val_);
+    form->addRow(tr("Despeckle:"), speckle_row);
 
     auto_thresh_cb_ = new QCheckBox(tr("Auto threshold (Otsu)"), this);
     auto_thresh_cb_->setChecked(true);
@@ -189,8 +203,10 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     thresh_slider_ = new QSlider(Qt::Horizontal, this);
     thresh_slider_->setRange(1, 254);
     thresh_slider_->setValue(128);
-    thresh_slider_->setEnabled(false);
     form->addRow(tr("Threshold:"), thresh_slider_);
+
+    invert_cb_ = new QCheckBox(tr("Invert B&W mask"), this);
+    form->addRow(QString(), invert_cb_);
 
     scale2x_cb_ = new QCheckBox(tr("Scale2x (EPX) smoothing"), this);
     form->addRow(QString(), scale2x_cb_);
@@ -235,6 +251,9 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
             schedule_trace(false);
         });
         connect(slider, &QSlider::valueChanged, this, [this]() {
+            if (updating_ui_) {
+                return;
+            }
             if (slider_dragging_) {
                 schedule_trace(true);
             } else {
@@ -243,31 +262,69 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
         });
     };
 
-    connect(colors_slider_, &QSlider::valueChanged, this,
-            [this](int v) { colors_val_->setText(QString::number(v)); });
+    connect(colors_slider_, &QSlider::valueChanged, this, [this](int v) {
+        colors_val_->setText(QString::number(v));
+        if (!updating_ui_ && auto_colors_cb_->isChecked()) {
+            updating_ui_ = true;
+            auto_colors_cb_->setChecked(false);
+            updating_ui_ = false;
+        }
+    });
     connect(detail_slider_, &QSlider::valueChanged, this,
             [this](int v) { detail_val_->setText(QString::number(v * 0.2, 'f', 1)); });
+    connect(denoise_slider_, &QSlider::valueChanged, this,
+            [this](int v) { denoise_val_->setText(QString::number(v * 10) + "%"); });
+    connect(speckle_slider_, &QSlider::valueChanged, this,
+            [this](int v) { speckle_val_->setText(QString::number(v) + " px"); });
+    connect(thresh_slider_, &QSlider::valueChanged, this, [this](int) {
+        if (!updating_ui_ && auto_thresh_cb_->isChecked()) {
+            updating_ui_ = true;
+            auto_thresh_cb_->setChecked(false);
+            updating_ui_ = false;
+        }
+    });
 
     connect_slider(colors_slider_);
     connect_slider(detail_slider_);
+    connect_slider(denoise_slider_);
+    connect_slider(speckle_slider_);
     connect_slider(thresh_slider_);
 
-    connect(mode_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
-            [this]() { schedule_trace(false); });
+    connect(mode_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
+        update_mode_controls();
+        if (!updating_ui_) {
+            schedule_trace(false);
+        }
+    });
     connect(preset_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
         const auto preset = static_cast<trace::TracePreset>(preset_combo_->currentData().toInt());
         const auto opts = trace::TraceOptions::from_preset(preset);
+        updating_ui_ = true;
         if (preset == trace::TracePreset::Sprite) {
             mode_combo_->setCurrentIndex(2);
+        } else if (preset == trace::TracePreset::Sketch) {
+            mode_combo_->setCurrentIndex(3);
+        } else {
+            mode_combo_->setCurrentIndex(0);
         }
-        detail_slider_->setValue(static_cast<int>(std::round(opts.bezier_max_error / 0.2)));
+        detail_slider_->setValue(std::clamp(static_cast<int>(std::round(opts.bezier_max_error / 0.2)),
+                                            1, 20));
+        speckle_slider_->setValue(static_cast<int>(std::min<std::size_t>(opts.min_speckle_area, 32)));
+        updating_ui_ = false;
+        update_mode_controls();
         schedule_trace(false);
     });
-    connect(auto_colors_cb_, &QCheckBox::toggled, this, [this]() { schedule_trace(false); });
-    connect(auto_thresh_cb_, &QCheckBox::toggled, this, [this](bool on) {
-        thresh_slider_->setEnabled(!on);
-        schedule_trace(false);
+    connect(auto_colors_cb_, &QCheckBox::toggled, this, [this]() {
+        if (!updating_ui_) {
+            schedule_trace(false);
+        }
     });
+    connect(auto_thresh_cb_, &QCheckBox::toggled, this, [this]() {
+        if (!updating_ui_) {
+            schedule_trace(false);
+        }
+    });
+    connect(invert_cb_, &QCheckBox::toggled, this, [this]() { schedule_trace(false); });
     connect(scale2x_cb_, &QCheckBox::toggled, this, [this]() { schedule_trace(false); });
 
     connect(cancel_btn_, &QPushButton::clicked, this, &TracePanel::cancel_worker);
@@ -276,10 +333,31 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
             emit trace_applied(*latest_doc_);
         }
     });
+
+    update_mode_controls();
 }
 
 TracePanel::~TracePanel() {
     cancel_worker();
+}
+
+void TracePanel::update_mode_controls() {
+    const auto mode = static_cast<trace::TraceMode>(mode_combo_->currentData().toInt());
+    const bool is_color = (mode == trace::TraceMode::Color);
+    const bool is_bw =
+        (mode == trace::TraceMode::Monochrome || mode == trace::TraceMode::Centerline);
+    const bool is_sprite = (mode == trace::TraceMode::PixelArt);
+
+    auto_colors_cb_->setEnabled(is_color);
+    colors_slider_->setEnabled(is_color);
+    denoise_slider_->setEnabled(is_color);
+    detail_slider_->setEnabled(!is_sprite);
+    speckle_slider_->setEnabled(!is_sprite);
+
+    auto_thresh_cb_->setEnabled(is_bw);
+    thresh_slider_->setEnabled(is_bw);
+    invert_cb_->setEnabled(is_bw);
+    scale2x_cb_->setEnabled(is_sprite);
 }
 
 void TracePanel::set_source_image(trace::ImageBuffer image) {
@@ -301,8 +379,11 @@ trace::TraceOptions TracePanel::current_options() const noexcept {
     opts.max_colors = static_cast<std::size_t>(colors_slider_->value());
     opts.bezier_max_error = static_cast<double>(detail_slider_->value()) * 0.2;
     opts.rdp_epsilon = std::max(0.25, opts.bezier_max_error * 0.6);
+    opts.denoise_strength = static_cast<double>(denoise_slider_->value()) * 0.1;
+    opts.min_speckle_area = static_cast<std::size_t>(speckle_slider_->value());
     opts.auto_threshold = auto_thresh_cb_->isChecked();
     opts.threshold = static_cast<std::uint8_t>(thresh_slider_->value());
+    opts.invert = invert_cb_->isChecked();
     opts.pixel_scale2x = scale2x_cb_->isChecked();
     return opts;
 }

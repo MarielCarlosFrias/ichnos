@@ -26,6 +26,9 @@ struct ModelSpec {
     std::size_t estimated_ram_mb{256};
     std::uint32_t max_input_dim{1024};
     std::string license;
+    std::string purpose;
+    std::string approx_size;
+    std::string source_url;
 };
 
 struct InstalledModelInfo {

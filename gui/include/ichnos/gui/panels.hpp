@@ -103,7 +103,7 @@ private:
     void trigger_selected();
 };
 
-/// Offline AI model manager dialog (ONNX Runtime status, SHA-256, manual import).
+/// Offline AI model manager dialog (ONNX Runtime status, catalog, SHA-256, manual import).
 class ManageModelsDialog final : public QDialog {
     Q_OBJECT
 
@@ -112,10 +112,14 @@ public:
 
 private:
     QLabel* runtime_label_{nullptr};
+    QListWidget* catalog_list_{nullptr};
     QListWidget* models_list_{nullptr};
+    QLabel* catalog_detail_{nullptr};
 
     void refresh_models();
     void on_import_model();
+    void on_copy_url();
+    void on_open_folder();
 };
 
 }  // namespace ichnos::gui

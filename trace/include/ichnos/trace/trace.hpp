@@ -51,7 +51,7 @@ struct TraceOptions {
     double rdp_epsilon{0.75};
     double bezier_max_error{1.2};
     double corner_angle_deg{55.0};
-    std::size_t max_nodes{20000};
+    std::size_t max_nodes{100000};
     bool detect_primitives{true};  ///< Replace clean circles/ellipses/rects with primitives.
 
     core::Color foreground_color{core::Color::black()};
