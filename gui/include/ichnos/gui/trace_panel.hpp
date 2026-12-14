@@ -86,6 +86,7 @@ private:
     QComboBox* mode_combo_{nullptr};
     QComboBox* preset_combo_{nullptr};
     QCheckBox* auto_colors_cb_{nullptr};
+    QCheckBox* ignore_white_cb_{nullptr};
     QSlider* colors_slider_{nullptr};
     QLabel* colors_val_{nullptr};
     QSlider* detail_slider_{nullptr};

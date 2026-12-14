@@ -324,6 +324,23 @@ core::Expected<QuantizedImage> quantize_colors(const std::vector<std::uint8_t>& 
         }
     }
 
+    // Merge perceptually near-identical palette centroids (e.g. #000000 vs #070707 from AA).
+    constexpr std::uint32_t kMergeDistSq = 24U * 24U;
+    std::vector<core::Color> merged_palette;
+    for (const auto& col : palette) {
+        bool merged = false;
+        for (const auto& existing : merged_palette) {
+            if (color_dist_sq(col, existing) <= kMergeDistSq) {
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            merged_palette.push_back(col);
+        }
+    }
+    palette = std::move(merged_palette);
+
     // Assign pixel labels deterministically.
     std::vector<std::size_t> counts(palette.size(), 0);
     for (std::size_t i = 0; i < total_pixels; ++i) {

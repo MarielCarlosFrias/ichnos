@@ -230,6 +230,11 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         }
 
         const std::size_t color_idx = order[idx];
+        const core::Color col_check = palette[color_idx];
+        if (options.ignore_white_bg && col_check.r >= 245 && col_check.g >= 245 &&
+            col_check.b >= 245) {
+            continue;
+        }
         const std::int32_t target_label = static_cast<std::int32_t>(color_idx);
         for (std::size_t p = 0; p < labels.size(); ++p) {
             mask[p] = (labels[p] == target_label) ? 1U : 0U;
@@ -284,7 +289,8 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
                 }
                 const auto relaxed = detail::relax_pixel_contour(poly, 2);
                 auto simplified = geom::simplify_rdp(relaxed, options.rdp_epsilon, true);
-                if (simplified.size() < 3) {
+                if (simplified.size() < 3 ||
+                    std::abs(geom::signed_polygon_area(simplified)) < 6.0) {
                     continue;
                 }
                 if (options.detect_primitives) {

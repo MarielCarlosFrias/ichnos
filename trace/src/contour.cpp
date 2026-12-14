@@ -239,9 +239,9 @@ std::vector<core::Point> relax_pixel_contour(const std::vector<core::Point>& pol
             const core::Point& nxt = cur[(i + 1) % n];
             const double d1 = std::hypot(pt.x - prev.x, pt.y - prev.y);
             const double d2 = std::hypot(nxt.x - pt.x, nxt.y - pt.y);
-            if (d1 <= 3.0 && d2 <= 3.0) {
-                next[i] = {0.25 * prev.x + 0.5 * pt.x + 0.25 * nxt.x,
-                           0.25 * prev.y + 0.5 * pt.y + 0.25 * nxt.y};
+            if (std::min(d1, d2) <= 2.5 && std::max(d1, d2) <= 12.0) {
+                next[i] = {0.22 * prev.x + 0.56 * pt.x + 0.22 * nxt.x,
+                           0.22 * prev.y + 0.56 * pt.y + 0.22 * nxt.y};
             } else {
                 next[i] = pt;
             }

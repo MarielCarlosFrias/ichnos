@@ -160,6 +160,10 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     auto_colors_cb_->setChecked(false);
     form->addRow(QString(), auto_colors_cb_);
 
+    ignore_white_cb_ = new QCheckBox(tr("Ignore white background"), this);
+    ignore_white_cb_->setChecked(true);
+    form->addRow(QString(), ignore_white_cb_);
+
     auto* colors_row = new QHBoxLayout();
     colors_slider_ = new QSlider(Qt::Horizontal, this);
     colors_slider_->setRange(2, 32);
@@ -319,6 +323,11 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
             schedule_trace(false);
         }
     });
+    connect(ignore_white_cb_, &QCheckBox::toggled, this, [this]() {
+        if (!updating_ui_) {
+            schedule_trace(false);
+        }
+    });
     connect(auto_thresh_cb_, &QCheckBox::toggled, this, [this]() {
         if (!updating_ui_) {
             schedule_trace(false);
@@ -349,6 +358,7 @@ void TracePanel::update_mode_controls() {
     const bool is_sprite = (mode == trace::TraceMode::PixelArt);
 
     auto_colors_cb_->setEnabled(is_color);
+    ignore_white_cb_->setEnabled(is_color);
     colors_slider_->setEnabled(is_color);
     denoise_slider_->setEnabled(is_color);
     detail_slider_->setEnabled(!is_sprite);
@@ -376,6 +386,7 @@ trace::TraceOptions TracePanel::current_options() const noexcept {
     trace::TraceOptions opts = trace::TraceOptions::from_preset(preset);
     opts.mode = static_cast<trace::TraceMode>(mode_combo_->currentData().toInt());
     opts.auto_colors = auto_colors_cb_->isChecked();
+    opts.ignore_white_bg = ignore_white_cb_->isChecked();
     opts.max_colors = static_cast<std::size_t>(colors_slider_->value());
     opts.bezier_max_error = static_cast<double>(detail_slider_->value()) * 0.2;
     opts.rdp_epsilon = std::max(0.25, opts.bezier_max_error * 0.6);

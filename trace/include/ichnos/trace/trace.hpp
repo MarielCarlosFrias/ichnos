@@ -42,6 +42,7 @@ struct TraceOptions {
     std::size_t max_colors{8};
     double denoise_strength{0.0};  ///< 0.0 = off, (0.0..1.0] = light edge-preserving denoise.
     bool stack_gapless{true};      ///< Sort color layers largest-first for gapless stacking.
+    bool ignore_white_bg{false};   ///< Skip near-white background layers in Color mode.
 
     // Pixel art / sprite options
     std::uint32_t pixel_scale{0};  ///< 0 = auto-detect upscaled sprite grid; >=1 = explicit scale.
