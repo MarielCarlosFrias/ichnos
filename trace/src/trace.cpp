@@ -322,34 +322,182 @@ namespace {
     return result;
 }
 
-// Fits sub-pixel loops into a single compound path: relative despeckle,
-// collinear/RDP simplification and Bezier fitting per loop.
+// ---------------------------------------------------------------------------
+// Curve fitting with an automatic tolerance search (ADR 0005): the tolerance
+// that yields the fewest nodes while the measured deviation from the original
+// sub-pixel contour stays inside the error budget.
+// ---------------------------------------------------------------------------
+
+[[nodiscard]] double point_segment_distance(core::Point p, core::Point a,
+                                           core::Point b) noexcept {
+    const double dx = b.x - a.x;
+    const double dy = b.y - a.y;
+    const double len2 = dx * dx + dy * dy;
+    if (len2 <= 1e-12) {
+        return std::sqrt((p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y));
+    }
+    double t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+    t = std::clamp(t, 0.0, 1.0);
+    const double px = a.x + t * dx;
+    const double py = a.y + t * dy;
+    return std::sqrt((p.x - px) * (p.x - px) + (p.y - py) * (p.y - py));
+}
+
+[[nodiscard]] double loop_distance(core::Point p, const std::vector<core::Point>& loop) noexcept {
+    double best = std::numeric_limits<double>::max();
+    const std::size_t n = loop.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        best = std::min(best, point_segment_distance(p, loop[i], loop[(i + 1U) % n]));
+    }
+    return best;
+}
+
+// Maximum distance between the fitted path (sampled) and the original contour.
+// Stops as soon as the limit is exceeded: candidates that break the budget are
+// rejected without measuring the whole path.
+[[nodiscard]] double path_deviation(const core::PathData& path,
+                                    const std::vector<core::Point>& loop,
+                                    double limit = std::numeric_limits<double>::max()) {
+    double worst = 0.0;
+    auto check = [&](core::Point p) noexcept -> bool {
+        worst = std::max(worst, loop_distance(p, loop));
+        return worst <= limit;
+    };
+    core::Point current{0.0, 0.0};
+    core::Point start{0.0, 0.0};
+    core::Point c1{0.0, 0.0};
+    core::Point c2{0.0, 0.0};
+    for (const auto& seg : path.segments()) {
+        switch (seg.command) {
+            case core::PathCommand::MoveTo:
+                current = seg.p1;
+                start = seg.p1;
+                if (!check(current)) {
+                    return worst;
+                }
+                break;
+            case core::PathCommand::LineTo:
+                for (int s = 1; s <= 12; ++s) {
+                    const double t = static_cast<double>(s) / 12.0;
+                    if (!check({current.x + (seg.p1.x - current.x) * t,
+                                current.y + (seg.p1.y - current.y) * t})) {
+                        return worst;
+                    }
+                }
+                current = seg.p1;
+                break;
+            case core::PathCommand::CubicTo: {
+                c1 = seg.p1;
+                c2 = seg.p2;
+                const core::Point end = seg.p3;
+                for (int s = 1; s <= 16; ++s) {
+                    const double t = static_cast<double>(s) / 16.0;
+                    const double u = 1.0 - t;
+                    const core::Point p{
+                        current.x * u * u * u + 3.0 * c1.x * u * u * t + 3.0 * c2.x * u * t * t +
+                            end.x * t * t * t,
+                        current.y * u * u * u + 3.0 * c1.y * u * u * t + 3.0 * c2.y * u * t * t +
+                            end.y * t * t * t};
+                    if (!check(p)) {
+                        return worst;
+                    }
+                }
+                current = end;
+                break;
+            }
+            case core::PathCommand::QuadTo:
+            case core::PathCommand::Close:
+                break;
+        }
+    }
+    return worst;
+}
+
+// Fits one loop: relative despeckle, then the tolerance search. The result is
+// the candidate with the fewest nodes whose measured deviation stays within
+// the budget; if none qualifies, the most faithful candidate is returned.
+[[nodiscard]] core::Expected<core::PathData> fit_loop_with_search(
+    const std::vector<core::Point>& loop, const TraceOptions& options, double min_area,
+    std::size_t& nodes_out, bool& dropped_out) {
+    dropped_out = false;
+    const double budget = std::max(0.05, options.bezier_max_error);
+    if (std::abs(geom::signed_polygon_area(loop)) < min_area || loop.size() < 3) {
+        dropped_out = true;
+        return core::PathData{};
+    }
+    // The RDP tolerance and the Bezier fit error share the budget: for each
+    // candidate tolerance the fit gets the remainder, so their sum stays inside
+    // the budget. The search then picks the largest tolerance (fewest nodes)
+    // whose MEASURED deviation against the original contour still qualifies.
+    const double candidates[] = {budget * 0.9, budget * 0.6, budget * 0.35, budget * 0.2,
+                                 budget * 0.1, budget * 0.05};
+    core::PathData best;
+    std::size_t best_nodes = 0;
+    double best_deviation = 0.0;
+    bool found_qualified = false;
+    bool have_fallback = false;
+    for (const double eps : candidates) {
+        const auto simplified = geom::simplify_rdp(loop, eps, true);
+        if (simplified.size() < 3) {
+            continue;
+        }
+        geom::BezierFitOptions fit_opts;
+        fit_opts.max_error = std::max(0.02, budget - eps);
+        fit_opts.corner_angle_deg = options.corner_angle_deg;
+        auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
+        if (!bez_res) {
+            return core::Unexpected(bez_res.error());
+        }
+        const double deviation = path_deviation(*bez_res, loop, budget);
+        const std::size_t nodes = bez_res->node_count();
+        if (deviation <= budget) {
+            if (!found_qualified || nodes < best_nodes) {
+                best = std::move(*bez_res);
+                best_nodes = nodes;
+                best_deviation = deviation;
+                found_qualified = true;
+            }
+            continue;
+        }
+        if (!found_qualified && (!have_fallback || deviation < best_deviation)) {
+            // Fallback: the most faithful candidate when none qualifies, so a
+            // hard loop is approximated instead of silently dropped.
+            best = std::move(*bez_res);
+            best_nodes = nodes;
+            best_deviation = deviation;
+            have_fallback = true;
+        }
+    }
+    if (best_nodes == 0) {
+        return core::PathData{};
+    }
+    nodes_out = best_nodes;
+    return best;
+}
+
+// Fits sub-pixel loops into a single compound path using the automatic
+// tolerance search (ADR 0005): each loop independently uses the largest
+// simplification tolerance that keeps its measured deviation inside the error
+// budget, so the output has the fewest nodes that still respects the budget.
 [[nodiscard]] core::Expected<core::PathData> fit_loops(
     const std::vector<std::vector<core::Point>>& loops, const TraceOptions& options,
     std::size_t& nodes_out, std::size_t& removed_out, double min_area) {
     core::PathData path;
     std::size_t nodes = 0;
     std::size_t removed = 0;
-    geom::BezierFitOptions fit_opts;
-    fit_opts.max_error = options.bezier_max_error;
-    fit_opts.corner_angle_deg = options.corner_angle_deg;
     for (const auto& loop : loops) {
-        const double area = std::abs(geom::signed_polygon_area(loop));
-        if (area < min_area) {
+        std::size_t loop_nodes = 0;
+        bool dropped = false;
+        auto fit_res = fit_loop_with_search(loop, options, min_area, loop_nodes, dropped);
+        if (!fit_res) {
+            return core::Unexpected(fit_res.error());
+        }
+        if (dropped || fit_res->empty()) {
             ++removed;
             continue;
         }
-        const auto simplified = geom::simplify_rdp(loop, options.rdp_epsilon, true);
-        if (simplified.size() < 3) {
-            ++removed;
-            continue;
-        }
-        auto bez_res = geom::fit_bezier(simplified, true, fit_opts);
-        if (!bez_res) {
-            return core::Unexpected(bez_res.error());
-        }
-        nodes += bez_res->node_count();
-        for (const auto& seg : bez_res->segments()) {
+        nodes += loop_nodes;
+        for (const auto& seg : fit_res->segments()) {
             path.add_segment(seg);
         }
     }
