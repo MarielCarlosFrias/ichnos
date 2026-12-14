@@ -66,7 +66,40 @@ See [docs/MCP.md](docs/MCP.md) for full protocol details and schemas.
 
 ---
 
+## Quality: Before / After and Against the Best Tools
+
+Every number below is produced by the reproducible harnesses in the repository
+(`tests/data/audit_baseline.py` and `bench/compare/compare.py`; full reports in
+`docs/audit/BENCHMARK.md` and `docs/audit/phases/`):
+
+| Test image | Ichnos v1.0.0 IoU | Ichnos now (IoU) | Best rival (IoU) | Boundary error before -> now |
+| :--- | :---: | :---: | :---: | :---: |
+| `cursor_ai.jpg` (mono) | 0.964 | **0.980** | Potrace 0.993 | 7.6 px -> **1.41 px** (measurement floor) |
+| `cursor_ai.jpg` (color) | 0.934 | **0.983** | Potrace 0.990 | 10.6 px -> **1.41 px** |
+| `mascot_cartoon.png` | 0.414 | **0.986** | VTracer 0.994 | 200.8 px -> 107.9 px |
+| `logo_color.png` | 0.988 | **0.995** | VTracer 0.995 | 130.9 px -> 64.8 px |
+| `photo_surrogate.jpg` | 0.984 | **0.986** | VTracer 0.979 | 147.0 px -> 144.1 px |
+| `pixel_sprite_*` / spritesheet | 1.000 | **1.000** | - (best in class) | 0 px |
+
+What changed (see `CHANGELOG.md`): perceptual CIELAB palette quantization,
+sub-pixel contours via marching squares over continuous coverage fields,
+automatic tolerance search for curve fitting, corner-based background detection
+(the background is no longer emitted as an object), useful object names,
+per-stage timings and a canonical quality report (`--report`, `--json`, GUI and
+MCP). Node counts now trade up for boundary accuracy in several cases (the
+phase-5 minimizer closes that gap).
+
+Reproduce with:
+
+```bash
+PYTHONPATH=build/audit-python python3 tests/data/audit_baseline.py
+LD_LIBRARY_PATH=/tmp/bench-tools/root/usr/lib/x86_64-linux-gnu \
+BENCH_TOOLS_DIR=/tmp/bench-tools/root/usr/bin \
+PYTHONPATH=build/audit-python python3 bench/compare/compare.py
+```
+
 ## Performance Benchmarks
+
 
 Measured in `Release` mode using the reproducible benchmark suite (`./build/release/bench/ichnos_bench`):
 

@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Audit, benchmark and design documentation (Stages A-C):**
+  - `docs/audit/AUDIT.md` - full pre-change audit with measurements, evidence and a
+    prioritized problem table (impact x effort).
+  - `docs/audit/BENCHMARK.md` and `bench/compare/` - reproducible benchmark against
+    Potrace 1.16, VTracer 1.0 and Inkscape 1.4 (headless) over the Stage-A test bank,
+    with side-by-side comparison sheets.
+  - `docs/PLAN.md`, `docs/decisions/0003..0012` (ADRs), `docs/design/DESIGN.md` and
+    `docs/design/prototypes/` (Inicio, Workspace de Vetorizacao, Editor).
+
+### Changed
+- **Vectorization engine rewritten (Stage D, phases 0-4):**
+  - Perceptual CIELAB palette quantization (ADR 0003) replaces RGB median-cut:
+    largest-gap seeding, delta-E agglomerative merge, phantom-AA merge and
+    minimum-share cut. The mascot regression (orange face fused into the
+    background, IoU 0.414) is fixed: IoU 0.986.
+  - Sub-pixel contours (ADR 0004): marching squares with linear interpolation at
+    the 0.5 level over continuous per-color coverage fields; pixel-frontier
+    walking and the `relax_pixel_contour` heuristic are gone. Boundary
+    Hausdorff on the cursor dropped from 7.6 px to 1.41 px (measurement floor).
+  - Automatic tolerance search (ADR 0005): the largest simplification tolerance
+    whose MEASURED deviation stays inside the error budget.
+  - Background detection from the image corners (all near-duplicate clusters),
+    discarded by default - the color trace of the cursor no longer emits a
+    full-canvas white object.
+  - Useful object names ("Preenchimento #rrggbb", "Contorno", "Traco") and
+    deterministic layer order.
+  - Stroke preservation infrastructure (D1 item 10) behind
+    `TraceOptions.preserve_strokes` / `--preserve-strokes` (opt-in, calibration
+    documented in `docs/audit/phases/fase-4`).
+  - Per-stage timings and a canonical quality report (`trace::QualityReport`,
+    ADR 0008) exposed in GUI, CLI (`--report`, `--json`) and MCP.
+
+### Fixed
+- **CLI flags are now order independent** (ADR 0009): `--preset` no longer wipes
+  flags parsed before it (regression test: two orders produce byte-identical SVGs).
+- **`ichnos-cli --version`** now reports the CMake project version (1.0.0) instead
+  of a stale literal.
+- **GUI translations actually load** (`.ts` are compiled to `.qm` at build time and
+  installed next to the binary).
+- **Autosave** now also covers unsaved documents (per-user draft slot) with
+  recovery on startup.
+- **The SVG parser fuzzer is wired into the build and CTest** (deterministic
+  driver + seed corpus, 20k mutations per run, clean under ASan/UBSan).
+
+### Measurements (tests/data/audit_baseline.py, before -> after)
+
+| case | IoU | Hausdorff max (px) | nodes |
+|---|---|---|---|
+| cursor_ai mono | 0.964 -> 0.980 | 7.6 -> 1.41 | 28 -> 55 |
+| cursor_ai color | 0.934 -> 0.983 | 10.6 -> 1.41 | 65 -> 59 |
+| mascot_cartoon | 0.414 -> 0.986 | 200.8 -> 107.9 | 262 -> 358 |
+| logo_color | 0.988 -> 0.995 | 130.9 -> 64.8 | 185 -> 96 |
+| photo_surrogate | 0.984 -> 0.986 | 147.0 -> 144.1 | 4266 -> 656 |
+| pixel_sprite / spritesheet | 1.000 (unchanged) | 0 | - |
+
+Known debts (documented per phase): node counts rose in exchange for boundary
+accuracy (minimizer in phase 5), 132 MB peak RSS and 70-210 ms mono latency
+(phase 5), icon_64 metric artifact at 64 px, icon and gradient-logo Hausdorff.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added
