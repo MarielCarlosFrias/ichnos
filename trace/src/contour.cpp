@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <queue>
 #include <unordered_map>
@@ -218,6 +219,36 @@ core::Expected<std::vector<std::vector<core::Point>>> extract_contours(
     }
 
     return contours;
+}
+
+std::vector<core::Point> relax_pixel_contour(const std::vector<core::Point>& poly, int passes) {
+    if (poly.size() < 4 || passes <= 0) {
+        return poly;
+    }
+    // Resample long straight edges at ~1px intervals? No, the contour already has vertices at
+    // direction changes, so short 1px staircase legs have length ~1 while long straight runs
+    // have length >> 2. Only relax vertices whose adjacent edges are both short (staircase)!
+    std::vector<core::Point> cur = poly;
+    std::vector<core::Point> next(poly.size());
+    const std::size_t n = poly.size();
+
+    for (int pass = 0; pass < passes; ++pass) {
+        for (std::size_t i = 0; i < n; ++i) {
+            const core::Point& prev = cur[(i + n - 1) % n];
+            const core::Point& pt = cur[i];
+            const core::Point& nxt = cur[(i + 1) % n];
+            const double d1 = std::hypot(pt.x - prev.x, pt.y - prev.y);
+            const double d2 = std::hypot(nxt.x - pt.x, nxt.y - pt.y);
+            if (d1 <= 3.0 && d2 <= 3.0) {
+                next[i] = {0.25 * prev.x + 0.5 * pt.x + 0.25 * nxt.x,
+                           0.25 * prev.y + 0.5 * pt.y + 0.25 * nxt.y};
+            } else {
+                next[i] = pt;
+            }
+        }
+        cur.swap(next);
+    }
+    return cur;
 }
 
 }  // namespace ichnos::trace::detail

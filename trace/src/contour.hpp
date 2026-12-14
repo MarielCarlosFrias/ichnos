@@ -20,4 +20,8 @@ std::size_t remove_small_speckles(std::vector<std::uint8_t>& mask, std::uint32_t
     const std::vector<std::uint8_t>& mask, std::uint32_t width, std::uint32_t height,
     const std::atomic<bool>* cancel_flag = nullptr);
 
+/// Relaxes pixel-grid staircase artifacts into smooth subpixel points while preserving macro corners.
+[[nodiscard]] std::vector<core::Point> relax_pixel_contour(const std::vector<core::Point>& poly,
+                                                           int passes = 2);
+
 }  // namespace ichnos::trace::detail

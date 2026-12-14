@@ -181,6 +181,31 @@ void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_
         return;
     }
 
+    // Collapse nearly-collinear chains into a clean straight LineTo instead of a wobbly cubic.
+    {
+        const Vec2 a = pts[first];
+        const Vec2 b = pts[last];
+        const Vec2 ab = b - a;
+        const double len_sq = dot(ab, ab);
+        double max_perp_sq = 0.0;
+        for (std::size_t i = first + 1; i < last; ++i) {
+            double d_sq = 0.0;
+            if (len_sq <= 1e-12) {
+                d_sq = distance_sq(pts[i], a);
+            } else {
+                const double t = std::clamp(dot(pts[i] - a, ab) / len_sq, 0.0, 1.0);
+                const Vec2 proj = a + ab * t;
+                d_sq = distance_sq(pts[i], proj);
+            }
+            max_perp_sq = std::max(max_perp_sq, d_sq);
+        }
+        const double line_tol = opts.max_error * 0.75;
+        if (max_perp_sq <= line_tol * line_tol) {
+            out.line_to(pts[last]);
+            return;
+        }
+    }
+
     std::vector<double> u = chord_length_parameterize(pts, first, last);
     std::array<Vec2, 4> bez = generate_bezier(pts, first, last, u, t_hat1, t_hat2);
     MaxErrorResult err = compute_max_error(pts, first, last, bez, u);

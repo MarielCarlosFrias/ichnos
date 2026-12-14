@@ -362,6 +362,57 @@ core::Expected<QuantizedImage> quantize_colors(const std::vector<std::uint8_t>& 
         }
     }
 
+    // 3x3 majority-vote label smoothing to clean isolated anti-aliased fringe pixels.
+    if (width >= 3 && height >= 3 && result.palette.size() >= 2) {
+        std::vector<std::int32_t> smoothed = result.labels;
+        for (std::uint32_t y = 1; y + 1 < height; ++y) {
+            for (std::uint32_t x = 1; x + 1 < width; ++x) {
+                const std::size_t c_idx = static_cast<std::size_t>(y) * width + x;
+                const std::int32_t cur = result.labels[c_idx];
+                if (cur < 0) {
+                    continue;
+                }
+                std::array<std::int32_t, 9> nbrs{};
+                int k = 0;
+                for (std::int32_t dy = -1; dy <= 1; ++dy) {
+                    for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                        const std::size_t n_idx =
+                            static_cast<std::size_t>(static_cast<std::int32_t>(y) + dy) * width +
+                            static_cast<std::size_t>(static_cast<std::int32_t>(x) + dx);
+                        nbrs[static_cast<std::size_t>(k++)] = result.labels[n_idx];
+                    }
+                }
+                std::int32_t best_lbl = cur;
+                int best_cnt = 0;
+                int cur_cnt = 0;
+                for (int i = 0; i < 9; ++i) {
+                    if (nbrs[static_cast<std::size_t>(i)] == cur) {
+                        ++cur_cnt;
+                    }
+                    if (nbrs[static_cast<std::size_t>(i)] < 0) {
+                        continue;
+                    }
+                    int cnt = 0;
+                    for (int j = 0; j < 9; ++j) {
+                        if (nbrs[static_cast<std::size_t>(j)] ==
+                            nbrs[static_cast<std::size_t>(i)]) {
+                            ++cnt;
+                        }
+                    }
+                    if (cnt > best_cnt) {
+                        best_cnt = cnt;
+                        best_lbl = nbrs[static_cast<std::size_t>(i)];
+                    }
+                }
+                // Replace only if current label is an isolated minority (<= 2 of 9)
+                if (cur_cnt <= 2 && best_cnt >= 5) {
+                    smoothed[c_idx] = best_lbl;
+                }
+            }
+        }
+        result.labels = std::move(smoothed);
+    }
+
     return result;
 }
 

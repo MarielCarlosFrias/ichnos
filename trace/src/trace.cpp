@@ -117,7 +117,8 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }
         const auto& poly = (*contours_res)[i];
-        const auto simplified = geom::simplify_rdp(poly, options.rdp_epsilon, true);
+        const auto relaxed = detail::relax_pixel_contour(poly, 2);
+        const auto simplified = geom::simplify_rdp(relaxed, options.rdp_epsilon, true);
         if (simplified.size() < 3) {
             continue;
         }
@@ -281,7 +282,8 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
                     return core::Unexpected(
                         core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
                 }
-                auto simplified = geom::simplify_rdp(poly, options.rdp_epsilon, true);
+                const auto relaxed = detail::relax_pixel_contour(poly, 2);
+                auto simplified = geom::simplify_rdp(relaxed, options.rdp_epsilon, true);
                 if (simplified.size() < 3) {
                     continue;
                 }
