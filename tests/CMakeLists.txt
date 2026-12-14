@@ -49,3 +49,5 @@ target_link_libraries(ichnos_mcp_tests
 
 add_test(NAME ichnos_mcp_tests COMMAND ichnos_mcp_tests)
 set_tests_properties(ichnos_mcp_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_subdirectory(fuzz)

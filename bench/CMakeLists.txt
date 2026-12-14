@@ -10,3 +10,7 @@ target_link_libraries(ichnos_bench
         Ichnos::Render
         ichnos_compile_options
 )
+
+enable_testing()
+add_test(NAME ichnos_bench COMMAND ichnos_bench)
+set_tests_properties(ichnos_bench PROPERTIES TIMEOUT 120 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

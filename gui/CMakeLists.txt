@@ -47,3 +47,39 @@ target_link_libraries(ichnos-gui
         Ichnos::GuiLib
         ichnos_compile_options
 )
+
+# --- i18n: compile the .ts sources to .qm and ship them next to the binary.
+# The translator in src/main.cpp looks in <app dir>/i18n and /usr/share/ichnos/i18n.
+find_program(QT_LRELEASE_EXECUTABLE
+    NAMES lrelease lrelease-qt6 lrelease6
+    PATHS /usr/lib/qt6/bin /usr/lib/qt6/libexec /usr/lib/x86_64-linux-gnu/qt6/bin
+)
+if(QT_LRELEASE_EXECUTABLE)
+    set(I18N_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../resources/i18n)
+    set(QM_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/i18n)
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n)
+    set(ICHNOS_QM_FILES)
+    file(GLOB ICHNOS_TS_FILES ${I18N_DIR}/ichnos_*.ts)
+    foreach(TS_FILE ${ICHNOS_TS_FILES})
+        get_filename_component(TS_NAME ${TS_FILE} NAME_WE)
+        set(QM_FILE ${CMAKE_CURRENT_BINARY_DIR}/i18n/${TS_NAME}.qm)
+        add_custom_command(
+            OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/i18n/${TS_NAME}.qm
+            COMMAND ${QT_LRELEASE_EXECUTABLE} ${TS_FILE} -qm ${CMAKE_CURRENT_BINARY_DIR}/i18n/${TS_NAME}.qm
+            DEPENDS ${TS_FILE}
+            COMMENT "Compiling translation ${TS_NAME}"
+            VERBATIM
+        )
+        list(APPEND ICHNOS_QM_FILES ${CMAKE_CURRENT_BINARY_DIR}/i18n/${TS_NAME}.qm)
+    endforeach()
+    add_custom_target(ichnos_translations ALL DEPENDS ${ICHNOS_QM_FILES})
+    add_dependencies(ichnos-gui ichnos_translations)
+    add_custom_command(TARGET ichnos-gui POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:ichnos-gui>/i18n
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICHNOS_QM_FILES} $<TARGET_FILE_DIR:ichnos-gui>/i18n
+        COMMENT "Installing translations next to the GUI binary"
+    )
+    install(FILES ${ICHNOS_QM_FILES} DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos/i18n)
+else()
+    message(STATUS "lrelease not found: GUI translations will not be compiled (resources/i18n/*.ts kept)")
+endif()

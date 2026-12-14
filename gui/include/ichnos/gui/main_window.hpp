@@ -89,6 +89,9 @@ private:
     QAction* act_toggle_theme_{nullptr};
     std::vector<QAction*> palette_actions_;
 
+    [[nodiscard]] std::filesystem::path draft_path() const;
+    void offer_draft_recovery();
+
     void setup_ui();
     void setup_actions();
     void apply_theme(ThemeMode mode);

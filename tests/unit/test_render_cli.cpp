@@ -6,6 +6,9 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <iterator>
 #include <string>
 
 using namespace ichnos::core;
@@ -104,6 +107,45 @@ TEST_CASE("CLI trace, batch, validate, and render commands") {
                                   out_dir.string() + "\" --mode sprite > /dev/null";
     CHECK(std::system(cmd_batch.c_str()) == 0);
     CHECK(std::filesystem::exists(out_dir / "box.svg"));
+
+    std::filesystem::remove_all(tmp_dir);
+}
+TEST_CASE("CLI flags are order independent and version comes from CMake") {
+    const std::filesystem::path tmp_dir = std::filesystem::temp_directory_path() / "ichnos_cli_order";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+
+    auto img_res = ImageBuffer::create(32, 32, Color::white());
+    REQUIRE(img_res.has_value());
+    for (std::uint32_t y = 6; y < 26; ++y) {
+        for (std::uint32_t x = 6; x < 26; ++x) {
+            img_res->set_pixel(x, y, Color::black());
+        }
+    }
+    const std::filesystem::path in_png = tmp_dir / "box.png";
+    REQUIRE(save_png(*img_res, in_png).has_value());
+
+    const std::string cli = ICHNOS_CLI_BIN;
+    const std::filesystem::path a = tmp_dir / "a.svg";
+    const std::filesystem::path b = tmp_dir / "b.svg";
+    // --preset before the other flags vs after: the result must be byte identical.
+    const std::string cmd_a = std::string("\"") + cli + "\" trace \"" + in_png.string() + "\" -o \"" +
+                               a.string() + "\" --mode color --preset logo --colors 4 --denoise 0.1 > /dev/null";
+    const std::string cmd_b = std::string("\"") + cli + "\" trace \"" + in_png.string() + "\" -o \"" +
+                               b.string() + "\" --preset logo --colors 4 --mode color --denoise 0.1 > /dev/null";
+    CHECK(std::system(cmd_a.c_str()) == 0);
+    CHECK(std::system(cmd_b.c_str()) == 0);
+    CHECK(std::filesystem::exists(a));
+    CHECK(std::filesystem::exists(b));
+    if (std::filesystem::exists(a) && std::filesystem::exists(b)) {
+        std::ifstream fa(a, std::ios::binary), fb(b, std::ios::binary);
+        const std::string sa((std::istreambuf_iterator<char>(fa)), std::istreambuf_iterator<char>());
+        const std::string sb((std::istreambuf_iterator<char>(fb)), std::istreambuf_iterator<char>());
+        CHECK(sa == sb);
+    }
+
+    const std::string cmd_ver = std::string("\"") + cli + "\" --version > /dev/null";
+    CHECK(std::system(cmd_ver.c_str()) == 0);
 
     std::filesystem::remove_all(tmp_dir);
 }

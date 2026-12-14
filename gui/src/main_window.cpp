@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QDockWidget>
+#include <QStandardPaths>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileDialog>
@@ -31,11 +32,53 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     autosave_timer_ = new QTimer(this);
     autosave_timer_->setInterval(30000);
     connect(autosave_timer_, &QTimer::timeout, this, [this]() {
-        if (dirty_ && !current_path_.empty()) {
-            (void)svg::write_autosave(doc_, current_path_);
+        // Autosave named documents next to the file and unsaved work to the
+        // per-user draft slot, so a crash never loses the current edit.
+        const std::filesystem::path target = current_path_.empty() ? draft_path() : current_path_;
+        if (dirty_) {
+            (void)svg::write_autosave(doc_, target);
         }
     });
     autosave_timer_->start();
+
+    offer_draft_recovery();
+}
+
+std::filesystem::path MainWindow::draft_path() const {
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (base.isEmpty()) {
+        return std::filesystem::temp_directory_path() / "ichnos-draft.svg";
+    }
+    const std::filesystem::path dir = std::filesystem::path(base.toStdString()) / "drafts";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return dir / "unsaved.svg";
+}
+
+void MainWindow::offer_draft_recovery() {
+    const auto draft = draft_path();
+    if (!svg::has_autosave(draft)) {
+        return;
+    }
+    const auto choice = QMessageBox::question(
+        this, tr("Recover Unsaved Work"),
+        tr("An unsaved draft from a previous session was found. Recover it?"));
+    if (choice != QMessageBox::Yes) {
+        (void)svg::clear_autosave(draft);
+        return;
+    }
+    auto res = svg::load_svg_file(svg::autosave_path_for(draft));
+    if (!res) {
+        QMessageBox::warning(this, tr("Recovery Failed"),
+                             QString::fromStdString(res.error().message));
+        return;
+    }
+    doc_ = std::move(res->document);
+    history_.clear();
+    current_path_.clear();
+    dirty_ = true;
+    show_editor();
+    hint_label_->setText(tr("Recovered unsaved draft"));
 }
 
 void MainWindow::setup_ui() {
@@ -385,6 +428,7 @@ void MainWindow::on_save_as() {
     }
     current_path_ = std::filesystem::path(file.toStdString());
     on_save();
+    (void)svg::clear_autosave(draft_path());
 }
 
 void MainWindow::on_export_png() {

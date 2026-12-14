@@ -16,7 +16,10 @@
 
 namespace {
 
-constexpr std::string_view kVersion = "0.1.0";
+#ifndef ICHNOS_CLI_VERSION
+#define ICHNOS_CLI_VERSION "0.0.0"
+#endif
+constexpr std::string_view kVersion = ICHNOS_CLI_VERSION;
 
 void print_help() {
     std::cout <<
@@ -42,6 +45,9 @@ void print_help() {
         "  --scale2x                  Apply Scale2x smoothing in sprite mode\n"
         "  --spritesheet              Split spritesheet into one SVG per frame\n"
         "  --metrics                  Compute SSIM and print quality metrics\n"
+        "  --report                   Print the full quality report (nodes, error, IoU, SSIM, time)\n"
+        "  --ignore-white-bg          Discard the near-white background layer (color mode)\n"
+        "  --keep-background          Keep the near-white background layer (color mode)\n"
         "  --json                     Emit machine-readable JSON output\n";
 }
 
@@ -79,15 +85,57 @@ template <typename T>
     return ec == std::errc{} && ptr == sv.data() + sv.size();
 }
 
+// Explicit overrides collected while parsing; composed after parsing so that
+// the order of the flags never changes the result (ADR 0009).
 struct CliTraceConfig {
-    ichnos::trace::TraceOptions trace_opts;
+    std::optional<ichnos::trace::TracePreset> preset;
+    std::optional<ichnos::trace::TraceMode> mode;
+    std::optional<bool> auto_colors;
+    std::optional<std::size_t> max_colors;
+    std::optional<std::uint8_t> threshold;
+    std::optional<bool> auto_threshold;
+    std::optional<bool> invert;
+    std::optional<double> denoise_strength;
+    std::optional<double> rdp_epsilon;
+    std::optional<double> bezier_max_error;
+    std::optional<std::size_t> max_nodes;
+    std::optional<std::uint32_t> pixel_scale;
+    std::optional<bool> pixel_scale2x;
+    std::optional<bool> ignore_white_bg;
     std::filesystem::path input;
     std::filesystem::path output;
     bool spritesheet{false};
     bool metrics{false};
+    bool report{false};
     bool json{false};
     std::uint32_t render_width{0};
     std::uint32_t render_height{0};
+
+    // Applies the collected overrides on top of the requested preset.
+    [[nodiscard]] ichnos::trace::TraceOptions trace_options() const {
+        ichnos::trace::TraceOptions opts =
+            ichnos::trace::TraceOptions::from_preset(preset.value_or(ichnos::trace::TracePreset::Logo));
+        if (mode) opts.mode = *mode;
+        if (auto_colors) opts.auto_colors = *auto_colors;
+        if (max_colors) {
+            opts.auto_colors = false;
+            opts.max_colors = *max_colors;
+        }
+        if (auto_threshold) opts.auto_threshold = *auto_threshold;
+        if (threshold) {
+            opts.auto_threshold = false;
+            opts.threshold = *threshold;
+        }
+        if (invert) opts.invert = *invert;
+        if (denoise_strength) opts.denoise_strength = *denoise_strength;
+        if (rdp_epsilon) opts.rdp_epsilon = *rdp_epsilon;
+        if (bezier_max_error) opts.bezier_max_error = *bezier_max_error;
+        if (max_nodes) opts.max_nodes = *max_nodes;
+        if (pixel_scale) opts.pixel_scale = *pixel_scale;
+        if (pixel_scale2x) opts.pixel_scale2x = *pixel_scale2x;
+        if (ignore_white_bg) opts.ignore_white_bg = *ignore_white_bg;
+        return opts;
+    }
 };
 
 [[nodiscard]] bool parse_trace_flags(const std::vector<std::string_view>& args,
@@ -115,13 +163,13 @@ struct CliTraceConfig {
                 return false;
             }
             if (v == "mono") {
-                cfg.trace_opts.mode = ichnos::trace::TraceMode::Monochrome;
+                cfg.mode = ichnos::trace::TraceMode::Monochrome;
             } else if (v == "color") {
-                cfg.trace_opts.mode = ichnos::trace::TraceMode::Color;
+                cfg.mode = ichnos::trace::TraceMode::Color;
             } else if (v == "sprite") {
-                cfg.trace_opts.mode = ichnos::trace::TraceMode::PixelArt;
+                cfg.mode = ichnos::trace::TraceMode::PixelArt;
             } else if (v == "centerline") {
-                cfg.trace_opts.mode = ichnos::trace::TraceMode::Centerline;
+                cfg.mode = ichnos::trace::TraceMode::Centerline;
             } else {
                 err = "Unknown mode: " + std::string(v);
                 return false;
@@ -132,17 +180,13 @@ struct CliTraceConfig {
                 return false;
             }
             if (v == "logo") {
-                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
-                    ichnos::trace::TracePreset::Logo);
+                cfg.preset = ichnos::trace::TracePreset::Logo;
             } else if (v == "icon") {
-                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
-                    ichnos::trace::TracePreset::Icon);
+                cfg.preset = ichnos::trace::TracePreset::Icon;
             } else if (v == "sprite") {
-                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
-                    ichnos::trace::TracePreset::Sprite);
+                cfg.preset = ichnos::trace::TracePreset::Sprite;
             } else if (v == "sketch") {
-                cfg.trace_opts = ichnos::trace::TraceOptions::from_preset(
-                    ichnos::trace::TracePreset::Sketch);
+                cfg.preset = ichnos::trace::TracePreset::Sketch;
             } else {
                 err = "Unknown preset: " + std::string(v);
                 return false;
@@ -154,10 +198,9 @@ struct CliTraceConfig {
                 err = "Invalid --colors value (expected 2..64)";
                 return false;
             }
-            cfg.trace_opts.auto_colors = false;
-            cfg.trace_opts.max_colors = n;
+            cfg.max_colors = n;
         } else if (a == "--auto-colors") {
-            cfg.trace_opts.auto_colors = true;
+            cfg.auto_colors = true;
         } else if (a == "--threshold") {
             const auto v = need_val(a);
             std::uint32_t t = 0;
@@ -165,49 +208,65 @@ struct CliTraceConfig {
                 err = "Invalid --threshold value (expected 0..255)";
                 return false;
             }
-            cfg.trace_opts.auto_threshold = false;
-            cfg.trace_opts.threshold = static_cast<std::uint8_t>(t);
+            cfg.threshold = static_cast<std::uint8_t>(t);
+        } else if (a == "--auto-threshold") {
+            cfg.auto_threshold = true;
         } else if (a == "--invert") {
-            cfg.trace_opts.invert = true;
+            cfg.invert = true;
         } else if (a == "--denoise") {
             const auto v = need_val(a);
-            if (!err.empty() || !parse_num(v, cfg.trace_opts.denoise_strength)) {
+            double d = 0.0;
+            if (!err.empty() || !parse_num(v, d)) {
                 err = "Invalid --denoise value";
                 return false;
             }
+            cfg.denoise_strength = d;
         } else if (a == "--rdp") {
             const auto v = need_val(a);
-            if (!err.empty() || !parse_num(v, cfg.trace_opts.rdp_epsilon)) {
+            double d = 0.0;
+            if (!err.empty() || !parse_num(v, d)) {
                 err = "Invalid --rdp value";
                 return false;
             }
+            cfg.rdp_epsilon = d;
         } else if (a == "--bezier-error") {
             const auto v = need_val(a);
-            if (!err.empty() || !parse_num(v, cfg.trace_opts.bezier_max_error)) {
+            double d = 0.0;
+            if (!err.empty() || !parse_num(v, d)) {
                 err = "Invalid --bezier-error value";
                 return false;
             }
+            cfg.bezier_max_error = d;
         } else if (a == "--max-nodes") {
             const auto v = need_val(a);
-            if (!err.empty() || !parse_num(v, cfg.trace_opts.max_nodes)) {
+            std::size_t n = 0;
+            if (!err.empty() || !parse_num(v, n)) {
                 err = "Invalid --max-nodes value";
                 return false;
             }
+            cfg.max_nodes = n;
         } else if (a == "--scale") {
             const auto v = need_val(a);
-            if (!err.empty() || !parse_num(v, cfg.trace_opts.pixel_scale)) {
+            std::uint32_t n = 0;
+            if (!err.empty() || !parse_num(v, n)) {
                 err = "Invalid --scale value";
                 return false;
             }
+            cfg.pixel_scale = n;
         } else if (a == "--scale2x") {
-            cfg.trace_opts.pixel_scale2x = true;
+            cfg.pixel_scale2x = true;
+        } else if (a == "--ignore-white-bg") {
+            cfg.ignore_white_bg = true;
+        } else if (a == "--keep-background") {
+            cfg.ignore_white_bg = false;
         } else if (a == "--spritesheet") {
             cfg.spritesheet = true;
         } else if (a == "--metrics") {
             cfg.metrics = true;
+        } else if (a == "--report") {
+            cfg.report = true;
         } else if (a == "--json") {
             cfg.json = true;
-            cfg.metrics = true;
         } else if (a == "--width") {
             const auto v = need_val(a);
             if (!err.empty() || !parse_num(v, cfg.render_width)) {
@@ -243,7 +302,7 @@ int run_trace(const CliTraceConfig& cfg) {
     }
 
     if (cfg.spritesheet) {
-        auto frames_res = ichnos::trace::trace_spritesheet(*img_res, cfg.trace_opts);
+        auto frames_res = ichnos::trace::trace_spritesheet(*img_res, cfg.trace_options());
         if (!frames_res) {
             std::cerr << "Error: " << frames_res.error().message << '\n';
             return 1;
@@ -268,7 +327,7 @@ int run_trace(const CliTraceConfig& cfg) {
         return 0;
     }
 
-    auto trace_res = ichnos::trace::trace_image(*img_res, cfg.trace_opts);
+    auto trace_res = ichnos::trace::trace_image(*img_res, cfg.trace_options());
     if (!trace_res) {
         std::cerr << "Error: " << trace_res.error().message << '\n';
         return 1;
