@@ -1,0 +1,326 @@
+#include "ichnos/trace/quality.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+namespace ichnos::trace {
+
+namespace {
+
+struct GreyImage {
+    std::uint32_t width{0};
+    std::uint32_t height{0};
+    std::vector<double> luma;  ///< Rec.709 luma in 0..255
+};
+
+[[nodiscard]] GreyImage to_grey(const ImageBuffer& image) {
+    GreyImage out;
+    out.width = image.width();
+    out.height = image.height();
+    const std::size_t count = static_cast<std::size_t>(out.width) * out.height;
+    out.luma.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint32_t r = image.data()[i * 4U + 0U];
+        const std::uint32_t g = image.data()[i * 4U + 1U];
+        const std::uint32_t b = image.data()[i * 4U + 2U];
+        out.luma[i] = 0.2126 * static_cast<double>(r) + 0.7152 * static_cast<double>(g) +
+                      0.0722 * static_cast<double>(b);
+    }
+    return out;
+}
+
+/// Median RGB of the four 5x5 corners: the deterministic background estimate.
+[[nodiscard]] std::array<double, 3> estimate_background(const ImageBuffer& image) {
+    std::vector<std::array<std::uint32_t, 3>> pixels;
+    const std::uint32_t w = image.width();
+    const std::uint32_t h = image.height();
+    const std::uint32_t k = std::min<std::uint32_t>(5U, std::min(w, h));
+    const std::uint32_t corners[4][2] = {{0, 0}, {w - k, 0}, {0, h - k}, {w - k, h - k}};
+    for (const auto& c : corners) {
+        for (std::uint32_t y = 0; y < k; ++y) {
+            for (std::uint32_t x = 0; x < k; ++x) {
+                const core::Color px = image.pixel(c[0] + x, c[1] + y);
+                pixels.push_back({px.r, px.g, px.b});
+            }
+        }
+    }
+    if (pixels.empty()) {
+        return {255.0, 255.0, 255.0};
+    }
+    std::array<double, 3> median{};
+    for (int ch = 0; ch < 3; ++ch) {
+        std::vector<std::uint32_t> values;
+        values.reserve(pixels.size());
+        for (const auto& p : pixels) {
+            values.push_back(p[static_cast<std::size_t>(ch)]);
+        }
+        std::sort(values.begin(), values.end());
+        median[static_cast<std::size_t>(ch)] =
+            static_cast<double>(values[values.size() / 2U]);
+    }
+    return median;
+}
+
+/// Foreground mask: pixels further than 32/255 from the corner-median background.
+[[nodiscard]] std::vector<std::uint8_t> foreground_mask(const ImageBuffer& image,
+                                                        const std::array<double, 3>& background) {
+    const std::size_t count =
+        static_cast<std::size_t>(image.width()) * static_cast<std::size_t>(image.height());
+    std::vector<std::uint8_t> mask(count, 0);
+    for (std::size_t i = 0; i < count; ++i) {
+        const double dr = static_cast<double>(image.data()[i * 4U + 0U]) - background[0];
+        const double dg = static_cast<double>(image.data()[i * 4U + 1U]) - background[1];
+        const double db = static_cast<double>(image.data()[i * 4U + 2U]) - background[2];
+        const double dist = std::sqrt(dr * dr + dg * dg + db * db);
+        mask[i] = (dist > 32.0) ? 1U : 0U;
+    }
+    return mask;
+}
+
+/// 8-connected boundary: mask XOR erosion(mask).
+[[nodiscard]] std::vector<std::uint8_t> boundary_of(const std::vector<std::uint8_t>& mask,
+                                                    std::uint32_t width, std::uint32_t height) {
+    std::vector<std::uint8_t> boundary(mask.size(), 0);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::size_t idx = static_cast<std::size_t>(y) * width + x;
+            if (mask[idx] == 0) {
+                continue;
+            }
+            bool eroded = true;
+            for (int dy = -1; dy <= 1 && eroded; ++dy) {
+                for (int dx = -1; dx <= 1 && eroded; ++dx) {
+                    const std::int64_t nx = static_cast<std::int64_t>(x) + dx;
+                    const std::int64_t ny = static_cast<std::int64_t>(y) + dy;
+                    if (nx < 0 || ny < 0 || nx >= static_cast<std::int64_t>(width) ||
+                        ny >= static_cast<std::int64_t>(height)) {
+                        eroded = false;
+                        break;
+                    }
+                    if (mask[static_cast<std::size_t>(ny) * width + static_cast<std::size_t>(nx)] == 0) {
+                        eroded = false;
+                        break;
+                    }
+                }
+            }
+            boundary[idx] = eroded ? 0U : 1U;
+        }
+    }
+    return boundary;
+}
+
+/// Two-pass chamfer distance transform (3-4 chamfer), deterministic.
+/// Distances are in pixel units; the error against the exact Euclidean
+/// transform is below 6 % in the mean, which is enough for reporting.
+[[nodiscard]] std::vector<float> distance_transform(const std::vector<std::uint8_t>& zeros,
+                                                     std::uint32_t width, std::uint32_t height) {
+    const float inf = std::numeric_limits<float>::max();
+    std::vector<float> dist(zeros.size(), inf);
+    auto at = [&](std::int64_t x, std::int64_t y) -> float& {
+        return dist[static_cast<std::size_t>(y) * width + static_cast<std::size_t>(x)];
+    };
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            if (zeros[static_cast<std::size_t>(y) * width + x] != 0) {
+                at(x, y) = 0.0F;
+            }
+        }
+    }
+    // forward pass
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            if (at(x, y) == 0.0F) {
+                continue;
+            }
+            float best = at(x, y);
+            if (x > 0) best = std::min(best, at(x - 1, y) + 1.0F);
+            if (y > 0) best = std::min(best, at(x, y - 1) + 1.0F);
+            if (x > 0 && y > 0) best = std::min(best, at(x - 1, y - 1) + 1.41421356F);
+            if (x + 1 < width && y > 0) best = std::min(best, at(x + 1, y - 1) + 1.41421356F);
+            at(x, y) = best;
+        }
+    }
+    // backward pass
+    for (std::int64_t y = static_cast<std::int64_t>(height) - 1; y >= 0; --y) {
+        for (std::int64_t x = static_cast<std::int64_t>(width) - 1; x >= 0; --x) {
+            if (at(x, y) == 0.0F) {
+                continue;
+            }
+            float best = at(x, y);
+            if (x + 1 < static_cast<std::int64_t>(width)) best = std::min(best, at(x + 1, y) + 1.0F);
+            if (y + 1 < static_cast<std::int64_t>(height)) best = std::min(best, at(x, y + 1) + 1.0F);
+            if (x + 1 < static_cast<std::int64_t>(width) && y + 1 < static_cast<std::int64_t>(height)) {
+                best = std::min(best, at(x + 1, y + 1) + 1.41421356F);
+            }
+            if (x > 0 && y + 1 < static_cast<std::int64_t>(height)) {
+                best = std::min(best, at(x - 1, y + 1) + 1.41421356F);
+            }
+            at(x, y) = best;
+        }
+    }
+    return dist;
+}
+
+/// Separable Gaussian blur (11 taps, sigma 1.5), clamped edges.
+[[nodiscard]] std::vector<double> gaussian_blur(const std::vector<double>& src,
+                                                std::uint32_t width, std::uint32_t height) {
+    constexpr int kRadius = 5;
+    constexpr double sigma = 1.5;
+    double kernel[2 * kRadius + 1]{};
+    double sum = 0.0;
+    for (int i = -kRadius; i <= kRadius; ++i) {
+        const double v = std::exp(-(static_cast<double>(i) * static_cast<double>(i)) /
+                                  (2.0 * sigma * sigma));
+        kernel[i + kRadius] = v;
+        sum += v;
+    }
+    for (int i = 0; i < 2 * kRadius + 1; ++i) {
+        kernel[i] /= sum;
+    }
+    std::vector<double> tmp(src.size(), 0.0);
+    std::vector<double> out(src.size(), 0.0);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            double acc = 0.0;
+            for (int k = -kRadius; k <= kRadius; ++k) {
+                const std::int64_t sx = std::clamp<std::int64_t>(static_cast<std::int64_t>(x) + k,
+                                                                 0,
+                                                                 static_cast<std::int64_t>(width) - 1);
+                acc += kernel[k + kRadius] * src[static_cast<std::size_t>(y) * width +
+                                                 static_cast<std::size_t>(sx)];
+            }
+            tmp[static_cast<std::size_t>(y) * width + x] = acc;
+        }
+    }
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            double acc = 0.0;
+            for (int k = -kRadius; k <= kRadius; ++k) {
+                const std::int64_t sy = std::clamp<std::int64_t>(static_cast<std::int64_t>(y) + k,
+                                                                 0,
+                                                                 static_cast<std::int64_t>(height) - 1);
+                acc += kernel[k + kRadius] * tmp[static_cast<std::size_t>(sy) * width + x];
+            }
+            out[static_cast<std::size_t>(y) * width + x] = acc;
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+double ssim_canonical(const ImageBuffer& reference, const ImageBuffer& rendered) {
+    if (reference.empty() || rendered.empty() || reference.width() != rendered.width() ||
+        reference.height() != rendered.height()) {
+        return 1.0;
+    }
+    const GreyImage a = to_grey(reference);
+    const GreyImage b = to_grey(rendered);
+    const std::vector<double> mu_a = gaussian_blur(a.luma, a.width, a.height);
+    const std::vector<double> mu_b = gaussian_blur(b.luma, b.width, b.height);
+    // Local variance/covariance use the same 11x11 window (blur of x^2 and x*y).
+    const double c1 = (0.01 * 255.0) * (0.01 * 255.0);
+    const double c2 = (0.03 * 255.0) * (0.03 * 255.0);
+    double total = 0.0;
+    std::vector<double> a2(a.luma.size(), 0.0);
+    std::vector<double> b2(b.luma.size(), 0.0);
+    std::vector<double> ab(b.luma.size(), 0.0);
+    for (std::size_t i = 0; i < a.luma.size(); ++i) {
+        a2[i] = a.luma[i] * a.luma[i];
+        b2[i] = b.luma[i] * b.luma[i];
+        ab[i] = a.luma[i] * b.luma[i];
+    }
+    const std::vector<double> mu_a2 = gaussian_blur(a2, a.width, a.height);
+    const std::vector<double> mu_b2 = gaussian_blur(b2, b.width, b.height);
+    const std::vector<double> mu_ab = gaussian_blur(ab, b.width, b.height);
+    for (std::size_t i = 0; i < a.luma.size(); ++i) {
+        const double mu1 = mu_a[i];
+        const double mu2 = mu_b[i];
+        const double var1 = mu_a2[i] - mu1 * mu1;
+        const double var2 = mu_b2[i] - mu2 * mu2;
+        const double cov = mu_ab[i] - mu1 * mu2;
+        const double num = (2.0 * mu1 * mu2 + c1) * (2.0 * cov + c2);
+        const double den = (mu1 * mu1 + mu2 * mu2 + c1) * (var1 + var2 + c2);
+        total += (den > 1e-12) ? (num / den) : 1.0;
+    }
+    return a.luma.empty() ? 1.0 : std::clamp(total / static_cast<double>(a.luma.size()), 0.0, 1.0);
+}
+
+QualityReport evaluate_quality(const ImageBuffer& reference, const ImageBuffer& rendered) {
+    QualityReport report;
+    if (reference.empty() || rendered.empty() || reference.width() != rendered.width() ||
+        reference.height() != rendered.height()) {
+        return report;
+    }
+    const std::uint32_t w = reference.width();
+    const std::uint32_t h = reference.height();
+
+    const auto background = estimate_background(reference);
+    const std::vector<std::uint8_t> ref_mask = foreground_mask(reference, background);
+    const std::vector<std::uint8_t> out_mask = foreground_mask(rendered, background);
+
+    std::size_t intersection = 0;
+    std::size_t union_count = 0;
+    std::size_t ref_count = 0;
+    std::size_t out_count = 0;
+    for (std::size_t i = 0; i < ref_mask.size(); ++i) {
+        if (ref_mask[i] != 0) {
+            ++ref_count;
+        }
+        if (out_mask[i] != 0) {
+            ++out_count;
+        }
+        if (ref_mask[i] != 0 && out_mask[i] != 0) {
+            ++intersection;
+        }
+        if (ref_mask[i] != 0 || out_mask[i] != 0) {
+            ++union_count;
+        }
+    }
+    report.reference_foreground = ref_count;
+    report.rendered_foreground = out_count;
+    report.iou = (union_count == 0) ? 1.0 : static_cast<double>(intersection) /
+                                                static_cast<double>(union_count);
+
+    const std::vector<std::uint8_t> ref_boundary = boundary_of(ref_mask, w, h);
+    const std::vector<std::uint8_t> out_boundary = boundary_of(out_mask, w, h);
+    if (std::any_of(ref_boundary.begin(), ref_boundary.end(), [](std::uint8_t v) { return v != 0; }) &&
+        std::any_of(out_boundary.begin(), out_boundary.end(), [](std::uint8_t v) { return v != 0; })) {
+        // Directed distances: for every boundary pixel of one mask, the distance to
+        // the nearest boundary pixel of the other (zero set = boundary).
+        // dist_to_out[i] = distance from pixel i to the nearest rendered boundary
+        // pixel; dist_to_ref[i] the mirror image.
+        const std::vector<float> dist_to_out = distance_transform(out_boundary, w, h);
+        const std::vector<float> dist_to_ref = distance_transform(ref_boundary, w, h);
+        double max_dist = 0.0;
+        double sum_dist = 0.0;
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < ref_boundary.size(); ++i) {
+            if (ref_boundary[i] != 0) {
+                const double d = static_cast<double>(dist_to_out[i]);
+                max_dist = std::max(max_dist, d);
+                sum_dist += d;
+                ++count;
+            }
+        }
+        for (std::size_t i = 0; i < out_boundary.size(); ++i) {
+            if (out_boundary[i] != 0) {
+                const double d = static_cast<double>(dist_to_ref[i]);
+                max_dist = std::max(max_dist, d);
+                sum_dist += d;
+                ++count;
+            }
+        }
+        report.max_error_px = max_dist;
+        report.mean_error_px = (count == 0) ? 0.0 : sum_dist / static_cast<double>(count);
+    }
+
+    report.ssim = ssim_canonical(reference, rendered);
+    return report;
+}
+
+}  // namespace ichnos::trace

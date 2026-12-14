@@ -1,6 +1,7 @@
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/image.hpp"
+#include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 #include "test_framework.hpp"
 
@@ -148,4 +149,50 @@ TEST_CASE("CLI flags are order independent and version comes from CMake") {
     CHECK(std::system(cmd_ver.c_str()) == 0);
 
     std::filesystem::remove_all(tmp_dir);
+}
+
+TEST_CASE("Quality report metrics: IoU, Hausdorff and canonical SSIM") {
+    // Reference: white canvas with a black square; identical copy scores perfectly.
+    auto ref_res = ImageBuffer::create(64, 64, Color::white());
+    REQUIRE(ref_res.has_value());
+    ImageBuffer reference = std::move(*ref_res);
+    for (std::uint32_t y = 16; y < 48; ++y) {
+        for (std::uint32_t x = 16; x < 48; ++x) {
+            reference.set_pixel(x, y, Color::black());
+        }
+    }
+    ImageBuffer identical = reference;
+
+    const QualityReport same = evaluate_quality(reference, identical);
+    CHECK(same.iou == 1.0);
+    CHECK(same.max_error_px == 0.0);
+    CHECK(same.mean_error_px == 0.0);
+    CHECK(same.ssim > 0.999);
+
+    // Shifted by one pixel: IoU of a 32x32 square inside a 64x64 image is
+    // 31*32 / (32*32 + 2*32) = 992 / 1088 ~= 0.912, and the max boundary
+    // distance is exactly 1 px.
+    ImageBuffer shifted = ImageBuffer::create(64, 64, Color::white()).value();
+    for (std::uint32_t y = 17; y < 49; ++y) {
+        for (std::uint32_t x = 17; x < 49; ++x) {
+            shifted.set_pixel(x, y, Color::black());
+        }
+    }
+    const QualityReport moved = evaluate_quality(reference, shifted);
+    // 31x31 intersection over 32x32+32x32-961 pixels = 961/1087 ~= 0.884.
+    CHECK(moved.iou > 0.87 && moved.iou < 0.90);
+    // Chamfer diagonal steps give sqrt(2) at the corners.
+    CHECK(moved.max_error_px >= 0.99 && moved.max_error_px <= 1.42);
+    CHECK(moved.mean_error_px > 0.9 && moved.mean_error_px < 1.1);
+    CHECK(moved.ssim > 0.5);
+
+    // Empty render (nothing drawn): no foreground at all.
+    const ImageBuffer blank = ImageBuffer::create(64, 64, Color::white()).value();
+    const QualityReport empty = evaluate_quality(reference, blank);
+    CHECK(empty.iou == 0.0);
+
+    // Different sizes fall back to a neutral report (no crash).
+    const QualityReport bad = evaluate_quality(
+        reference, ImageBuffer::create(32, 32, Color::white()).value());
+    CHECK(bad.iou == 1.0);
 }

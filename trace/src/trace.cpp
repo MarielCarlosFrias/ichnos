@@ -59,6 +59,32 @@ namespace {
     return best_thresh;
 }
 
+// Records per-stage wall time into a map; deterministic order when printed.
+class StageTimer {
+public:
+    StageTimer(std::map<std::string, double>& out, std::string name)
+        : out_(out), name_(std::move(name)), start_(std::chrono::steady_clock::now()) {}
+    ~StageTimer() { stop(); }
+
+    // Records the elapsed time once; safe to call before copying the map.
+    void stop() {
+        if (stopped_) {
+            return;
+        }
+        stopped_ = true;
+        const auto end = std::chrono::steady_clock::now();
+        out_[name_] += std::chrono::duration<double, std::milli>(end - start_).count();
+    }
+    StageTimer(const StageTimer&) = delete;
+    StageTimer& operator=(const StageTimer&) = delete;
+
+private:
+    std::map<std::string, double>& out_;
+    std::string name_;
+    std::chrono::steady_clock::time_point start_;
+    bool stopped_{false};
+};
+
 void report_progress(const ProgressCallback& cb, double val) {
     if (cb) {
         cb(std::clamp(val, 0.0, 1.0));
@@ -78,6 +104,7 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
 
+    std::map<std::string, double> stage_ms;
     const std::vector<std::uint8_t> lum = image.to_luminance();
     const std::uint8_t thresh =
         options.auto_threshold ? compute_otsu_threshold(lum) : options.threshold;
@@ -93,16 +120,23 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
 
-    const std::size_t speckles =
-        detail::remove_small_speckles(mask, image.width(), image.height(), options.min_speckle_area);
-
-    report_progress(progress, 0.45);
-    auto contours_res =
-        detail::extract_contours(mask, image.width(), image.height(), cancel_flag);
-    if (!contours_res) {
-        return core::Unexpected(contours_res.error());
+    std::size_t speckles = 0;
+    {
+        StageTimer timer(stage_ms, "despeckle");
+        speckles = detail::remove_small_speckles(mask, image.width(), image.height(),
+                                                 options.min_speckle_area);
     }
 
+    report_progress(progress, 0.45);
+    std::vector<std::vector<core::Point>> contours;
+    {
+        StageTimer timer(stage_ms, "contours");
+        auto contours_res = detail::extract_contours(mask, image.width(), image.height(), cancel_flag);
+        if (!contours_res) {
+            return core::Unexpected(contours_res.error());
+        }
+        contours = std::move(*contours_res);
+    }
     report_progress(progress, 0.65);
 
     core::PathData combined;
@@ -111,12 +145,12 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
     fit_opts.corner_angle_deg = options.corner_angle_deg;
 
     std::size_t total_nodes = 0;
-    const std::size_t total_contours = contours_res->size();
+    const std::size_t total_contours = contours.size();
     for (std::size_t i = 0; i < total_contours; ++i) {
         if (is_cancelled(cancel_flag)) {
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }
-        const auto& poly = (*contours_res)[i];
+        const auto& poly = contours[i];
         const auto relaxed = detail::relax_pixel_contour(poly, 2);
         const auto simplified = geom::simplify_rdp(relaxed, options.rdp_epsilon, true);
         if (simplified.size() < 3) {
@@ -163,6 +197,7 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
 
     result.stats.node_count = total_nodes;
     result.stats.speckles_removed = speckles;
+    result.stats.stage_ms = stage_ms;
     const auto end_time = std::chrono::steady_clock::now();
     result.stats.elapsed_ms =
         std::chrono::duration<double, std::milli>(end_time - start_time).count();
@@ -179,19 +214,29 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
 
-    const std::vector<std::uint8_t> denoised = detail::denoise_rgba(image, options.denoise_strength);
+    std::map<std::string, double> stage_ms;
+    std::vector<std::uint8_t> denoised;
+    {
+        StageTimer timer(stage_ms, "denoise");
+        denoised = detail::denoise_rgba(image, options.denoise_strength);
+    }
     report_progress(progress, 0.15);
 
-    auto quant_res = detail::quantize_colors(denoised, image.width(), image.height(),
-                                             options.max_colors, options.auto_colors, cancel_flag);
-    if (!quant_res) {
-        return core::Unexpected(quant_res.error());
+    detail::QuantizedImage quant;
+    {
+        StageTimer timer(stage_ms, "quantize");
+        auto quant_res = detail::quantize_colors(denoised, image.width(), image.height(),
+                                                 options.max_colors, options.auto_colors, cancel_flag);
+        if (!quant_res) {
+            return core::Unexpected(quant_res.error());
+        }
+        quant = std::move(*quant_res);
     }
     report_progress(progress, 0.35);
 
-    const auto& palette = quant_res->palette;
-    const auto& labels = quant_res->labels;
-    const auto& counts = quant_res->counts;
+    const auto& palette = quant.palette;
+    const auto& labels = quant.labels;
+    const auto& counts = quant.counts;
 
     std::vector<std::size_t> order(palette.size());
     for (std::size_t i = 0; i < palette.size(); ++i) {
@@ -220,6 +265,7 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
     std::size_t total_nodes = 0;
     std::size_t total_speckles = 0;
     std::vector<std::uint8_t> mask(labels.size(), 0);
+    StageTimer geometry_timer(stage_ms, "geometry");
 
     for (std::size_t idx = 0; idx < order.size(); ++idx) {
         if (is_cancelled(cancel_flag)) {
@@ -342,8 +388,10 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         }
     }
 
+    geometry_timer.stop();
     result.stats.node_count = total_nodes;
     result.stats.speckles_removed = total_speckles;
+    result.stats.stage_ms = stage_ms;
     const auto end_time = std::chrono::steady_clock::now();
     result.stats.elapsed_ms =
         std::chrono::duration<double, std::milli>(end_time - start_time).count();

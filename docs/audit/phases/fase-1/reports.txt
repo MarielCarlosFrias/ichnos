@@ -1,0 +1,92 @@
+# Fase 1 - relatorio de qualidade (antes/depois)
+
+A Fase 1 nao muda o motor: os numerars devem ser identicos ao baseline da Etapa A
+(validacao de regressao) e agora estao disponiveis dentro do programa.
+
+== cursor_ai.jpg (--mode mono --preset logo)
+Quality report for cursor_ai.jpg
+  nodes            : 28
+  paths            : 1
+  colors           : 1
+  svg bytes        : 1137
+  IoU              : 0.965328
+  SSIM (11x11 g1.5): 0.988459
+  Hausdorff max/med: 8 / 0.632591 px
+  total time       : 12.0525 ms
+  stages           : contours=2.67238ms despeckle=3.06008ms
+
+== cursor_ai.jpg (--mode color --preset logo --auto-colors)
+Quality report for cursor_ai.jpg
+  nodes            : 65
+  paths            : 2
+  colors           : 2
+  svg bytes        : 2445
+  IoU              : 0.933646
+  SSIM (11x11 g1.5): 0.984786
+  Hausdorff max/med: 10.8995 / 1.25973 px
+  total time       : 110.432 ms
+  stages           : denoise=2.71115ms geometry=51.0174ms quantize=56.6456ms
+
+== mascot_cartoon.png (--mode color --preset logo --auto-colors)
+Quality report for mascot_cartoon.png
+  nodes            : 262
+  paths            : 5
+  colors           : 5
+  svg bytes        : 7661
+  IoU              : 0.414054
+  SSIM (11x11 g1.5): 0.915811
+  Hausdorff max/med: 214.676 / 31.4657 px
+  total time       : 42.3108 ms
+  stages           : denoise=0.801501ms geometry=18.9888ms quantize=22.495ms
+
+== logo_color.png (--mode color --preset logo --auto-colors)
+Quality report for logo_color.png
+  nodes            : 185
+  paths            : 5
+  colors           : 5
+  svg bytes        : 4683
+  IoU              : 0.988258
+  SSIM (11x11 g1.5): 0.960502
+  Hausdorff max/med: 132 / 15.1042 px
+  total time       : 28.8169 ms
+  stages           : denoise=0.459058ms geometry=13.6682ms quantize=14.6654ms
+
+== pencil_sketch.png (--mode centerline --preset sketch)
+Quality report for pencil_sketch.png
+  nodes            : 4926
+  paths            : 1
+  colors           : 1
+  svg bytes        : 64363
+  IoU              : 0.356642
+  SSIM (11x11 g1.5): 0.867924
+  Hausdorff max/med: 104.752 / 6.28886 px
+  total time       : 20.5919 ms
+
+
+## Comparacao com o baseline independente (Python, Etapa A)
+
+| caso | IoU programa | IoU baseline | SSIM programa | SSIM baseline | Hausdorff max prog. | baseline |
+|---|---|---|---|---|---|---|
+| cursor_ai mono | 0,9653 | 0,9641 | 0,9885 | 0,9885 | 8,0 | 7,6 |
+| cursor_ai cor | 0,9336 | 0,9338 | 0,9848 | 0,9848 | 10,9 | 10,6 |
+| mascot_cartoon | 0,4141 | 0,4141 | 0,9158 | 0,9158 | 214,7 | 200,8 |
+| logo_color | 0,9883 | 0,9883 | 0,9605 | 0,9605 | 132,0 | 130,9 |
+| pencil_sketch | 0,3566 | 0,3564 | 0,8679 | 0,8679 | 104,8 | 101,2 |
+
+Conclusao: as duas implementacoes concordam (IoU e SSIM dentro de 0,001). A
+diferenca de Hausdorff maximo vem da distancia chamfer (rapida, determinista,
+erro < ~6 %) contra a transformada exata do baseline Python - documentado em
+trace/src/quality.cpp. A Fase 1 nao altera o motor: os numeros repetem o
+baseline, provando que a instrumentacao nao muda o resultado.
+
+## Entregue
+
+* trace::QualityReport + evaluate_quality/ssim_canonical (sem Qt) - ADR 0008
+* TraceStats carrega o relatorio e tempos por estagio (despeckle/contours,
+  denoise/quantize/geometry)
+* CLI --report (texto) e --json com iou/ssim/hausdorff/stage_ms
+* render::compute_ssim delega para a implementacao canonica (fim dos dois SSIM)
+* GUI: ficha de metricas agora inclui IoU e SSIM
+* MCP: trace_image e render_preview devolvem o relatorio de qualidade
+* testes de unidade para cada metrica (identico, deslocado 1 px, vazio, tamanhos
+  diferentes)

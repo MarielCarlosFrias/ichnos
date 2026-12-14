@@ -19,6 +19,7 @@
 
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 
 namespace ichnos::mcp {
@@ -805,12 +806,28 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
     if (!tr) {
         return make_error_payload(QString::fromStdString(tr.error().message));
     }
+    // Quality report: render at the source resolution and compare (ADR 0008).
+    QJsonObject quality;
+    auto ren_res = render::render_document(tr->document, img_res->width(), img_res->height(),
+                                           core::Color::white());
+    if (ren_res) {
+        trace_reference_ = std::move(*img_res);
+        const trace::QualityReport rep = trace::evaluate_quality(trace_reference_, *ren_res);
+        quality["iou"] = rep.iou;
+        quality["ssim"] = rep.ssim;
+        quality["hausdorff_max_px"] = rep.max_error_px;
+        quality["hausdorff_mean_px"] = rep.mean_error_px;
+    }
     doc_ = std::move(tr->document);
     history_.clear();
-    return make_tool_result({{"ok", true},
-                             {"nodes", static_cast<qint64>(tr->stats.node_count)},
-                             {"colors", static_cast<qint64>(tr->stats.color_count)},
-                             {"paths", static_cast<qint64>(tr->stats.path_count)}});
+    QJsonObject payload{{"ok", true},
+                        {"nodes", static_cast<qint64>(tr->stats.node_count)},
+                        {"colors", static_cast<qint64>(tr->stats.color_count)},
+                        {"paths", static_cast<qint64>(tr->stats.path_count)}};
+    if (!quality.isEmpty()) {
+        payload["quality"] = quality;
+    }
+    return make_tool_result(payload);
 }
 
 QJsonObject McpServer::tool_get_document(const QJsonObject& /*args*/) {
@@ -842,6 +859,14 @@ QJsonObject McpServer::tool_render_preview(const QJsonObject& args) {
     }
 
     QJsonObject res;
+    if (!trace_reference_.empty() && trace_reference_.width() == img_res->width() &&
+        trace_reference_.height() == img_res->height()) {
+        const trace::QualityReport rep = trace::evaluate_quality(trace_reference_, *img_res);
+        res["iou"] = rep.iou;
+        res["ssim"] = rep.ssim;
+        res["hausdorff_max_px"] = rep.max_error_px;
+        res["hausdorff_mean_px"] = rep.mean_error_px;
+    }
     QJsonArray content;
     content.append(QJsonObject{{"type", "image"},
                                {"data", QString::fromLatin1(png_bytes.toBase64())},

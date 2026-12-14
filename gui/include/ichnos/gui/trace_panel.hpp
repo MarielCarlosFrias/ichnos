@@ -17,6 +17,7 @@
 
 #include "ichnos/core/document.hpp"
 #include "ichnos/trace/image.hpp"
+#include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 
 namespace ichnos::gui {
@@ -74,7 +75,8 @@ signals:
     void worker_done(std::uint64_t job_id, bool ok, QString error_msg,
                      std::shared_ptr<ichnos::trace::TraceResult> result,
                      std::shared_ptr<ichnos::trace::ImageBuffer> rendered,
-                     std::size_t svg_bytes);
+                     std::size_t svg_bytes,
+                     std::shared_ptr<ichnos::trace::QualityReport> quality);
 
 private:
     std::optional<trace::ImageBuffer> full_image_;
@@ -118,7 +120,8 @@ private:
     void cancel_worker();
     void on_worker_done(std::uint64_t job_id, bool ok, const QString& error_msg,
                         std::shared_ptr<trace::TraceResult> result,
-                        std::shared_ptr<trace::ImageBuffer> rendered, std::size_t svg_bytes);
+                        std::shared_ptr<trace::ImageBuffer> rendered, std::size_t svg_bytes,
+                        std::shared_ptr<trace::QualityReport> quality);
 };
 
 }  // namespace ichnos::gui

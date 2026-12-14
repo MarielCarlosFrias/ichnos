@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "ichnos/render/render.hpp"
+#include "ichnos/trace/quality.hpp"
 #include "ichnos/svg/svg_io.hpp"
 
 namespace ichnos::gui {
@@ -433,7 +434,7 @@ void TracePanel::schedule_trace(bool low_res) {
             [this, job_id](double p) { emit worker_progress(job_id, p); });
         if (!trace_res) {
             emit worker_done(job_id, false, QString::fromStdString(trace_res.error().message),
-                             nullptr, nullptr, 0);
+                             nullptr, nullptr, 0, nullptr);
             return;
         }
 
@@ -442,20 +443,34 @@ void TracePanel::schedule_trace(bool low_res) {
         auto ren_res = render::render_document(trace_res->document, 0, 0, core::Color::white());
         if (!ren_res) {
             emit worker_done(job_id, false, QString::fromStdString(ren_res.error().message),
-                             nullptr, nullptr, 0);
+                             nullptr, nullptr, 0, nullptr);
             return;
         }
 
         auto res_ptr = std::make_shared<trace::TraceResult>(std::move(*trace_res));
         auto ren_ptr = std::make_shared<trace::ImageBuffer>(std::move(*ren_res));
-        emit worker_done(job_id, true, {}, std::move(res_ptr), std::move(ren_ptr), svg_bytes);
+        // Quality report (IoU / SSIM / Hausdorff) so the panel can show numbers.
+        trace::QualityReport quality;
+        if (img_copy.width() == ren_ptr->width() && img_copy.height() == ren_ptr->height()) {
+            quality = trace::evaluate_quality(img_copy, *ren_ptr);
+        }
+        quality.node_count = res_ptr->stats.node_count;
+        quality.path_count = res_ptr->stats.path_count;
+        quality.color_count = res_ptr->stats.color_count;
+        quality.svg_bytes = svg_bytes;
+        quality.total_ms = res_ptr->stats.elapsed_ms;
+        quality.stage_ms = res_ptr->stats.stage_ms;
+        auto qual_ptr = std::make_shared<trace::QualityReport>(std::move(quality));
+        emit worker_done(job_id, true, {}, std::move(res_ptr), std::move(ren_ptr), svg_bytes,
+                         qual_ptr);
     });
 }
 
 void TracePanel::on_worker_done(std::uint64_t job_id, bool ok, const QString& error_msg,
                                 std::shared_ptr<trace::TraceResult> result,
                                 std::shared_ptr<trace::ImageBuffer> rendered,
-                                std::size_t svg_bytes) {
+                                std::size_t svg_bytes,
+                                std::shared_ptr<trace::QualityReport> quality) {
     if (job_id != active_job_id_.load(std::memory_order_acquire)) {
         return;
     }
@@ -475,10 +490,19 @@ void TracePanel::on_worker_done(std::uint64_t job_id, bool ok, const QString& er
     apply_btn_->setEnabled(true);
 
     const double kb = static_cast<double>(svg_bytes) / 1024.0;
-    metrics_label_->setText(tr("Nodes: %1 | Colors: %2 | Size: %3 KB")
-                                .arg(result->stats.node_count)
-                                .arg(result->stats.color_count)
-                                .arg(kb, 0, 'f', 1));
+    if (quality) {
+        metrics_label_->setText(tr("Nodes: %1 | Colors: %2 | Size: %3 KB | IoU: %4 | SSIM: %5")
+                                    .arg(result->stats.node_count)
+                                    .arg(result->stats.color_count)
+                                    .arg(kb, 0, 'f', 1)
+                                    .arg(quality->iou, 0, 'f', 3)
+                                    .arg(quality->ssim, 0, 'f', 3));
+    } else {
+        metrics_label_->setText(tr("Nodes: %1 | Colors: %2 | Size: %3 KB")
+                                    .arg(result->stats.node_count)
+                                    .arg(result->stats.color_count)
+                                    .arg(kb, 0, 'f', 1));
+    }
     emit trace_finished(result->stats.node_count, result->stats.color_count, svg_bytes);
 }
 

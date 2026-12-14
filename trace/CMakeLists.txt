@@ -5,6 +5,7 @@ add_library(ichnos-trace STATIC
     src/pixel_art.cpp
     src/centerline.cpp
     src/trace.cpp
+    src/quality.cpp
 )
 
 add_library(Ichnos::Trace ALIAS ichnos-trace)

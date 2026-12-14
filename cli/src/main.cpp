@@ -12,6 +12,7 @@
 #include "ichnos/core/document.hpp"
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 
 namespace {
@@ -345,16 +346,21 @@ int run_trace(const CliTraceConfig& cfg) {
         return 1;
     }
 
-    double ssim = -1.0;
-    if (cfg.metrics) {
+    ichnos::trace::QualityReport quality;
+    bool have_quality = false;
+    if (cfg.metrics || cfg.report) {
         auto ren_res = ichnos::render::render_document(
             trace_res->document, img_res->width(), img_res->height(),
             ichnos::core::Color::white());
         if (ren_res) {
-            auto ssim_res = ichnos::render::compute_ssim(*img_res, *ren_res);
-            if (ssim_res) {
-                ssim = *ssim_res;
-            }
+            quality = ichnos::trace::evaluate_quality(*img_res, *ren_res);
+            quality.node_count = trace_res->stats.node_count;
+            quality.path_count = trace_res->stats.path_count;
+            quality.color_count = trace_res->stats.color_count;
+            quality.svg_bytes = svg_res->size();
+            quality.total_ms = trace_res->stats.elapsed_ms;
+            quality.stage_ms = trace_res->stats.stage_ms;
+            have_quality = true;
         }
     }
 
@@ -365,16 +371,49 @@ int run_trace(const CliTraceConfig& cfg) {
                   << ",\"colors\":" << trace_res->stats.color_count
                   << ",\"svg_bytes\":" << svg_res->size()
                   << ",\"elapsed_ms\":" << trace_res->stats.elapsed_ms;
-        if (ssim >= 0.0) {
-            std::cout << ",\"ssim\":" << ssim;
+        if (have_quality) {
+            std::cout << ",\"iou\":" << quality.iou
+                      << ",\"ssim\":" << quality.ssim
+                      << ",\"hausdorff_max_px\":" << quality.max_error_px
+                      << ",\"hausdorff_mean_px\":" << quality.mean_error_px;
+            if (!quality.stage_ms.empty()) {
+                std::cout << ",\"stage_ms\":{";
+                bool first_stage = true;
+                for (const auto& [name, ms] : quality.stage_ms) {
+                    if (!first_stage) {
+                        std::cout << ",";
+                    }
+                    first_stage = false;
+                    std::cout << "\"" << name << "\":" << ms;
+                }
+                std::cout << "}";
+            }
         }
         std::cout << "}\n";
+    } else if (cfg.report && have_quality) {
+        std::cout << "Quality report for " << cfg.input.filename().string() << "\n"
+                  << "  nodes            : " << quality.node_count << "\n"
+                  << "  paths            : " << quality.path_count << "\n"
+                  << "  colors           : " << quality.color_count << "\n"
+                  << "  svg bytes        : " << quality.svg_bytes << "\n"
+                  << "  IoU              : " << quality.iou << "\n"
+                  << "  SSIM (11x11 g1.5): " << quality.ssim << "\n"
+                  << "  Hausdorff max/med: " << quality.max_error_px << " / "
+                  << quality.mean_error_px << " px\n"
+                  << "  total time       : " << quality.total_ms << " ms\n";
+        if (!quality.stage_ms.empty()) {
+            std::cout << "  stages           :";
+            for (const auto& [name, ms] : quality.stage_ms) {
+                std::cout << " " << name << "=" << ms << "ms";
+            }
+            std::cout << "\n";
+        }
     } else {
         std::cout << "Traced " << cfg.input.filename().string() << " -> " << cfg.output.string()
                   << " (" << trace_res->stats.node_count << " nodes, "
                   << trace_res->stats.color_count << " colors, " << svg_res->size() << " bytes";
-        if (ssim >= 0.0) {
-            std::cout << ", SSIM=" << ssim;
+        if (have_quality) {
+            std::cout << ", IoU=" << quality.iou << ", SSIM=" << quality.ssim;
         }
         std::cout << ", " << trace_res->stats.elapsed_ms << " ms)\n";
     }

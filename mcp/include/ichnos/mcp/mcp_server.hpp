@@ -7,6 +7,8 @@
 
 #include "ichnos/core/command.hpp"
 #include "ichnos/core/document.hpp"
+#include "ichnos/trace/image.hpp"
+#include "ichnos/trace/trace.hpp"
 
 namespace ichnos::mcp {
 
@@ -28,6 +30,7 @@ public:
 
 private:
     core::Document doc_;
+    trace::ImageBuffer trace_reference_;  ///< Source raster of the last trace (quality reports).
     core::CommandHistory history_;
 
     [[nodiscard]] QJsonObject dispatch_tool(const QString& name, const QJsonObject& args);

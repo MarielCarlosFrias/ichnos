@@ -4,11 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 
 #include "ichnos/core/document.hpp"
 #include "ichnos/core/error.hpp"
 #include "ichnos/core/types.hpp"
 #include "ichnos/trace/image.hpp"
+#include "ichnos/trace/quality.hpp"
 
 namespace ichnos::trace {
 
@@ -68,6 +70,8 @@ struct TraceStats {
     std::size_t color_count{0};
     std::size_t speckles_removed{0};
     double elapsed_ms{0.0};
+    std::map<std::string, double> stage_ms;  ///< Per-stage timings ("denoise", "quantize", ...).
+    QualityReport quality;                   ///< Filled when the caller evaluates against the source.
 };
 
 struct TraceResult {

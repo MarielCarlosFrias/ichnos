@@ -1,5 +1,7 @@
 #include "ichnos/render/render.hpp"
 
+#include "ichnos/trace/quality.hpp"
+
 #include <QBrush>
 #include <QColor>
 #include <QImage>
@@ -340,64 +342,9 @@ core::Expected<double> compute_ssim(const trace::ImageBuffer& reference,
         return core::Unexpected(
             core::Error{core::ErrorCode::InvalidArgument, "Images must have identical dimensions"});
     }
-
-    const std::uint32_t w = reference.width();
-    const std::uint32_t h = reference.height();
-    const std::vector<std::uint8_t> lum_a = reference.to_luminance();
-    const std::vector<std::uint8_t> lum_b = candidate.to_luminance();
-
-    constexpr double kC1 = 6.5025;    // (0.01 * 255)^2
-    constexpr double kC2 = 58.5225;   // (0.03 * 255)^2
-
-    const std::uint32_t win = std::min<std::uint32_t>(8U, std::min(w, h));
-    const std::uint32_t step = std::max<std::uint32_t>(1U, win / 2U);
-
-    double sum_ssim = 0.0;
-    std::size_t blocks = 0;
-
-    for (std::uint32_t y = 0; y + win <= h; y += step) {
-        for (std::uint32_t x = 0; x + win <= w; x += step) {
-            const double n = static_cast<double>(win * win);
-            double sum_a = 0.0;
-            double sum_b = 0.0;
-            for (std::uint32_t dy = 0; dy < win; ++dy) {
-                for (std::uint32_t dx = 0; dx < win; ++dx) {
-                    const std::size_t idx = static_cast<std::size_t>(y + dy) * w + (x + dx);
-                    sum_a += static_cast<double>(lum_a[idx]);
-                    sum_b += static_cast<double>(lum_b[idx]);
-                }
-            }
-            const double mu_a = sum_a / n;
-            const double mu_b = sum_b / n;
-
-            double var_a = 0.0;
-            double var_b = 0.0;
-            double cov_ab = 0.0;
-            for (std::uint32_t dy = 0; dy < win; ++dy) {
-                for (std::uint32_t dx = 0; dx < win; ++dx) {
-                    const std::size_t idx = static_cast<std::size_t>(y + dy) * w + (x + dx);
-                    const double da = static_cast<double>(lum_a[idx]) - mu_a;
-                    const double db = static_cast<double>(lum_b[idx]) - mu_b;
-                    var_a += da * da;
-                    var_b += db * db;
-                    cov_ab += da * db;
-                }
-            }
-            var_a /= n;
-            var_b /= n;
-            cov_ab /= n;
-
-            const double num = (2.0 * mu_a * mu_b + kC1) * (2.0 * cov_ab + kC2);
-            const double den = (mu_a * mu_a + mu_b * mu_b + kC1) * (var_a + var_b + kC2);
-            sum_ssim += (den > 1e-12) ? (num / den) : 1.0;
-            ++blocks;
-        }
-    }
-
-    if (blocks == 0) {
-        return 1.0;
-    }
-    return std::clamp(sum_ssim / static_cast<double>(blocks), 0.0, 1.0);
+    // Canonical definition lives in trace::ssim_canonical (ADR 0008): Gaussian
+    // 11x11, sigma 1.5. This overload exists for API compatibility.
+    return trace::ssim_canonical(reference, candidate);
 }
 
 }  // namespace ichnos::render
