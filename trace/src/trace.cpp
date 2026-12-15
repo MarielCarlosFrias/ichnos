@@ -504,7 +504,7 @@ namespace {
     if (options.detect_primitives) {
         if (const auto prim = geom::detect_primitive(ring, budget)) {
             core::PathData prim_path = primitive_to_path(*prim);
-            if (path_deviation(prim_path, ring, budget) <= budget) {
+            if (path_deviation(prim_path, ring, budget) <= budget * 0.75) {
                 nodes_out = prim_path.node_count();
                 return prim_path;
             }
@@ -522,8 +522,7 @@ namespace {
     bool found_qualified = false;
     bool have_fallback = false;
     for (const double eps : candidates) {
-        const auto simplified =
-            geom::snap_near_axis_corners(geom::simplify_rdp(ring, eps, true), 3.0);
+        const auto simplified = geom::simplify_rdp(ring, eps, true);
         if (simplified.size() < 3) {
             continue;
         }

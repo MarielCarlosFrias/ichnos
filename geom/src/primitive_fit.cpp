@@ -84,6 +84,30 @@ std::optional<DetectedPrimitive> detect_primitive(const std::vector<core::Point>
             rx = r;
             ry = r;
         }
+        // Refine radii by second moments: for points distributed around the
+        // ellipse, E[(x-cx)^2] = rx^2/2. Bbox extremes overestimate radii by
+        // up to ~1 px on raster contours, which pushed the emitted ellipse
+        // outside the deviation budget for clean discs.
+        {
+            double mx2 = 0.0;
+            double my2 = 0.0;
+            for (const auto& pt : closed_poly) {
+                mx2 += (pt.x - cx) * (pt.x - cx);
+                my2 += (pt.y - cy) * (pt.y - cy);
+            }
+            const double n = static_cast<double>(closed_poly.size());
+            const double refine_x = std::sqrt(2.0 * mx2 / n);
+            const double refine_y = std::sqrt(2.0 * my2 / n);
+            if (refine_x > 1e-6 && refine_y > 1e-6) {
+                rx = refine_x;
+                ry = refine_y;
+                if (std::abs(rx - ry) <= std::max(1.0, max_error * 0.5)) {
+                    const double r = (rx + ry) * 0.5;
+                    rx = r;
+                    ry = r;
+                }
+            }
+        }
 
         double max_ell_err = 0.0;
         for (const auto& pt : closed_poly) {
