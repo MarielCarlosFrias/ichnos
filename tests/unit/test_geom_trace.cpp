@@ -500,6 +500,166 @@ TEST_CASE("Noisy circle fit stays within radial tolerance") {
     }
 }
 
+void collect_paths(const Document& doc, ObjectId id, std::vector<PathData>& out) {
+    const SceneObject* obj = doc.find_object(id);
+    if (obj == nullptr) {
+        return;
+    }
+    if (const auto* path = std::get_if<PathData>(&obj->geometry)) {
+        out.push_back(*path);
+    }
+    if (const auto* grp = std::get_if<GroupGeometry>(&obj->geometry)) {
+        for (const ObjectId child : grp->children) {
+            collect_paths(doc, child, out);
+        }
+    }
+}
+
+[[nodiscard]] std::vector<PathData> all_document_paths(const Document& doc) {
+    std::vector<PathData> out;
+    collect_paths(doc, doc.root_id(), out);
+    return out;
+}
+
+TEST_CASE("Clean disc traces as a 4-cubic ellipse primitive") {
+    auto img_res = ImageBuffer::create(64, 64, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const double dx = static_cast<double>(x) - 32.0;
+            const double dy = static_cast<double>(y) - 32.0;
+            if (dx * dx + dy * dy <= 18.0 * 18.0) {
+                img.set_pixel(x, y, Color::black());
+            }
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto paths = all_document_paths(traced->document);
+    REQUIRE(paths.size() == 1);
+    std::size_t cubics = 0;
+    std::size_t lines = 0;
+    for (const auto& seg : paths[0].segments()) {
+        if (seg.command == PathCommand::CubicTo) {
+            ++cubics;
+        } else if (seg.command == PathCommand::LineTo) {
+            ++lines;
+        }
+    }
+    CHECK(cubics == 4);
+    CHECK(lines == 0);
+}
+
+TEST_CASE("Clean rectangle traces as a 4-line rect primitive") {
+    auto img_res = ImageBuffer::create(64, 64, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (std::uint32_t y = 12; y < 52; ++y) {
+        for (std::uint32_t x = 12; x < 52; ++x) {
+            img.set_pixel(x, y, Color::black());
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto paths = all_document_paths(traced->document);
+    REQUIRE(paths.size() == 1);
+    std::size_t cubics = 0;
+    std::size_t lines = 0;
+    for (const auto& seg : paths[0].segments()) {
+        if (seg.command == PathCommand::CubicTo) {
+            ++cubics;
+        } else if (seg.command == PathCommand::LineTo) {
+            ++lines;
+        }
+    }
+    // MoveTo + 3 LineTo + Close (the 4th edge is the closing segment).
+    CHECK(lines == 3);
+    CHECK(cubics == 0);
+}
+
+TEST_CASE("Primitive disc is identical across shared layer boundary") {
+    // Fase-10 image: red square with blue disc. Canonical primitive emission
+    // must produce the same 4 cubics in the disc layer and inside the
+    // square's compound path (hole), bitwise.
+    auto img_res = ImageBuffer::create(64, 64, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (std::uint32_t y = 8; y < 56; ++y) {
+        for (std::uint32_t x = 8; x < 56; ++x) {
+            img.set_pixel(x, y, Color{220, 40, 40, 255});
+        }
+    }
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const double dx = static_cast<double>(x) - 32.0;
+            const double dy = static_cast<double>(y) - 32.0;
+            if (dx * dx + dy * dy <= 18.0 * 18.0) {
+                img.set_pixel(x, y, Color{30, 90, 220, 255});
+            }
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Color;
+    opts.max_colors = 4;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto paths = all_document_paths(traced->document);
+    REQUIRE(paths.size() == 2);
+    const PathData* disc = nullptr;
+    const PathData* square = nullptr;
+    for (const auto& p : paths) {
+        std::size_t cubics = 0;
+        for (const auto& seg : p.segments()) {
+            if (seg.command == PathCommand::CubicTo) {
+                ++cubics;
+            }
+        }
+        if (cubics == 4 && p.segments().size() == 6) {
+            disc = &p;
+        } else {
+            square = &p;
+        }
+    }
+    REQUIRE(disc != nullptr);
+    REQUIRE(square != nullptr);
+    // The disc's cubic sequence (incl. its MoveTo start) appears verbatim in
+    // the square's compound path.
+    const auto& dsegs = disc->segments();
+    const auto& ssegs = square->segments();
+    bool found = false;
+    for (std::size_t i = 0; i + dsegs.size() <= ssegs.size() && !found; ++i) {
+        found = true;
+        for (std::size_t k = 0; k < dsegs.size(); ++k) {
+            if (!(ssegs[i + k] == dsegs[k])) {
+                found = false;
+                break;
+            }
+        }
+    }
+    CHECK(found);
+}
+
+TEST_CASE("Tiny square traces without primitive misfire") {
+    auto img_res = ImageBuffer::create(16, 16, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (std::uint32_t y = 6; y < 9; ++y) {
+        for (std::uint32_t x = 6; x < 9; ++x) {
+            img.set_pixel(x, y, Color::black());
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    CHECK(traced->stats.path_count >= 1);
+}
+
 TEST_CASE("Closed circle fit has no self-intersection across budgets") {
     std::vector<Point> circle;
     for (int i = 0; i < 64; ++i) {

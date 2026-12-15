@@ -445,6 +445,36 @@ namespace {
     return worst;
 }
 
+// Canonical primitive -> path emission (spec §5.3.2): fixed start point and
+// winding independent of the ring's orientation, so both sides of a shared
+// layer boundary emit bitwise identical segments even when ring alignment
+// did not group them. RectGeometry corner radii are ignored (the detector
+// only returns sharp rects); the deviation gate in the caller protects us.
+[[nodiscard]] core::PathData primitive_to_path(const geom::DetectedPrimitive& prim) {
+    core::PathData path;
+    if (const auto* rect = std::get_if<core::RectGeometry>(&prim)) {
+        path.move_to({rect->x, rect->y});
+        path.line_to({rect->x + rect->width, rect->y});
+        path.line_to({rect->x + rect->width, rect->y + rect->height});
+        path.line_to({rect->x, rect->y + rect->height});
+    } else if (const auto* ell = std::get_if<core::EllipseGeometry>(&prim)) {
+        constexpr double kKappa = 0.5522847498307936;
+        const double kx = ell->rx * kKappa;
+        const double ky = ell->ry * kKappa;
+        const core::Point east{ell->cx + ell->rx, ell->cy};
+        const core::Point south{ell->cx, ell->cy + ell->ry};
+        const core::Point west{ell->cx - ell->rx, ell->cy};
+        const core::Point north{ell->cx, ell->cy - ell->ry};
+        path.move_to(east);
+        path.cubic_to({east.x, east.y + ky}, {south.x + kx, south.y}, south);
+        path.cubic_to({south.x - kx, south.y}, {west.x, west.y + ky}, west);
+        path.cubic_to({west.x, west.y - ky}, {north.x - kx, north.y}, north);
+        path.cubic_to({north.x + kx, north.y}, {east.x, east.y - ky}, east);
+    }
+    path.close();
+    return path;
+}
+
 // Fits one loop: relative despeckle, then the tolerance search. The result is
 // the candidate with the fewest nodes whose measured deviation stays within
 // the budget; if none qualifies, the most faithful candidate is returned.
@@ -469,6 +499,17 @@ namespace {
         dropped_out = true;
         return core::PathData{};
     }
+    // Clean rects/ellipses become exact primitives (4 lines / 4 cubics),
+    // still gated by the same measured-deviation budget as the Bézier search.
+    if (options.detect_primitives) {
+        if (const auto prim = geom::detect_primitive(ring, budget)) {
+            core::PathData prim_path = primitive_to_path(*prim);
+            if (path_deviation(prim_path, ring, budget) <= budget) {
+                nodes_out = prim_path.node_count();
+                return prim_path;
+            }
+        }
+    }
     // The RDP tolerance and the Bezier fit error share the budget: for each
     // candidate tolerance the fit gets the remainder, so their sum stays inside
     // the budget. The search then picks the largest tolerance (fewest nodes)
@@ -481,7 +522,8 @@ namespace {
     bool found_qualified = false;
     bool have_fallback = false;
     for (const double eps : candidates) {
-        const auto simplified = geom::simplify_rdp(ring, eps, true);
+        const auto simplified =
+            geom::snap_near_axis_corners(geom::simplify_rdp(ring, eps, true), 3.0);
         if (simplified.size() < 3) {
             continue;
         }
