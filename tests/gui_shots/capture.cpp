@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QCheckBox>
 #include <QPushButton>
 #include <QTimer>
 #include <QWidget>
@@ -60,6 +61,17 @@ int main(int argc, char** argv) {
     shot(&win, out_dir + "/02-vectorize-workspace.png");
 
     // 3. Apply to editor (simulate the Apply button)
+    // Difference mode and palette chips (phase 6 features)
+    for (QCheckBox* cb : win.findChildren<QCheckBox*>()) {
+        if (cb->text().contains("difference")) { cb->setChecked(true); }
+    }
+    pump(300);
+    shot(&win, out_dir + "/02b-vectorize-difference.png");
+    for (QCheckBox* cb : win.findChildren<QCheckBox*>()) {
+        if (cb->text().contains("difference")) { cb->setChecked(false); }
+    }
+    pump(200);
+
     if (QPushButton* apply = find_button(&win, "Apply to Editor")) {
         apply->click();
         pump(500);

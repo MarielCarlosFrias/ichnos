@@ -2,6 +2,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
 #include <QProgressBar>
@@ -102,6 +103,10 @@ private:
     QCheckBox* invert_cb_{nullptr};
     QCheckBox* scale2x_cb_{nullptr};
     QProgressBar* progress_bar_{nullptr};
+    QHBoxLayout* chips_row_{nullptr};
+    QCheckBox* diff_check_{nullptr};
+    QImage diff_image_;
+    QImage after_image_;
     QLabel* metrics_label_{nullptr};
     QPushButton* cancel_btn_{nullptr};
     QPushButton* apply_btn_{nullptr};
@@ -116,6 +121,8 @@ private:
 
     [[nodiscard]] trace::TraceOptions current_options() const noexcept;
     void update_mode_controls();
+    void populate_palette_chips(const QVector<QPair<QColor, QString>>& palette);
+    void update_preview_mode();
     void schedule_trace(bool low_res);
     void cancel_worker();
     void on_worker_done(std::uint64_t job_id, bool ok, const QString& error_msg,

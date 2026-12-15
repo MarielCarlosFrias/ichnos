@@ -4,6 +4,7 @@
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -124,6 +125,69 @@ void BeforeAfterPreview::mouseMoveEvent(QMouseEvent* event) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Difference mode and palette chips for the vectorization panel.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Amplified absolute difference between the source raster and the traced
+// render, as a grayscale image (4x amplification, clipped).
+[[nodiscard]] QImage difference_image(const QImage& before, const QImage& after) {
+    if (before.isNull() || after.isNull() || before.size() != after.size()) {
+        return {};
+    }
+    const int w = before.width();
+    const int h = before.height();
+    QImage diff(w, h, QImage::Format_Grayscale8);
+    for (int y = 0; y < h; ++y) {
+        const auto* a = reinterpret_cast<const QRgb*>(before.constScanLine(y));
+        const auto* b = reinterpret_cast<const QRgb*>(after.constScanLine(y));
+        auto* out = diff.scanLine(y);
+        for (int x = 0; x < w; ++x) {
+            const int dr = std::abs(qRed(a[x]) - qRed(b[x]));
+            const int dg = std::abs(qGreen(a[x]) - qGreen(b[x]));
+            const int db = std::abs(qBlue(a[x]) - qBlue(b[x]));
+            out[x] = static_cast<uchar>(std::min(255, std::max({dr, dg, db}) * 4));
+        }
+    }
+    return diff;
+}
+
+// The palette actually emitted, read back from the traced document: one entry
+// per colour group with its hex value.
+[[nodiscard]] QVector<QPair<QColor, QString>> emitted_palette(const core::Document& doc) {
+    QVector<QPair<QColor, QString>> palette;
+    const auto* root = doc.find_object(doc.root_id());
+    if (root == nullptr) {
+        return palette;
+    }
+    const auto* grp = std::get_if<core::GroupGeometry>(&root->geometry);
+    if (grp == nullptr) {
+        return palette;
+    }
+    for (const core::ObjectId gid : grp->children) {
+        const auto* group = doc.find_object(gid);
+        if (group == nullptr || !group->is_group()) {
+            continue;
+        }
+        const auto& children = std::get<core::GroupGeometry>(group->geometry).children;
+        if (children.empty()) {
+            continue;
+        }
+        const auto* child = doc.find_object(children.front());
+        if (child == nullptr || !std::holds_alternative<core::Color>(child->style.fill)) {
+            continue;
+        }
+        const auto& color = std::get<core::Color>(child->style.fill);
+        palette.append({QColor(color.r, color.g, color.b),
+                        QString::fromStdString(color.to_hex())});
+    }
+    return palette;
+}
+
+}  // namespace
+
 TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     qRegisterMetaType<std::uint64_t>("std::uint64_t");
     qRegisterMetaType<std::shared_ptr<ichnos::trace::TraceResult>>(
@@ -228,6 +292,16 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
 
     metrics_label_ = new QLabel(tr("Nodes: — | Colors: — | Size: —"), this);
     layout->addWidget(metrics_label_);
+
+    chips_row_ = new QHBoxLayout();
+    chips_row_->setContentsMargins(0, 0, 0, 0);
+    chips_row_->setSpacing(4);
+    chips_row_->addWidget(new QLabel(tr("Palette:"), this));
+    chips_row_->addStretch();
+    layout->addLayout(chips_row_);
+
+    diff_check_ = new QCheckBox(tr("Show difference (x4)"), this);
+    form->addRow(QString(), diff_check_);
 
     auto* btn_row = new QHBoxLayout();
     cancel_btn_ = new QPushButton(tr("Cancel"), this);
@@ -338,6 +412,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     });
     connect(invert_cb_, &QCheckBox::toggled, this, [this]() { schedule_trace(false); });
     connect(scale2x_cb_, &QCheckBox::toggled, this, [this]() { schedule_trace(false); });
+    connect(diff_check_, &QCheckBox::toggled, this, [this]() { update_preview_mode(); });
 
     connect(cancel_btn_, &QPushButton::clicked, this, &TracePanel::cancel_worker);
     connect(apply_btn_, &QPushButton::clicked, this, [this]() {
@@ -433,6 +508,38 @@ trace::TraceOptions TracePanel::current_options() const noexcept {
     return opts;
 }
 
+void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& palette) {
+    while (chips_row_->count() > 2) {
+        auto* item = chips_row_->takeAt(2);
+        if (item->widget() != nullptr) {
+            item->widget()->deleteLater();
+        }
+        delete item;
+    }
+    if (palette.isEmpty()) {
+        return;
+    }
+    for (const auto& [color, hex] : palette) {
+        auto* chip = new QToolButton(this);
+        chip->setFixedSize(22, 22);
+        chip->setToolTip(hex);
+        chip->setAccessibleName(tr("Palette colour %1").arg(hex));
+        QPixmap px(14, 14);
+        px.fill(color);
+        chip->setIcon(QIcon(px));
+        chip->setIconSize(QSize(14, 14));
+        chips_row_->insertWidget(chips_row_->count() - 1, chip);
+    }
+}
+
+void TracePanel::update_preview_mode() {
+    if (diff_check_ != nullptr && diff_check_->isChecked() && !diff_image_.isNull()) {
+        preview_->set_images(source_qimage_, diff_image_);
+    } else {
+        preview_->set_images(source_qimage_, after_image_);
+    }
+}
+
 void TracePanel::cancel_worker() {
     cancel_flag_.store(true, std::memory_order_release);
     std::lock_guard<std::mutex> lock(thread_mutex_);
@@ -520,6 +627,11 @@ void TracePanel::on_worker_done(std::uint64_t job_id, bool ok, const QString& er
 
     latest_doc_ = std::move(result->document);
     preview_->set_images(source_qimage_, buffer_to_qimage(*rendered));
+    diff_image_ = difference_image(source_qimage_, buffer_to_qimage(*rendered));
+    after_image_ = buffer_to_qimage(*rendered);
+    if (latest_doc_.has_value()) {
+        populate_palette_chips(emitted_palette(*latest_doc_));
+    }
     apply_btn_->setEnabled(true);
 
     const double kb = static_cast<double>(svg_bytes) / 1024.0;

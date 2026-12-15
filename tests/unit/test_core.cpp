@@ -142,3 +142,32 @@ TEST_CASE("Document object management and CommandHistory undo/redo") {
 int main() {
     return ichnos::test::run_all();
 }
+
+TEST_CASE("SetFlagsCommand toggles visibility and lock and undoes") {
+    Document doc;
+    doc.set_dimensions(100.0, 100.0, {0.0, 0.0, 100.0, 100.0});
+    SceneObject obj;
+    obj.name = "flag_target";
+    obj.geometry = RectGeometry{10.0, 10.0, 20.0, 20.0};
+    auto add = doc.add_object(obj);
+    REQUIRE(add.has_value());
+    CommandHistory history;
+
+    CHECK(history.execute(doc, std::make_unique<SetFlagsCommand>(*add, false, true)));
+    const auto* after = doc.find_object(*add);
+    REQUIRE(after != nullptr);
+    CHECK(!after->visible);
+    CHECK(after->locked);
+
+    CHECK(history.undo(doc));
+    const auto* back = doc.find_object(*add);
+    REQUIRE(back != nullptr);
+    CHECK(back->visible);
+    CHECK(!back->locked);
+
+    CHECK(history.redo(doc));
+    const auto* again = doc.find_object(*add);
+    REQUIRE(again != nullptr);
+    CHECK(!again->visible);
+    CHECK(again->locked);
+}

@@ -1,6 +1,8 @@
 #include "ichnos/gui/main_window.hpp"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QDockWidget>
 #include <QStandardPaths>
 #include <QDragEnterEvent>
@@ -79,6 +81,62 @@ void MainWindow::offer_draft_recovery() {
     dirty_ = true;
     show_editor();
     hint_label_->setText(tr("Recovered unsaved draft"));
+}
+
+void MainWindow::on_copy_svg() {
+    auto svg_res = svg::write_svg(doc_);
+    if (!svg_res) {
+        QMessageBox::warning(this, tr("Copy Failed"), QString::fromStdString(svg_res.error().message));
+        return;
+    }
+    QGuiApplication::clipboard()->setText(QString::fromStdString(*svg_res));
+    hint_label_->setText(tr("SVG copied to the clipboard (%1 bytes)").arg(svg_res->size()));
+}
+
+void MainWindow::on_paste_svg() {
+    const QString text = QGuiApplication::clipboard()->text();
+    if (text.isEmpty()) {
+        hint_label_->setText(tr("The clipboard has no SVG text"));
+        return;
+    }
+    auto res = svg::parse_svg(text.toStdString());
+    if (!res) {
+        QMessageBox::warning(this, tr("Paste Failed"), QString::fromStdString(res.error().message));
+        return;
+    }
+    doc_ = std::move(res->document);
+    history_.clear();
+    current_path_.clear();
+    dirty_ = true;
+    show_editor();
+    sync_after_edit();
+    hint_label_->setText(tr("SVG pasted from the clipboard"));
+}
+
+void MainWindow::on_paste_image() {
+    const QImage image = QGuiApplication::clipboard()->image();
+    if (image.isNull()) {
+        hint_label_->setText(tr("The clipboard has no image"));
+        return;
+    }
+    const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
+    const int iw = rgba.width();
+    const int ih = rgba.height();
+    const auto w = static_cast<std::uint32_t>(iw);
+    const auto h = static_cast<std::uint32_t>(ih);
+    std::vector<std::uint8_t> buffer(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U);
+    for (std::uint32_t y = 0; y < h; ++y) {
+        std::memcpy(buffer.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4U,
+                    rgba.constScanLine(static_cast<int>(y)), static_cast<std::size_t>(w) * 4U);
+    }
+    auto buf_res = trace::ImageBuffer::from_rgba(w, h, std::move(buffer));
+    if (!buf_res) {
+        QMessageBox::warning(this, tr("Paste Failed"), QString::fromStdString(buf_res.error().message));
+        return;
+    }
+    right_tabs_->setCurrentWidget(trace_panel_);
+    trace_panel_->set_source_image(std::move(*buf_res));
+    hint_label_->setText(tr("Image pasted from the clipboard"));
 }
 
 void MainWindow::setup_ui() {
@@ -201,6 +259,14 @@ void MainWindow::setup_actions() {
     register_action(edit_menu->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::on_paste));
     register_action(edit_menu->addAction(tr("D&uplicate"), QKeySequence(Qt::CTRL | Qt::Key_D), this,
                                          &MainWindow::on_duplicate));
+    edit_menu->addSeparator();
+    register_action(edit_menu->addAction(tr("Copy &SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
+                                         this, &MainWindow::on_copy_svg));
+    register_action(edit_menu->addAction(tr("&Paste SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V),
+                                         this, &MainWindow::on_paste_svg));
+    register_action(edit_menu->addAction(tr("Paste &Image to Vectorize"),
+                                         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
+                                         this, &MainWindow::on_paste_image));
     edit_menu->addSeparator();
     act_delete_ = register_action(edit_menu->addAction(tr("&Delete Selected"),
                                                        QKeySequence::Delete, this,

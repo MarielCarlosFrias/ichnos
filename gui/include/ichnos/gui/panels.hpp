@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QWidget>
@@ -39,6 +40,7 @@ private:
     bool updating_{false};
 
     void populate_node(core::ObjectId id, QTreeWidgetItem* parent_item);
+    void show_context_menu(const QPoint& pos);
 };
 
 /// Inspector panel for editing fill, stroke, opacity, and position of the selected object.

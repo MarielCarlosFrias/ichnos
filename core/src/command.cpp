@@ -213,6 +213,32 @@ Expected<void> RenameObjectCommand::undo(Document& doc) {
     return {};
 }
 
+Expected<void> SetFlagsCommand::execute(Document& doc) {
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for SetFlagsCommand"});
+    }
+    if (!old_flags_.has_value()) {
+        old_flags_ = std::make_pair(obj->visible, obj->locked);
+    }
+    obj->visible = new_visible_;
+    obj->locked = new_locked_;
+    return {};
+}
+
+Expected<void> SetFlagsCommand::undo(Document& doc) {
+    if (!old_flags_.has_value()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "SetFlagsCommand was never executed"});
+    }
+    SceneObject* obj = doc.find_object_mut(target_id_);
+    if (obj == nullptr) {
+        return Unexpected(Error{ErrorCode::NotFound, "Object not found for SetFlagsCommand"});
+    }
+    obj->visible = old_flags_->first;
+    obj->locked = old_flags_->second;
+    return {};
+}
+
 Expected<void> CompoundCommand::execute(Document& doc) {
     std::size_t completed = 0;
     for (auto& step : steps_) {

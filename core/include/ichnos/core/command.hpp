@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ichnos/core/document.hpp"
@@ -170,6 +171,26 @@ private:
     ObjectId target_id_;
     std::string new_name_;
     std::optional<std::string> old_name_;
+};
+
+/// Toggles the visibility and lock flags of an existing object.
+class SetFlagsCommand final : public ICommand {
+public:
+    SetFlagsCommand(ObjectId id, bool visible, bool locked)
+        : target_id_(id), new_visible_(visible), new_locked_(locked) {}
+
+    [[nodiscard]] std::string description() const override {
+        return "Set object flags";
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    ObjectId target_id_;
+    bool new_visible_{true};
+    bool new_locked_{false};
+    std::optional<std::pair<bool, bool>> old_flags_;
 };
 
 /// Executes multiple sub-commands as a single atomic undoable step.

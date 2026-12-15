@@ -7,6 +7,7 @@
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -41,19 +42,76 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     layout->setSpacing(6);
 
     tree_ = new QTreeWidget(this);
-    tree_->setHeaderLabels({tr("Name"), tr("Type")});
+    tree_->setHeaderLabels({tr("State"), tr("Name"), tr("Type")});
     tree_->setAccessibleName(tr("Layers Tree"));
     tree_->setRootIsDecorated(true);
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    tree_->setColumnWidth(0, 44);
     layout->addWidget(tree_);
+
+    auto* hint = new QLabel(tr("Double-click to rename - right-click for visibility and lock."), this);
+    hint->setWordWrap(true);
+    hint->setStyleSheet("color:#6B7280;font-size:11px;");
+    layout->addWidget(hint);
 
     connect(tree_, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
                 if (updating_ || current == nullptr) {
                     return;
                 }
-                const auto raw_id = current->data(0, Qt::UserRole).toULongLong();
+                const auto raw_id = current->data(1, Qt::UserRole).toULongLong();
                 emit object_selected(core::ObjectId{raw_id});
             });
+
+    connect(tree_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
+        if (updating_ || item == nullptr || doc_ == nullptr || history_ == nullptr) {
+            return;
+        }
+        if (column != 0) {
+            return;
+        }
+        const core::ObjectId id{item->data(1, Qt::UserRole).toULongLong()};
+        const auto* obj = doc_->find_object(id);
+        if (obj == nullptr) {
+            return;
+        }
+        const bool wants_visible = (item->checkState(0) == Qt::Checked);
+        const bool wants_locked = item->data(0, Qt::UserRole + 1).toBool();
+        if (wants_visible == obj->visible && wants_locked == obj->locked) {
+            return;
+        }
+        auto cmd = std::make_unique<core::SetFlagsCommand>(id, wants_visible, wants_locked);
+        if (history_->execute(*doc_, std::move(cmd))) {
+            emit document_modified();
+        } else {
+            refresh();
+        }
+    });
+
+    connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int column) {
+        if (item == nullptr || column != 1) {
+            return;
+        }
+        const core::ObjectId id{item->data(1, Qt::UserRole).toULongLong()};
+        const auto* obj = doc_->find_object(id);
+        if (obj == nullptr) {
+            return;
+        }
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Rename Layer"),
+                                                   tr("Name:"), QLineEdit::Normal,
+                                                   QString::fromStdString(obj->name), &ok);
+        if (!ok || name.isEmpty()) {
+            return;
+        }
+        if (history_->execute(*doc_, std::make_unique<core::RenameObjectCommand>(
+                                         id, name.toStdString()))) {
+            emit document_modified();
+        }
+    });
+
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) { show_context_menu(pos); });
 }
 
 void LayersPanel::set_document(core::Document* doc, core::CommandHistory* history) {
@@ -85,9 +143,16 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
     }
     auto* item = new QTreeWidgetItem();
     const QString label = obj->name.empty() ? kind_label(obj->kind()) : QString::fromStdString(obj->name);
-    item->setText(0, label);
-    item->setText(1, kind_label(obj->kind()));
-    item->setData(0, Qt::UserRole, static_cast<qulonglong>(obj->id.value));
+    item->setText(1, label);
+    item->setText(2, kind_label(obj->kind()));
+    item->setData(1, Qt::UserRole, static_cast<qulonglong>(obj->id.value));
+    item->setData(0, Qt::UserRole + 1, obj->locked);
+    item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+    item->setCheckState(0, obj->visible ? Qt::Checked : Qt::Unchecked);
+    if (obj->locked) {
+        item->setText(0, QString::fromUtf8("\u25CF"));  // locked marker dot
+        item->setForeground(0, QBrush(QColor("#FBBF24")));
+    }
     if (parent_item != nullptr) {
         parent_item->addChild(item);
     } else {
@@ -100,6 +165,60 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
     }
 }
 
+void LayersPanel::show_context_menu(const QPoint& pos) {
+    QTreeWidgetItem* item = tree_->itemAt(pos);
+    if (item == nullptr || doc_ == nullptr || history_ == nullptr) {
+        return;
+    }
+    const core::ObjectId id{item->data(1, Qt::UserRole).toULongLong()};
+    const auto* obj = doc_->find_object(id);
+    if (obj == nullptr) {
+        return;
+    }
+    QMenu menu(this);
+    QAction* rename = menu.addAction(tr("Rename..."), QKeySequence(Qt::Key_F2));
+    QAction* duplicate = menu.addAction(tr("Duplicate"));
+    menu.addSeparator();
+    QAction* visibility = menu.addAction(obj->visible ? tr("Hide") : tr("Show"));
+    QAction* lock = menu.addAction(obj->locked ? tr("Unlock") : tr("Lock"));
+    menu.addSeparator();
+    QAction* remove = menu.addAction(tr("Delete"), QKeySequence::Delete);
+    QAction* chosen = menu.exec(tree_->viewport()->mapToGlobal(pos));
+    if (chosen == nullptr) {
+        return;
+    }
+    if (chosen == rename) {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Rename Layer"), tr("Name:"),
+                                                   QLineEdit::Normal,
+                                                   QString::fromStdString(obj->name), &ok);
+        if (ok && !name.isEmpty() &&
+            history_->execute(*doc_, std::make_unique<core::RenameObjectCommand>(
+                                         id, name.toStdString()))) {
+            emit document_modified();
+        }
+    } else if (chosen == duplicate) {
+        core::SceneObject copy = *obj;
+        copy.id = {};
+        copy.name += "_copy";
+        copy.transform = core::Transform::translation(16.0, 16.0).multiplied(copy.transform);
+        if (history_->execute(*doc_, std::make_unique<core::AddObjectCommand>(std::move(copy)))) {
+            emit document_modified();
+        }
+    } else if (chosen == visibility || chosen == lock) {
+        const bool new_visible = (chosen == visibility) ? !obj->visible : obj->visible;
+        const bool new_locked = (chosen == lock) ? !obj->locked : obj->locked;
+        if (history_->execute(*doc_, std::make_unique<core::SetFlagsCommand>(id, new_visible,
+                                                                             new_locked))) {
+            emit document_modified();
+        }
+    } else if (chosen == remove) {
+        if (history_->execute(*doc_, std::make_unique<core::DeleteObjectCommand>(id))) {
+            emit document_modified();
+        }
+    }
+}
+
 void LayersPanel::select_object(core::ObjectId id) {
     updating_ = true;
     if (!id.is_valid()) {
@@ -107,9 +226,9 @@ void LayersPanel::select_object(core::ObjectId id) {
         updating_ = false;
         return;
     }
-    QList<QTreeWidgetItem*> items = tree_->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive, 0);
+    QList<QTreeWidgetItem*> items = tree_->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive, 1);
     for (auto* item : items) {
-        if (item->data(0, Qt::UserRole).toULongLong() == id.value) {
+        if (item->data(1, Qt::UserRole).toULongLong() == id.value) {
             tree_->setCurrentItem(item);
             break;
         }

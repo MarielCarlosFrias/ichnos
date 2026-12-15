@@ -116,6 +116,9 @@ private:
     void on_copy();
     void on_paste();
     void on_duplicate();
+    void on_copy_svg();
+    void on_paste_svg();
+    void on_paste_image();
     void on_reorder(bool to_front);
     void on_insert_text();
 };
