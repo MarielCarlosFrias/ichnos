@@ -408,13 +408,18 @@ TEST_CASE("Short run with genuine corner is not merged away") {
         const double a = 2.0 * std::numbers::pi * static_cast<double>(i) / 24.0;
         ring.push_back({40.0 + 20.0 * std::cos(a), 40.0 + 20.0 * std::sin(a)});
     }
-    ring[6] = {40.0, 8.0};  // spike at top (was (40,20))
+    ring[6] = {40.0, 90.0};  // outward spike at bottom (was (40,60)); simple polygon
     BezierFitOptions opts;
     opts.max_error = 0.5;
     opts.corner_angle_deg = 55.0;
     auto path = fit_bezier(ring, true, opts);
     REQUIRE(path.has_value());
-    CHECK(corner_is_segment_endpoint(*path, {40.0, 8.0}));
+    CHECK(corner_is_segment_endpoint(*path, {40.0, 90.0}));
+    // The long arc run after the spike crosses the closing chord in both its
+    // plain and alpha-min fits, so the guard's split fallback fires here:
+    // its midpoint junction must not loop (tangent sign convention), and no
+    // run may cross the spike lines emitted earlier (full-history guard).
+    CHECK(!path_self_intersects(*path));
 }
 
 TEST_CASE("Near-collinear short run merges within tolerance") {

@@ -357,7 +357,18 @@ void merge_short_runs(const std::vector<Vec2>& pts, std::vector<std::size_t>& sp
     return pts;
 }
 
-[[nodiscard]] bool polyline_crosses(const std::vector<Vec2>& poly, Vec2 c, Vec2 d) {
+[[nodiscard]] bool polylines_cross(const std::vector<Vec2>& a, const std::vector<Vec2>& b) {
+    for (std::size_t i = 0; i + 1 < a.size(); ++i) {
+        for (std::size_t j = 0; j + 1 < b.size(); ++j) {
+            if (properly_cross(a[i], a[i + 1], b[j], b[j + 1])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool polyline_crosses_segment(const std::vector<Vec2>& poly, Vec2 c, Vec2 d) {
     for (std::size_t i = 0; i + 1 < poly.size(); ++i) {
         if (properly_cross(poly[i], poly[i + 1], c, d)) {
             return true;
@@ -366,29 +377,81 @@ void merge_short_runs(const std::vector<Vec2>& pts, std::vector<std::size_t>& sp
     return false;
 }
 
+[[nodiscard]] bool polyline_self_crosses(const std::vector<Vec2>& poly) {
+    for (std::size_t i = 0; i + 1 < poly.size(); ++i) {
+        for (std::size_t j = i + 2; j + 1 < poly.size(); ++j) {
+            if (properly_cross(poly[i], poly[i + 1], poly[j], poly[j + 1])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+struct GuardHistoryEntry {
+    std::vector<Vec2> poly;
+    double min_x{};
+    double min_y{};
+    double max_x{};
+    double max_y{};
+};
+
 struct RunGuardState {
     Vec2 cur{};
-    bool has_prev{false};
-    Vec2 prev_a{};
-    Vec2 prev_b{};
+    std::vector<GuardHistoryEntry> history;  // every previously emitted run
     bool closed{false};
     Vec2 closing_a{};
     Vec2 closing_b{};
 };
 
+// Coverage, honestly stated: a candidate run is rejected if it crosses (a)
+// itself (non-adjacent sampled sub-segments), (b) ANY previously emitted run
+// (bbox-prefiltered segment intersection), or (c) the closing chord (closed
+// contours). Runs are emitted in contour order, so (b) covers the seam wrap
+// (last run vs first) and non-adjacent middle-run crossings alike. The
+// ladder's last resort still emits the original buffer if every rung crosses.
 [[nodiscard]] bool candidate_crosses(const std::vector<Vec2>& poly, const RunGuardState& st) {
-    if (st.has_prev && polyline_crosses(poly, st.prev_a, st.prev_b)) {
+    if (poly.size() < 2) {
+        return false;
+    }
+    if (polyline_self_crosses(poly)) {
         return true;
     }
-    return st.closed && polyline_crosses(poly, st.closing_a, st.closing_b);
+    double min_x = poly[0].x;
+    double max_x = poly[0].x;
+    double min_y = poly[0].y;
+    double max_y = poly[0].y;
+    for (const Vec2& p : poly) {
+        min_x = std::min(min_x, p.x);
+        max_x = std::max(max_x, p.x);
+        min_y = std::min(min_y, p.y);
+        max_y = std::max(max_y, p.y);
+    }
+    for (const auto& entry : st.history) {
+        if (entry.max_x < min_x || entry.min_x > max_x || entry.max_y < min_y || entry.min_y > max_y) {
+            continue;
+        }
+        if (polylines_cross(poly, entry.poly)) {
+            return true;
+        }
+    }
+    return st.closed && polyline_crosses_segment(poly, st.closing_a, st.closing_b);
 }
 
 void append_buffer(core::PathData& out, const core::PathData& buf, RunGuardState& st, Vec2 start) {
     const std::vector<Vec2> poly = sample_path(buf, start);
     if (poly.size() >= 2) {
-        st.prev_a = poly[poly.size() - 2];
-        st.prev_b = poly.back();
-        st.has_prev = true;
+        GuardHistoryEntry entry;
+        entry.poly = poly;
+        entry.min_x = entry.max_x = poly[0].x;
+        entry.min_y = entry.max_y = poly[0].y;
+        for (const Vec2& p : poly) {
+            entry.min_x = std::min(entry.min_x, p.x);
+            entry.max_x = std::max(entry.max_x, p.x);
+            entry.min_y = std::min(entry.min_y, p.y);
+            entry.max_y = std::max(entry.max_y, p.y);
+        }
+        st.history.push_back(std::move(entry));
         st.cur = poly.back();
     }
     for (const auto& seg : buf.segments()) {
@@ -396,13 +459,15 @@ void append_buffer(core::PathData& out, const core::PathData& buf, RunGuardState
     }
 }
 
-// Fits one run into a buffer and appends it only if it does not cross the
-// previous segment or (closed contours) the closing chord — the fase-10 hole
-// mechanism. Fallback ladder: alpha-min refit, then split at the run midpoint,
-// then the original buffer. Early-exits on the first crossing found.
+// Fits one run into a buffer and appends it only if it passes the crossing
+// checks above — the fase-10 hole mechanism (cubic crossing the closing
+// chord) plus its neighbours. Fallback ladder: alpha-min refit, then split
+// at the run midpoint and emit each half through this same guarded path
+// (depth-capped), then (last resort) the original buffer. Early-exits on
+// the first crossing found.
 void emit_run_guarded(const std::vector<Vec2>& pts, std::size_t first, std::size_t last, Vec2 t_hat1,
                       Vec2 t_hat2, const BezierFitOptions& opts, RunGuardState& st,
-                      core::PathData& out) {
+                      core::PathData& out, int depth = 0) {
     core::PathData buf;
     fit_cubic_range(pts, first, last, t_hat1, t_hat2, opts, 0, buf);
     if (!candidate_crosses(sample_path(buf, st.cur), st)) {
@@ -415,16 +480,12 @@ void emit_run_guarded(const std::vector<Vec2>& pts, std::size_t first, std::size
         append_buffer(out, buf2, st, st.cur);
         return;
     }
-    if (last - first >= 4) {
+    if (depth < 4 && last - first >= 4) {
         const std::size_t mid = (first + last) / 2;
-        const Vec2 t_mid = normalize(pts[mid + 1] - pts[mid - 1]);
-        core::PathData buf3;
-        fit_cubic_range(pts, first, mid, t_hat1, t_mid, opts, 0, buf3);
-        fit_cubic_range(pts, mid, last, t_mid * -1.0, t_hat2, opts, 0, buf3);
-        if (!candidate_crosses(sample_path(buf3, st.cur), st)) {
-            append_buffer(out, buf3, st, st.cur);
-            return;
-        }
+        const Vec2 t_mid = normalize(pts[mid - 1] - pts[mid + 1]);  // backward, like every end-tangent
+        emit_run_guarded(pts, first, mid, t_hat1, t_mid, opts, st, out, depth + 1);
+        emit_run_guarded(pts, mid, last, t_mid * -1.0, t_hat2, opts, st, out, depth + 1);
+        return;
     }
     append_buffer(out, buf, st, st.cur);
 }
