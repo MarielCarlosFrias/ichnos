@@ -77,7 +77,8 @@ using Vec2 = core::Point;
 
 [[nodiscard]] std::array<Vec2, 4> generate_bezier(const std::vector<Vec2>& pts, std::size_t first,
                                                   std::size_t last, const std::vector<double>& u,
-                                                  Vec2 t_hat1, Vec2 t_hat2) {
+                                                  Vec2 t_hat1, Vec2 t_hat2,
+                                                  bool force_alpha_min = false) {
     const std::size_t n = last - first + 1;
     std::vector<std::array<Vec2, 2>> a_mat(n);
     for (std::size_t i = 0; i < n; ++i) {
@@ -120,7 +121,7 @@ using Vec2 = core::Point;
 
     const double seg_len = distance(pts[first], pts[last]);
     const double eps = 1e-6 * seg_len;
-    if (alpha_l < eps || alpha_r < eps) {
+    if (force_alpha_min || alpha_l < eps || alpha_r < eps) {
         const double dist = seg_len / 3.0;
         alpha_l = dist;
         alpha_r = dist;
@@ -172,7 +173,7 @@ struct MaxErrorResult {
 
 void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_t last,
                      Vec2 t_hat1, Vec2 t_hat2, const BezierFitOptions& opts, int depth,
-                     core::PathData& out) {
+                     core::PathData& out, bool force_alpha_min = false) {
     const std::size_t n = last - first + 1;
     if (n <= 1) {
         return;
@@ -208,7 +209,7 @@ void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_
     }
 
     std::vector<double> u = chord_length_parameterize(pts, first, last);
-    std::array<Vec2, 4> bez = generate_bezier(pts, first, last, u, t_hat1, t_hat2);
+    std::array<Vec2, 4> bez = generate_bezier(pts, first, last, u, t_hat1, t_hat2, force_alpha_min);
     MaxErrorResult err = compute_max_error(pts, first, last, bez, u);
 
     const double err_limit_sq = opts.max_error * opts.max_error;
@@ -222,7 +223,7 @@ void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_
     if (err.max_err_sq <= iter_limit_sq) {
         for (std::size_t it = 0; it < opts.max_iterations; ++it) {
             reparameterize(pts, first, last, u, bez);
-            bez = generate_bezier(pts, first, last, u, t_hat1, t_hat2);
+            bez = generate_bezier(pts, first, last, u, t_hat1, t_hat2, force_alpha_min);
             err = compute_max_error(pts, first, last, bez, u);
             if (err.max_err_sq <= err_limit_sq) {
                 out.cubic_to(bez[1], bez[2], bez[3]);
@@ -237,8 +238,9 @@ void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_
     }
 
     const Vec2 t_center = normalize(pts[err.split_point - 1] - pts[err.split_point + 1]);
-    fit_cubic_range(pts, first, err.split_point, t_hat1, t_center, opts, depth + 1, out);
-    fit_cubic_range(pts, err.split_point, last, t_center * -1.0, t_hat2, opts, depth + 1, out);
+    fit_cubic_range(pts, first, err.split_point, t_hat1, t_center, opts, depth + 1, out, force_alpha_min);
+    fit_cubic_range(pts, err.split_point, last, t_center * -1.0, t_hat2, opts, depth + 1, out,
+                    force_alpha_min);
 }
 
 [[nodiscard]] bool is_corner(Vec2 prev, Vec2 curr, Vec2 next, double cos_threshold) noexcept {
@@ -318,6 +320,113 @@ void merge_short_runs(const std::vector<Vec2>& pts, std::vector<std::size_t>& sp
             }
         }
     }
+}
+
+// Proper segment intersection: interiors only, so segments sharing an
+// endpoint (adjacent path segments) never count as crossing.
+[[nodiscard]] bool properly_cross(Vec2 a, Vec2 b, Vec2 c, Vec2 d) noexcept {
+    const Vec2 r{b.x - a.x, b.y - a.y};
+    const Vec2 s{d.x - c.x, d.y - c.y};
+    const double denom = r.x * s.y - r.y * s.x;
+    if (std::abs(denom) < 1e-12) {
+        return false;
+    }
+    const Vec2 qp{c.x - a.x, c.y - a.y};
+    const double t = (qp.x * s.y - qp.y * s.x) / denom;
+    const double u = (qp.x * r.y - qp.y * r.x) / denom;
+    constexpr double kEps = 1e-9;
+    return t > kEps && t < 1.0 - kEps && u > kEps && u < 1.0 - kEps;
+}
+
+[[nodiscard]] std::vector<Vec2> sample_path(const core::PathData& path, Vec2 start) {
+    std::vector<Vec2> pts;
+    pts.push_back(start);
+    Vec2 cur = start;
+    for (const auto& seg : path.segments()) {
+        if (seg.command == core::PathCommand::LineTo) {
+            pts.push_back(seg.p1);
+            cur = seg.p1;
+        } else if (seg.command == core::PathCommand::CubicTo) {
+            for (int i = 1; i <= 16; ++i) {
+                const double t = static_cast<double>(i) / 16.0;
+                pts.push_back(eval_cubic({cur, seg.p1, seg.p2, seg.p3}, t));
+            }
+            cur = seg.p3;
+        }
+    }
+    return pts;
+}
+
+[[nodiscard]] bool polyline_crosses(const std::vector<Vec2>& poly, Vec2 c, Vec2 d) {
+    for (std::size_t i = 0; i + 1 < poly.size(); ++i) {
+        if (properly_cross(poly[i], poly[i + 1], c, d)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+struct RunGuardState {
+    Vec2 cur{};
+    bool has_prev{false};
+    Vec2 prev_a{};
+    Vec2 prev_b{};
+    bool closed{false};
+    Vec2 closing_a{};
+    Vec2 closing_b{};
+};
+
+[[nodiscard]] bool candidate_crosses(const std::vector<Vec2>& poly, const RunGuardState& st) {
+    if (st.has_prev && polyline_crosses(poly, st.prev_a, st.prev_b)) {
+        return true;
+    }
+    return st.closed && polyline_crosses(poly, st.closing_a, st.closing_b);
+}
+
+void append_buffer(core::PathData& out, const core::PathData& buf, RunGuardState& st, Vec2 start) {
+    const std::vector<Vec2> poly = sample_path(buf, start);
+    if (poly.size() >= 2) {
+        st.prev_a = poly[poly.size() - 2];
+        st.prev_b = poly.back();
+        st.has_prev = true;
+        st.cur = poly.back();
+    }
+    for (const auto& seg : buf.segments()) {
+        out.add_segment(seg);
+    }
+}
+
+// Fits one run into a buffer and appends it only if it does not cross the
+// previous segment or (closed contours) the closing chord — the fase-10 hole
+// mechanism. Fallback ladder: alpha-min refit, then split at the run midpoint,
+// then the original buffer. Early-exits on the first crossing found.
+void emit_run_guarded(const std::vector<Vec2>& pts, std::size_t first, std::size_t last, Vec2 t_hat1,
+                      Vec2 t_hat2, const BezierFitOptions& opts, RunGuardState& st,
+                      core::PathData& out) {
+    core::PathData buf;
+    fit_cubic_range(pts, first, last, t_hat1, t_hat2, opts, 0, buf);
+    if (!candidate_crosses(sample_path(buf, st.cur), st)) {
+        append_buffer(out, buf, st, st.cur);
+        return;
+    }
+    core::PathData buf2;
+    fit_cubic_range(pts, first, last, t_hat1, t_hat2, opts, 0, buf2, true);
+    if (!candidate_crosses(sample_path(buf2, st.cur), st)) {
+        append_buffer(out, buf2, st, st.cur);
+        return;
+    }
+    if (last - first >= 4) {
+        const std::size_t mid = (first + last) / 2;
+        const Vec2 t_mid = normalize(pts[mid + 1] - pts[mid - 1]);
+        core::PathData buf3;
+        fit_cubic_range(pts, first, mid, t_hat1, t_mid, opts, 0, buf3);
+        fit_cubic_range(pts, mid, last, t_mid * -1.0, t_hat2, opts, 0, buf3);
+        if (!candidate_crosses(sample_path(buf3, st.cur), st)) {
+            append_buffer(out, buf3, st, st.cur);
+            return;
+        }
+    }
+    append_buffer(out, buf, st, st.cur);
 }
 
 }  // namespace
@@ -415,6 +524,11 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
         }
         splits.push_back(n);
         merge_short_runs(pts, splits, options);
+        RunGuardState guard;
+        guard.cur = pts.front();
+        guard.closed = true;
+        guard.closing_a = pts[pts.size() - 2];
+        guard.closing_b = pts.front();
         for (std::size_t s = 0; s + 1 < splits.size(); ++s) {
             const std::size_t first = splits[s];
             const std::size_t last = splits[s + 1];
@@ -423,7 +537,7 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
             }
             const Vec2 t_hat1 = normalize(pts[first + 1] - pts[first]);
             const Vec2 t_hat2 = normalize(pts[last - 1] - pts[last]);
-            fit_cubic_range(pts, first, last, t_hat1, t_hat2, options, 0, out);
+            emit_run_guarded(pts, first, last, t_hat1, t_hat2, options, guard, out);
         }
         out.close();
         return out;
@@ -442,6 +556,13 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
     splits.push_back(pts.size() - 1);
     merge_short_runs(pts, splits, options);
 
+    RunGuardState guard;
+    guard.cur = pts.front();
+    guard.closed = closed;
+    if (closed && pts.size() >= 2) {
+        guard.closing_a = pts[pts.size() - 2];
+        guard.closing_b = pts.front();
+    }
     for (std::size_t s = 0; s + 1 < splits.size(); ++s) {
         const std::size_t first = splits[s];
         const std::size_t last = splits[s + 1];
@@ -450,7 +571,7 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
         }
         const Vec2 t_hat1 = normalize(pts[first + 1] - pts[first]);
         const Vec2 t_hat2 = normalize(pts[last - 1] - pts[last]);
-        fit_cubic_range(pts, first, last, t_hat1, t_hat2, options, 0, out);
+        emit_run_guarded(pts, first, last, t_hat1, t_hat2, options, guard, out);
     }
 
     if (closed) {
