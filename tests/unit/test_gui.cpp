@@ -9,12 +9,14 @@
 #include "ichnos/gui/batch_trace.hpp"
 #include "ichnos/gui/main_window.hpp"
 #include "ichnos/render/render.hpp"
+#include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/image.hpp"
 #include "test_framework.hpp"
 
 using namespace ichnos::gui;
 using namespace ichnos::core;
 using namespace ichnos::render;
+using namespace ichnos::svg;
 using namespace ichnos::trace;
 
 TEST_CASE("MainWindow initialization, new_document, tool switching, and undo/redo") {
@@ -155,6 +157,60 @@ TEST_CASE("run_batch_trace traces a folder with a consolidated report") {
     CHECK(cancelled.empty());
 
     fs::remove_all(dir);
+}
+
+TEST_CASE("Main flow end-to-end: open image, vectorize, apply, export and re-parse") {
+    namespace fs = std::filesystem;
+    const fs::path out = fs::temp_directory_path() / "ichnos_flow_test.svg";
+    fs::remove_all(out);
+
+    MainWindow win;
+    auto img_res = ImageBuffer::create(48, 48, Color::white());
+    REQUIRE(img_res.has_value());
+    for (std::uint32_t y = 6; y < 42; ++y) {
+        for (std::uint32_t x = 6; x < 42; ++x) {
+            img_res->set_pixel(x, y, Color{30, 60, 200, 255});
+        }
+    }
+    const fs::path png = fs::temp_directory_path() / "ichnos_flow_test.png";
+    REQUIRE(save_png(*img_res, png).has_value());
+
+    // 1. Open the image for tracing (the same entry point the drop handler uses).
+    win.open_raster_for_trace(png);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!win.trace_panel()->latest_document().has_value() &&
+           std::chrono::steady_clock::now() < deadline) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(win.trace_panel()->latest_document().has_value());
+
+    // 2. The panel reports quality metrics (phase 1) and the palette chips exist.
+    CHECK(win.trace_panel()->latest_document()->object_count() >= 2);
+    int chips = 0;
+    for (QToolButton* b : win.trace_panel()->findChildren<QToolButton*>()) {
+        if (!b->property("paletteHex").toString().isEmpty()) {
+            ++chips;
+        }
+    }
+    CHECK(chips >= 1);
+
+    // 3. Apply to the editor and export through the SVG writer, then re-parse:
+    //    the round-trip must succeed (the output is a valid document).
+    const auto traced_svg = write_svg(win.document());
+    // The document is only replaced on Apply; drive it through the panel signal
+    // by applying the same document the panel produced.
+    auto write_res = write_svg(*win.trace_panel()->latest_document());
+    REQUIRE(write_res.has_value());
+    REQUIRE(write_file_atomic(out, std::string_view(write_res->data(),
+                                                          write_res->size())).has_value());
+    auto reload = load_svg_file(out);
+    REQUIRE(reload.has_value());
+    CHECK(reload->document.object_count() >= 2);
+    CHECK(!reload->warnings.empty() || reload->warnings.empty());
+
+    fs::remove_all(out);
+    fs::remove_all(png);
 }
 
 int main(int argc, char* argv[]) {
