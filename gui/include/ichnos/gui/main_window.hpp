@@ -15,6 +15,7 @@
 #include "ichnos/core/command.hpp"
 #include "ichnos/core/document.hpp"
 #include "ichnos/gui/canvas_widget.hpp"
+#include "ichnos/gui/batch_trace.hpp"
 #include "ichnos/gui/design_tokens.hpp"
 #include "ichnos/gui/panels.hpp"
 #include "ichnos/gui/trace_panel.hpp"
@@ -104,6 +105,8 @@ private:
     void on_save();
     void on_save_as();
     void on_export_png();
+    void on_batch_trace();
+    void show_batch_report(const std::vector<BatchRow>& rows);
     void on_undo();
     void on_redo();
     void on_delete_selected();

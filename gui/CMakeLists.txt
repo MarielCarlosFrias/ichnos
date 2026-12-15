@@ -3,6 +3,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 set(CMAKE_AUTOMOC ON)
 
 add_library(ichnos-gui-lib STATIC
+    src/batch_trace.cpp
     src/theme.cpp
     src/icons.cpp
     src/canvas_widget.cpp

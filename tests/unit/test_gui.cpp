@@ -1,15 +1,20 @@
+#include <atomic>
+#include <filesystem>
 #include <QApplication>
 #include <QToolButton>
 #include <QCoreApplication>
 #include <chrono>
 #include <thread>
 
+#include "ichnos/gui/batch_trace.hpp"
 #include "ichnos/gui/main_window.hpp"
+#include "ichnos/render/render.hpp"
 #include "ichnos/trace/image.hpp"
 #include "test_framework.hpp"
 
 using namespace ichnos::gui;
 using namespace ichnos::core;
+using namespace ichnos::render;
 using namespace ichnos::trace;
 
 TEST_CASE("MainWindow initialization, new_document, tool switching, and undo/redo") {
@@ -91,6 +96,65 @@ TEST_CASE("TracePanel palette chips are interactive after a trace") {
         CHECK(!chip->toolTip().isEmpty());
         CHECK(!chip->icon().isNull());
     }
+}
+
+TEST_CASE("run_batch_trace traces a folder with a consolidated report") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ichnos_batch_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    // Two flat images: one logo, one pixel-art block.
+    auto red = ImageBuffer::create(32, 32, Color::white());
+    REQUIRE(red.has_value());
+    for (std::uint32_t y = 8; y < 24; ++y) {
+        for (std::uint32_t x = 8; x < 24; ++x) {
+            red->set_pixel(x, y, Color{200, 40, 40, 255});
+        }
+    }
+    REQUIRE(save_png(*red, dir / "logo.png").has_value());
+
+    auto blocks = ImageBuffer::create(32, 32, Color{10, 20, 30, 255});
+    REQUIRE(blocks.has_value());
+    for (std::uint32_t y = 0; y < 32; ++y) {
+        for (std::uint32_t x = 0; x < 32; ++x) {
+            blocks->set_pixel(x, y, ((x / 8U) + (y / 8U)) % 2U == 0U
+                                        ? Color{220, 40, 40, 255}
+                                        : Color{40, 80, 200, 255});
+        }
+    }
+    REQUIRE(save_png(*blocks, dir / "sprite.png").has_value());
+
+    std::vector<std::string> files = {(dir / "logo.png").string(),
+                                      (dir / "sprite.png").string(),
+                                      (dir / "missing.png").string()};
+    std::atomic<bool> cancel{false};
+    int last_done = -1;
+    int last_total = -1;
+    const auto rows = run_batch_trace(files, cancel, [&](int done, int total) {
+        last_done = done;
+        last_total = total;
+    });
+
+    CHECK(last_total == 3);
+    CHECK(last_done == 3);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].ok);
+    CHECK(rows[1].ok);
+    CHECK(!rows[2].ok);
+    CHECK(!rows[2].error.empty());
+    CHECK(fs::exists(dir / "logo.svg"));
+    CHECK(fs::exists(dir / "sprite.svg"));
+    CHECK(!fs::exists(dir / "missing.svg"));
+    CHECK(rows[0].nodes > 0);
+    CHECK(rows[0].iou > 0.0);
+
+    // Cancellation stops the loop early.
+    std::atomic<bool> cancel_now{true};
+    const auto cancelled = run_batch_trace(files, cancel_now, nullptr);
+    CHECK(cancelled.empty());
+
+    fs::remove_all(dir);
 }
 
 int main(int argc, char* argv[]) {

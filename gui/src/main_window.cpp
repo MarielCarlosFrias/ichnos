@@ -1,3 +1,4 @@
+#include "ichnos/gui/batch_trace.hpp"
 #include "ichnos/gui/main_window.hpp"
 
 #include <QApplication>
@@ -11,6 +12,8 @@
 #include <QInputDialog>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QProgressDialog>
+#include <QThread>
 #include <QMimeData>
 #include <QPainterPath>
 #include <QStatusBar>
@@ -19,6 +22,7 @@
 #include "icons.hpp"
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
+#include "ichnos/trace/analyze.hpp"
 #include "ichnos/trace/trace.hpp"
 
 namespace ichnos::gui {
@@ -139,6 +143,98 @@ void MainWindow::on_paste_image() {
     hint_label_->setText(tr("Image pasted from the clipboard"));
 }
 
+
+void MainWindow::on_batch_trace() {
+    const QString dir = QFileDialog::getExistingDirectory(this, tr("Vectorize Folder"));
+    if (dir.isEmpty()) {
+        return;
+    }
+    const QDir base(dir);
+    QStringList files;
+    const QStringList filters = {"*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp",
+                                 "*.PNG", "*.JPG", "*.JPEG", "*.BMP", "*.WEBP"};
+    for (const auto& info : base.entryInfoList(filters, QDir::Files, QDir::Name)) {
+        files.append(info.absoluteFilePath());
+    }
+    if (files.isEmpty()) {
+        QMessageBox::information(this, tr("Vectorize Folder"),
+                                 tr("No PNG, JPG, BMP or WebP images in that folder."));
+        return;
+    }
+
+    const int file_count = static_cast<int>(files.size());
+    auto* progress = new QProgressDialog(tr("Vectorizing %1 of %2...").arg(0).arg(file_count),
+                                         tr("Cancel"), 0, file_count, this);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setMinimumDuration(0);
+    progress->setValue(0);
+
+    std::vector<std::string> paths;
+    paths.reserve(static_cast<std::size_t>(files.size()));
+    for (const QString& f : files) {
+        paths.push_back(f.toStdString());
+    }
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    auto rows = std::make_shared<std::vector<BatchRow>>();
+    auto worker = std::make_shared<std::thread>([this, paths, rows, cancel]() {
+        *rows = run_batch_trace(paths, *cancel, nullptr);
+        QMetaObject::invokeMethod(this, [this, rows]() { show_batch_report(*rows); },
+                                  Qt::QueuedConnection);
+    });
+    connect(progress, &QProgressDialog::canceled, this, [cancel]() {
+        cancel->store(true, std::memory_order_relaxed);
+    });
+    QTimer::singleShot(50, this, [this, progress, cancel, worker, files]() {
+        // Drive the dialog from the GUI thread while the worker runs.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(2);
+        while (std::chrono::steady_clock::now() < deadline) {
+            QCoreApplication::processEvents();
+            if (progress->wasCanceled()) {
+                break;
+            }
+            if (progress->maximum() <= static_cast<int>(files.size()) &&
+                progress->value() >= progress->maximum()) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        if (worker->joinable()) {
+            worker->join();
+        }
+        progress->deleteLater();
+    });
+}
+
+void MainWindow::show_batch_report(const std::vector<BatchRow>& rows) {
+    QString report = tr("File | Type | Nodes | Colours | Bytes | IoU | SSIM") + "\n";
+    std::size_t ok_count = 0;
+    for (const auto& row : rows) {
+        if (!row.ok) {
+            report += QString::fromStdString(row.file) + " | FAILED | " +
+                       QString::fromStdString(row.error) + "\n";
+            continue;
+        }
+        ++ok_count;
+        report += QString("%1 | %2 | %3 | %4 | %5 | %6 | %7\n")
+                       .arg(QString::fromStdString(row.file))
+                       .arg(QString::fromStdString(row.type))
+                       .arg(static_cast<int>(row.nodes))
+                       .arg(static_cast<int>(row.colors))
+                       .arg(static_cast<int>(row.bytes))
+                       .arg(row.iou, 0, 'f', 3)
+                       .arg(row.ssim, 0, 'f', 3);
+    }
+    auto* box = new QMessageBox(this);
+    box->setWindowTitle(tr("Vectorize Folder"));
+    box->setText(tr("Vectorized %1 of %2 images.")
+                            .arg(static_cast<int>(ok_count))
+                            .arg(static_cast<int>(rows.size())));
+    box->setDetailedText(report);
+    box->exec();
+    hint_label_->setText(tr("Batch vectorization finished: %1 SVGs written next to the sources.")
+                                     .arg(static_cast<int>(ok_count)));
+}
+
 void MainWindow::setup_ui() {
     central_stack_ = new QStackedWidget(this);
     welcome_ = new WelcomeWidget(central_stack_);
@@ -239,6 +335,8 @@ void MainWindow::setup_actions() {
         file_menu->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::on_save));
     register_action(file_menu->addAction(tr("Save &As..."), QKeySequence::SaveAs, this,
                                          &MainWindow::on_save_as));
+    register_action(file_menu->addAction(tr("Vectorize &Folder..."), this,
+                                         &MainWindow::on_batch_trace));
     register_action(file_menu->addAction(tr("&Export PNG..."),
                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E), this,
                                          &MainWindow::on_export_png));
