@@ -4,6 +4,8 @@
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QColorDialog>
+#include <QMenu>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -508,6 +510,51 @@ trace::TraceOptions TracePanel::current_options() const noexcept {
     return opts;
 }
 
+// ---------------------------------------------------------------------------
+// Interactive palette editing: merge, recolour and hide a colour group of the
+// traced document. Operations are document-level (fill reassignment), so they
+// compose with the existing undo/redo once the document reaches the editor.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// All colour groups of a traced document: (group id, colour, child path id).
+struct PaletteEntry {
+    core::ObjectId group_id;
+    core::ObjectId child_id;
+    core::Color color;
+};
+
+[[nodiscard]] std::vector<PaletteEntry> palette_entries(const core::Document& doc) {
+    std::vector<PaletteEntry> entries;
+    const auto* root = doc.find_object(doc.root_id());
+    if (root == nullptr) {
+        return entries;
+    }
+    const auto* grp = std::get_if<core::GroupGeometry>(&root->geometry);
+    if (grp == nullptr) {
+        return entries;
+    }
+    for (const core::ObjectId gid : grp->children) {
+        const auto* group = doc.find_object(gid);
+        if (group == nullptr || !group->is_group()) {
+            continue;
+        }
+        const auto& children = std::get<core::GroupGeometry>(group->geometry).children;
+        if (children.empty()) {
+            continue;
+        }
+        const auto* child = doc.find_object(children.front());
+        if (child == nullptr || !std::holds_alternative<core::Color>(child->style.fill)) {
+            continue;
+        }
+        entries.push_back({gid, children.front(), std::get<core::Color>(child->style.fill)});
+    }
+    return entries;
+}
+
+}  // namespace
+
 void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& palette) {
     while (chips_row_->count() > 2) {
         auto* item = chips_row_->takeAt(2);
@@ -521,15 +568,130 @@ void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& p
     }
     for (const auto& [color, hex] : palette) {
         auto* chip = new QToolButton(this);
-        chip->setFixedSize(22, 22);
+        chip->setFixedSize(24, 24);
+        chip->setProperty("paletteHex", hex);
         chip->setToolTip(hex);
         chip->setAccessibleName(tr("Palette colour %1").arg(hex));
-        QPixmap px(14, 14);
+        QPixmap px(16, 16);
         px.fill(color);
         chip->setIcon(QIcon(px));
-        chip->setIconSize(QSize(14, 14));
+        chip->setIconSize(QSize(16, 16));
+        chip->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(chip, &QToolButton::customContextMenuRequested, this,
+                [this, chip](const QPoint& pos) { show_palette_menu(chip, chip->mapToGlobal(pos)); });
         chips_row_->insertWidget(chips_row_->count() - 1, chip);
     }
+}
+
+void TracePanel::show_palette_menu(QToolButton* chip, const QPoint& global_pos) {
+    if (chip == nullptr || !latest_doc_.has_value()) {
+        return;
+    }
+    const QString hex = chip->property("paletteHex").toString();
+    QMenu menu(this);
+    QAction* recolour = menu.addAction(tr("Change colour..."));
+    QAction* merge = menu.addAction(tr("Merge into..."));
+    QAction* hide = menu.addAction(tr("Hide this colour"));
+    QAction* chosen = menu.exec(global_pos);
+    if (chosen == nullptr) {
+        return;
+    }
+    const auto entries = palette_entries(*latest_doc_);
+    auto find_entry = [&](const QString& hex_value) -> const PaletteEntry* {
+        for (const auto& e : entries) {
+            if (QString::fromStdString(e.color.to_hex()) == hex_value) {
+                return &e;
+            }
+        }
+        return nullptr;
+    };
+    const PaletteEntry* target = find_entry(hex);
+    if (target == nullptr) {
+        return;
+    }
+    if (chosen == recolour) {
+        const QColor initial(target->color.r, target->color.g, target->color.b);
+        const QColor chosen_color = QColorDialog::getColor(initial, this, tr("Change Colour"));
+        if (!chosen_color.isValid()) {
+            return;
+        }
+        core::Style style = latest_doc_->find_object(target->child_id)->style;
+        style.fill = core::Color{static_cast<std::uint8_t>(chosen_color.red()),
+                                 static_cast<std::uint8_t>(chosen_color.green()),
+                                 static_cast<std::uint8_t>(chosen_color.blue()), 255};
+        apply_palette_edit(target->child_id, style, tr("Colour changed to %1")
+                                                   .arg(chosen_color.name()));
+    } else if (chosen == hide) {
+        auto* obj = latest_doc_->find_object_mut(target->group_id);
+        if (obj != nullptr) {
+            obj->visible = false;
+        }
+        refresh_after_palette_edit(tr("Colour %1 hidden").arg(hex));
+    } else if (chosen == merge) {
+        QMenu merge_menu(this);
+        QVector<QAction*> actions;
+        for (const auto& e : entries) {
+            if (e.group_id == target->group_id) {
+                continue;
+            }
+            actions.append(merge_menu.addAction(QString::fromStdString(e.color.to_hex())));
+        }
+        if (actions.isEmpty()) {
+            return;
+        }
+        QAction* chosen_colour = merge_menu.exec(global_pos);
+        if (chosen_colour == nullptr) {
+            return;
+        }
+        const qsizetype index_qs = actions.indexOf(chosen_colour);
+        if (index_qs < 0) {
+            return;
+        }
+        const auto index = static_cast<std::size_t>(index_qs);
+        const PaletteEntry& destination = entries[index];
+        core::Style style = latest_doc_->find_object(target->child_id)->style;
+        style.fill = destination.color;
+        apply_palette_edit(target->child_id, style,
+                           tr("Merged %1 into %2").arg(hex)
+                               .arg(QString::fromStdString(destination.color.to_hex())));
+        // The emptied group keeps no visual weight: hide it so the SVG stays lean.
+        if (auto* emptied = latest_doc_->find_object_mut(target->group_id)) {
+            emptied->visible = false;
+        }
+    }
+}
+
+void TracePanel::apply_palette_edit(core::ObjectId child_id, const core::Style& style,
+                                    const QString& message) {
+    if (!latest_doc_.has_value()) {
+        return;
+    }
+    auto* obj = latest_doc_->find_object_mut(child_id);
+    if (obj == nullptr) {
+        return;
+    }
+    obj->style = style;
+    refresh_after_palette_edit(message);
+}
+
+void TracePanel::refresh_after_palette_edit(const QString& message) {
+    if (!latest_doc_.has_value()) {
+        return;
+    }
+    // Re-render the edited document and refresh the chips and the metrics.
+    auto ren_res = render::render_document(*latest_doc_, 0, 0, core::Color::white());
+    if (ren_res) {
+        preview_->set_images(source_qimage_, buffer_to_qimage(*ren_res));
+        after_image_ = buffer_to_qimage(*ren_res);
+        if (diff_check_ != nullptr && diff_check_->isChecked()) {
+            diff_image_ = difference_image(source_qimage_, after_image_);
+            preview_->set_images(source_qimage_, diff_image_);
+        }
+    }
+    populate_palette_chips(emitted_palette(*latest_doc_));
+    metrics_label_->setText(message);
+    // The editor takes the edited document when Apply is pressed.
+    apply_btn_->setEnabled(true);
 }
 
 void TracePanel::update_preview_mode() {

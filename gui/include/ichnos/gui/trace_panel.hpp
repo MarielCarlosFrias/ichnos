@@ -4,6 +4,7 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QToolButton>
 #include <QLabel>
 #include <QProgressBar>
 #include <QPushButton>
@@ -122,6 +123,10 @@ private:
     [[nodiscard]] trace::TraceOptions current_options() const noexcept;
     void update_mode_controls();
     void populate_palette_chips(const QVector<QPair<QColor, QString>>& palette);
+    void show_palette_menu(QToolButton* chip, const QPoint& global_pos);
+    void apply_palette_edit(core::ObjectId child_id, const core::Style& style,
+                            const QString& message);
+    void refresh_after_palette_edit(const QString& message);
     void update_preview_mode();
     void schedule_trace(bool low_res);
     void cancel_worker();
