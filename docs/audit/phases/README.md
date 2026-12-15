@@ -18,6 +18,7 @@ python (§tests/data/audit_baseline.py§) salvo em §../baseline/baseline.csv§.
 | 10 | experimento da metrica 50% + defeito da costura da costura encontrado | Hausdorff 13 px em (28,21); buraco de ~13 px em circulo |
 | 11 | tentativa de fusao de runs degenerados | regressao (mascote 0,956); revertida; correcao correta especificada |
 | 5b | teste de GUI do fluxo principal (abrir->vetorizar->exportar->re-parse) | 5/5 testes de GUI |
+| 12 | costura ciclica + merge medido (LOO) + guarda anti-cruzamento + primitivas ligadas + flags CLI | hard gate 0 regressoes; detalhe em §fase-12/README.md§ |
 
 ## Estado atual dos criterios do documento (cursor_ai.jpg, mono)
 
@@ -38,8 +39,8 @@ explicada) for investigada.
 
 ## Proximas fases (especificadas em docs/PLAN.md e nas notas de cada fase)
 
-1. correcao da costura por desvio medido (fase 11 especifica);
-2. adocao da metrica de 50 % apos a correcao;
+1. ~~correcao da costura por desvio medido~~ (feito na fase 12; metrica de 50% ja roda no baseline);
+2. investigar Hausdorff@50 residual (logo/mascote/photo): nao e fitting, e quantizacao/perda de camada (fase 12 §achado residual);
 3. minimizador de nos por tipo de imagem;
 4. design system completo na GUI (componentes, motion,layouts do workspace);
 5. drag-reorder de camadas e preset manual no lote.

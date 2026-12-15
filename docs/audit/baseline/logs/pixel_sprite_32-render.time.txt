@@ -1,16 +1,16 @@
 	Command being timed: "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pixel_sprite_32.png --width 32 --height 32"
 	User time (seconds): 0.00
 	System time (seconds): 0.00
-	Percent of CPU this job got: 37%
-	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.03
+	Percent of CPU this job got: 63%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.01
 	Average shared text size (kbytes): 0
 	Average unshared data size (kbytes): 0
 	Average stack size (kbytes): 0
 	Average total size (kbytes): 0
-	Maximum resident set size (kbytes): 21016
+	Maximum resident set size (kbytes): 20700
 	Average resident set size (kbytes): 0
 	Major (requiring I/O) page faults: 0
-	Minor (reclaiming a frame) page faults: 830
+	Minor (reclaiming a frame) page faults: 832
 	Voluntary context switches: 1
 	Involuntary context switches: 14
 	Swaps: 0
