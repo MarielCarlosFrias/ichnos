@@ -63,6 +63,24 @@ autointerseccao em 5 budgets, circulo ruidoso, disco mono sem buraco,
 primitivas disco/retangulo, fronteira compartilhada com primitiva, quadrado
 minusculo.
 
+## Correcao pos-revisao (revisao final da branch)
+
+A revisao independente achou um bug de sinal na tangente do fallback da guarda
+(`t_mid` direto onde todos os call sites usam a convencao invertida) e cobertura
+da guarda mais estreita que o comentario afirmava. Correcoes:
+
+- sinal de `t_mid` alinhado a convencao de `fit_cubic_range`; rung 3 agora emite
+  as metades recursivamente pela guarda (profundidade <= 4), nao num buffer unico;
+- guarda verifica o candidato contra TODOS os runs ja emitidos (historico com
+  pre-filtro por bounding box), contra si mesmo e contra a corda de fechamento;
+  comentario declara a cobertura real;
+- forma do teste do spike corrigida: a versao original era um poligono
+  autointersectante (o "cruzamento" era da propria forma, nao do fit).
+
+Baseline apos a correcao: hard gate continua verde (mascot IoU +0,0014 com mais
+nos por splits da guarda; icon_64 -0,0013 dentro do gate). Numeros finais no
+`baseline.csv` commitado junto.
+
 ## Achado residual (proxima fase, fora do fitting)
 
 Hausdorff@50 catastrophico e **inalterado** por todo este trabalho

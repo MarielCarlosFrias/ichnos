@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg","nodes":656,"paths":164,"colors":7,"svg_bytes":17219,"elapsed_ms":0.233877,"iou":0.215909,"ssim":0.102499,"hausdorff_max_px":23,"hausdorff_mean_px":12.5176}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/spritesheet.svg","nodes":656,"paths":164,"colors":7,"svg_bytes":17219,"elapsed_ms":0.259451,"iou":0.215909,"ssim":0.102499,"hausdorff_max_px":23,"hausdorff_mean_px":12.5176}
