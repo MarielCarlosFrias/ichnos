@@ -258,3 +258,32 @@ TEST_CASE("Quality report metrics: IoU, Hausdorff and canonical SSIM") {
         reference, ImageBuffer::create(32, 32, Color::white()).value());
     CHECK(bad.iou == 1.0);
 }
+
+TEST_CASE("Monochrome solid disc traces without a seam hole") {
+    // Fase-10/11 defect at trace level: the closing chord of the disc contour
+    // crossed the neighbouring cubic, punching a hole inside the disc that the
+    // legacy >32 metric hid. Center pixel must stay covered.
+    auto img_res = ImageBuffer::create(64, 64, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const double dx = static_cast<double>(x) - 32.0;
+            const double dy = static_cast<double>(y) - 32.0;
+            if (dx * dx + dy * dy <= 12.0 * 12.0) {
+                img.set_pixel(x, y, Color::black());
+            }
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto rendered = render_document(traced->document, 64, 64, Color::white());
+    REQUIRE(rendered.has_value());
+    const Color center = rendered->pixel(32, 32);
+    CHECK(center.r < 128);
+    const QualityReport quality = evaluate_quality(img, *rendered);
+    CHECK(quality.iou >= 0.95);
+    CHECK(quality.max_error_px <= 1.5);
+}

@@ -305,3 +305,106 @@ TEST_CASE("Centerline skeletonization on thin cross stroke") {
     CHECK(svg_out->find("fill=\"none\"") != std::string::npos);
     CHECK(svg_out->find("stroke-linecap=\"round\"") != std::string::npos);
 }
+
+namespace {
+
+// Samples the path into polylines (cubics at 16 steps) and reports whether any
+// two non-adjacent sampled segments intersect — the fase-10 seam hole signature
+// (a cubic crossing the closing chord makes evenodd fill punch a hole).
+[[nodiscard]] bool segments_cross(Point a, Point b, Point c, Point d) noexcept {
+    const auto cross = [](Point u, Point v) noexcept { return u.x * v.y - u.y * v.x; };
+    const Point r{b.x - a.x, b.y - a.y};
+    const Point s{d.x - c.x, d.y - c.y};
+    const double denom = cross(r, s);
+    if (std::abs(denom) < 1e-12) {
+        return false;
+    }
+    const Point qp{c.x - a.x, c.y - a.y};
+    const double t = cross(qp, s) / denom;
+    const double u = cross(qp, r) / denom;
+    return t > 1e-9 && t < 1.0 - 1e-9 && u > 1e-9 && u < 1.0 - 1e-9;
+}
+
+[[nodiscard]] bool path_self_intersects(const PathData& path) {
+    std::vector<Point> pts;
+    Point cur{0.0, 0.0};
+    for (const auto& seg : path.segments()) {
+        if (seg.command == PathCommand::MoveTo) {
+            cur = seg.p1;
+            pts.push_back(cur);
+        } else if (seg.command == PathCommand::LineTo) {
+            pts.push_back(seg.p1);
+            cur = seg.p1;
+        } else if (seg.command == PathCommand::CubicTo) {
+            for (int i = 1; i <= 16; ++i) {
+                const double t = i / 16.0;
+                const double u = 1.0 - t;
+                pts.push_back({u * u * u * cur.x + 3.0 * u * u * t * seg.p1.x +
+                                   3.0 * u * t * t * seg.p2.x + t * t * t * seg.p3.x,
+                               u * u * u * cur.y + 3.0 * u * u * t * seg.p1.y +
+                                   3.0 * u * t * t * seg.p2.y + t * t * t * seg.p3.y});
+            }
+            cur = seg.p3;
+        }
+    }
+    if (pts.size() < 4) {
+        return false;
+    }
+    const std::size_t n = pts.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = i + 2; j < n; ++j) {
+            if (i == 0 && j == n - 1) {
+                continue;  // adjacent through the closing point
+            }
+            if (segments_cross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool corner_is_segment_endpoint(const PathData& path, Point corner) {
+    // A preserved corner is the endpoint of a DRAWN segment. The initial
+    // MoveTo does not count: today the seam corner is only ever the MoveTo,
+    // with the closing segment arriving from the wrong direction.
+    for (const auto& seg : path.segments()) {
+        if ((seg.command == PathCommand::LineTo || seg.command == PathCommand::CubicTo) &&
+            ichnos::test::approx_equal(seg.p3.x, corner.x, 1e-6) &&
+            ichnos::test::approx_equal(seg.p3.y, corner.y, 1e-6)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("Closed contour corner at index 0 is preserved") {
+    // Genuine sharp corner AT the seam position (index 0): the fase-11
+    // cursor_surrogate failure mode. Corner detection never evaluates
+    // index 0 today, so the corner is smoothed over.
+    const std::vector<Point> poly{{30.0, 10.0}, {44.0, 22.0}, {42.0, 40.0},
+                                  {24.0, 40.0}, {18.0, 26.0}, {20.0, 18.0}};
+    BezierFitOptions opts;
+    opts.max_error = 0.5;
+    opts.corner_angle_deg = 55.0;
+    auto path = fit_bezier(poly, true, opts);
+    REQUIRE(path.has_value());
+    CHECK(corner_is_segment_endpoint(*path, {30.0, 10.0}));
+}
+
+TEST_CASE("Closed circle fit has no self-intersection across budgets") {
+    std::vector<Point> circle;
+    for (int i = 0; i < 64; ++i) {
+        const double a = 2.0 * std::numbers::pi * static_cast<double>(i) / 64.0;
+        circle.push_back({32.0 + 12.0 * std::cos(a), 32.0 + 12.0 * std::sin(a)});
+    }
+    for (const double me : {0.1, 0.3, 0.6, 1.0, 1.2}) {
+        BezierFitOptions opts;
+        opts.max_error = me;
+        auto path = fit_bezier(circle, true, opts);
+        REQUIRE(path.has_value());
+        CHECK(!path_self_intersects(*path));
+    }
+}
