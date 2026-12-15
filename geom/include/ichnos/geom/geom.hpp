@@ -18,6 +18,7 @@ namespace ichnos::geom {
 /// Signed area of a closed polygon (positive = CCW in Y-down? Wait: standard shoelace).
 [[nodiscard]] double signed_polygon_area(const std::vector<core::Point>& pts) noexcept;
 
+
 /// Simplifies an open or closed polyline using the Ramer-Douglas-Peucker algorithm.
 [[nodiscard]] std::vector<core::Point> simplify_rdp(const std::vector<core::Point>& points,
                                                     double epsilon, bool closed = false);

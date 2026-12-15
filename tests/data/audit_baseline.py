@@ -130,6 +130,69 @@ def masks(reference: Image.Image, candidate: Image.Image, monochrome: bool) -> t
     return ref_mask, out_mask, background
 
 
+def otsu_threshold(values: np.ndarray) -> float:
+    vmax = float(values.max()) + 1e-9
+    hist, _ = np.histogram(values.ravel(), bins=256, range=(0.0, vmax))
+    total = hist.sum()
+    centers = (np.arange(256, dtype=np.float64) + 0.5) * (vmax / 256)
+    sum_all = float((hist * centers).sum())
+    sum_b, weight_b, best, best_t = 0.0, 0, -1.0, 0.0
+    for i in range(256):
+        weight_b += int(hist[i])
+        if weight_b == 0:
+            continue
+        weight_f = total - weight_b
+        if weight_f == 0:
+            break
+        sum_b += hist[i] * centers[i]
+        mean_b, mean_f = sum_b / weight_b, (sum_all - sum_b) / weight_f
+        variance = weight_b * weight_f * (mean_b - mean_f) ** 2
+        if variance > best:
+            best, best_t = variance, centers[i]
+    return best_t
+
+
+def half_foreground_mask(distances: np.ndarray) -> np.ndarray:
+    """50% contour of a distance-from-background field: foreground is split from
+    background by Otsu; the threshold is half the median foreground distance, the
+    50% coverage level for blends linear in distance (anti-aliased edges)."""
+    if not np.any(distances):
+        return distances > 0.0
+    threshold = otsu_threshold(distances)
+    foreground = distances[distances > threshold]
+    if foreground.size == 0:
+        return distances > threshold
+    return distances > np.median(foreground) / 2.0
+
+
+def background_distance_masks(reference: Image.Image, candidate: Image.Image) -> tuple[np.ndarray, np.ndarray]:
+    background = estimated_background(rgba(reference))
+    ref_composited = rgba(reference, tuple(int(v) for v in background))
+    out_composited = rgba(candidate, tuple(int(v) for v in background))
+    ref_dist = np.linalg.norm(ref_composited - background, axis=2)
+    out_dist = np.linalg.norm(out_composited - background, axis=2)
+    return half_foreground_mask(ref_dist), half_foreground_mask(out_dist)
+
+
+def masks50(reference: Image.Image, candidate: Image.Image, monochrome: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The 50%-metric masks: for colour content the 50% coverage contour of the
+    distance-to-background field (Otsu to separate classes, then half the median
+    foreground distance); for monochrome content the mid-grey luminance contour,
+    which is the same 50% coverage level for linear blends."""
+    ref_rgba = np.asarray(reference.convert("RGBA"), dtype=np.float64)
+    if np.any(ref_rgba[..., 3] < 128):
+        ref_mask = ref_rgba[..., 3] >= 128
+        out_rgba = np.asarray(candidate.convert("RGBA"), dtype=np.float64)
+        out_mask = out_rgba[..., 3] >= 128
+        background = estimated_background(rgba(reference))
+        return ref_mask, out_mask, background
+    if monochrome:
+        return masks(reference, candidate, True)
+    background = estimated_background(rgba(reference))
+    ref_mask, out_mask = background_distance_masks(reference, candidate)
+    return ref_mask, out_mask, background
+
+
 def boundary(mask: np.ndarray) -> np.ndarray:
     return np.logical_xor(mask, ndimage.binary_erosion(mask, structure=np.ones((3, 3)),
                                                        border_value=0))
@@ -169,8 +232,7 @@ def ssim(reference: Image.Image, candidate: Image.Image) -> float:
     return float(np.mean(score))
 
 
-def quality(reference: Image.Image, candidate: Image.Image, monochrome: bool) -> dict:
-    ref_mask, out_mask, background = masks(reference, candidate, monochrome)
+def iou_and_hausdorff(ref_mask: np.ndarray, out_mask: np.ndarray) -> dict:
     intersection = np.logical_and(ref_mask, out_mask).sum()
     union = np.logical_or(ref_mask, out_mask).sum()
     ref_boundary = boundary(ref_mask)
@@ -178,13 +240,28 @@ def quality(reference: Image.Image, candidate: Image.Image, monochrome: bool) ->
     forward = directed_distances(ref_boundary, out_boundary)
     backward = directed_distances(out_boundary, ref_boundary)
     distances = np.concatenate([forward, backward])
+    return {
+        "iou": float(intersection / union) if union else 1.0,
+        "hausdorff_max_px": float(distances.max()) if distances.size else 0.0,
+        "hausdorff_mean_px": float(distances.mean()) if distances.size else 0.0,
+    }
+
+
+def quality(reference: Image.Image, candidate: Image.Image, monochrome: bool) -> dict:
+    ref_mask, out_mask, background = masks(reference, candidate, monochrome)
+    legacy = iou_and_hausdorff(ref_mask, out_mask)
+    ref_mask_50, out_mask_50, _ = masks50(reference, candidate, monochrome)
+    fifty = iou_and_hausdorff(ref_mask_50, out_mask_50)
     labels, components = ndimage.label(out_mask, structure=np.ones((3, 3)))
     areas = np.bincount(labels.ravel())[1:] if components else np.array([], dtype=int)
     return {
-        "iou_foreground": float(intersection / union) if union else 1.0,
+        "iou_foreground": legacy["iou"],
         "ssim_gaussian_11x11": ssim(reference, candidate),
-        "hausdorff_max_px": float(distances.max()) if distances.size else 0.0,
-        "hausdorff_mean_px": float(distances.mean()) if distances.size else 0.0,
+        "hausdorff_max_px": legacy["hausdorff_max_px"],
+        "hausdorff_mean_px": legacy["hausdorff_mean_px"],
+        "iou_foreground_50": fifty["iou"],
+        "hausdorff_max_px_50": fifty["hausdorff_max_px"],
+        "hausdorff_mean_px_50": fifty["hausdorff_mean_px"],
         "reference_foreground_pixels": int(ref_mask.sum()),
         "output_foreground_pixels": int(out_mask.sum()),
         "output_components_8_connected": int(components),
@@ -192,6 +269,7 @@ def quality(reference: Image.Image, candidate: Image.Image, monochrome: bool) ->
         "estimated_background_rgb": [round(float(value), 3) for value in background],
         "mask_definition": "alpha>=128" if np.any(np.asarray(reference.convert("RGBA"))[..., 3] < 128)
                            else ("luminance<128" if monochrome else "RGB distance from corner median>32"),
+        "mask50_definition": "alpha>=128 (transparency) / luminance<128 (mono) / 50% of Otsu-split distance-to-background (colour)",
     }
 
 
@@ -321,7 +399,9 @@ def main() -> None:
         }, indent=2) + "\n", encoding="utf-8")
 
     fields = ["case", "nodes", "paths", "colors", "svg_bytes", "core_ms", "wall_ms", "max_rss_kib",
-              "iou", "ssim", "hausdorff_max_px", "hausdorff_mean_px", "components", "tiny_components",
+              "iou", "ssim", "hausdorff_max_px", "hausdorff_mean_px",
+              "iou_50", "hausdorff_max_px_50", "hausdorff_mean_px_50",
+              "components", "tiny_components",
               "deterministic", "exit_code"]
     with (output / "baseline.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
@@ -337,6 +417,9 @@ def main() -> None:
                 "iou": metric.get("iou_foreground"), "ssim": metric.get("ssim_gaussian_11x11"),
                 "hausdorff_max_px": metric.get("hausdorff_max_px"),
                 "hausdorff_mean_px": metric.get("hausdorff_mean_px"),
+                "iou_50": metric.get("iou_foreground_50"),
+                "hausdorff_max_px_50": metric.get("hausdorff_max_px_50"),
+                "hausdorff_mean_px_50": metric.get("hausdorff_mean_px_50"),
                 "components": metric.get("output_components_8_connected"),
                 "tiny_components": metric.get("output_components_area_lt_6"),
                 "deterministic": record.get("deterministic"), "exit_code": record["trace"]["exit_code"],

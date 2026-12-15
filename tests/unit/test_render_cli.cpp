@@ -15,6 +15,61 @@
 using namespace ichnos::core;
 using namespace ichnos::render;
 using namespace ichnos::trace;
+using ichnos::svg::write_svg;
+
+TEST_CASE("Shared boundary of two layers is fitted identically (no seam hole)") {
+    // fase-10 defect: a red square with a blue disc on top used to produce two
+    // independent fits of the same circular boundary. The two anti-aliased
+    // edges summed to less than full coverage, opening a faint crescent-shaped
+    // hole along the seam that the 50% coverage metric reported as a ~13 px
+    // boundary excursion. The fix aligns complementary rings before fitting,
+    // so both layers emit the bitwise same cubics.
+    auto img_res = ImageBuffer::create(64, 64, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (std::uint32_t y = 8; y < 56; ++y) {
+        for (std::uint32_t x = 8; x < 56; ++x) {
+            img.set_pixel(x, y, Color{220, 40, 40, 255});
+        }
+    }
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const double dx = static_cast<double>(x) - 32.0;
+            const double dy = static_cast<double>(y) - 32.0;
+            if (dx * dx + dy * dy <= 12.0 * 12.0) {
+                img.set_pixel(x, y, Color{30, 90, 220, 255});
+            }
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Color;
+    opts.max_colors = 4;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto svg = write_svg(traced->document);
+    REQUIRE(svg.has_value());
+
+    std::vector<std::string> d_attrs;
+    const std::string& text = *svg;
+    for (std::size_t pos = 0; (pos = text.find("<path", pos)) != std::string::npos;) {
+        const std::size_t dpos = text.find(" d=\"", pos);
+        const std::size_t tag_end = text.find('>', pos);
+        if (dpos == std::string::npos || dpos > tag_end) {
+            pos = tag_end;
+            continue;
+        }
+        const std::size_t start = dpos + 4;
+        const std::size_t end = text.find('"', start);
+        d_attrs.push_back(text.substr(start, end - start));
+        pos = end + 1;
+    }
+    REQUIRE(d_attrs.size() == 2U);
+    const std::string& small = d_attrs[0].size() <= d_attrs[1].size() ? d_attrs[0] : d_attrs[1];
+    const std::string& large = d_attrs[0].size() <= d_attrs[1].size() ? d_attrs[1] : d_attrs[0];
+    // The single-path layer (the disc) must appear verbatim inside the compound
+    // path (the square with its circular hole): identical arc parametrization.
+    CHECK(large.find(small) != std::string::npos);
+}
 
 TEST_CASE("Render document, save/load PNG round-trip, and SSIM accuracy") {
     auto img_res = ImageBuffer::create(64, 64, Color::white());

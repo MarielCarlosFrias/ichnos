@@ -354,7 +354,10 @@ namespace {
 
 // Maximum distance between the fitted path (sampled) and the original contour.
 // Stops as soon as the limit is exceeded: candidates that break the budget are
-// rejected without measuring the whole path.
+// rejected without measuring the whole path. The closing segment of a closed
+// subpath (from the last drawn point back to the subpath start) is measured
+// too, so the seam of a closed contour is held to the same budget as every
+// other segment.
 [[nodiscard]] double path_deviation(const core::PathData& path,
                                     const std::vector<core::Point>& loop,
                                     double limit = std::numeric_limits<double>::max()) {
@@ -367,11 +370,22 @@ namespace {
     core::Point start{0.0, 0.0};
     core::Point c1{0.0, 0.0};
     core::Point c2{0.0, 0.0};
+    bool have_subpath = false;
     for (const auto& seg : path.segments()) {
         switch (seg.command) {
             case core::PathCommand::MoveTo:
+                if (have_subpath) {
+                    for (int s = 1; s <= 12; ++s) {
+                        const double t = static_cast<double>(s) / 12.0;
+                        if (!check({current.x + (start.x - current.x) * t,
+                                    current.y + (start.y - current.y) * t})) {
+                            return worst;
+                        }
+                    }
+                }
                 current = seg.p1;
                 start = seg.p1;
+                have_subpath = true;
                 if (!check(current)) {
                     return worst;
                 }
@@ -406,8 +420,26 @@ namespace {
                 break;
             }
             case core::PathCommand::QuadTo:
-            case core::PathCommand::Close:
                 break;
+            case core::PathCommand::Close:
+                for (int s = 1; s <= 12; ++s) {
+                    const double t = static_cast<double>(s) / 12.0;
+                    if (!check({current.x + (start.x - current.x) * t,
+                                current.y + (start.y - current.y) * t})) {
+                        return worst;
+                    }
+                }
+                have_subpath = false;
+                break;
+        }
+    }
+    if (have_subpath) {
+        for (int s = 1; s <= 12; ++s) {
+            const double t = static_cast<double>(s) / 12.0;
+            if (!check({current.x + (start.x - current.x) * t,
+                        current.y + (start.y - current.y) * t})) {
+                return worst;
+            }
         }
     }
     return worst;
@@ -416,12 +448,24 @@ namespace {
 // Fits one loop: relative despeckle, then the tolerance search. The result is
 // the candidate with the fewest nodes whose measured deviation stays within
 // the budget; if none qualifies, the most faithful candidate is returned.
+// The loop is stripped of its duplicated closing vertex before fitting; shared
+// boundaries across layers are made bitwise identical by the caller
+// (align_complementary_loops), which is what keeps double-drawn anti-aliased
+// edges from punching faint holes.
 [[nodiscard]] core::Expected<core::PathData> fit_loop_with_search(
     const std::vector<core::Point>& loop, const TraceOptions& options, double min_area,
     std::size_t& nodes_out, bool& dropped_out) {
     dropped_out = false;
     const double budget = std::max(0.05, options.bezier_max_error);
-    if (std::abs(geom::signed_polygon_area(loop)) < min_area || loop.size() < 3) {
+    if (loop.size() < 3) {
+        dropped_out = true;
+        return core::PathData{};
+    }
+    std::vector<core::Point> ring = loop;
+    while (ring.size() > 1U && ring.front().x == ring.back().x && ring.front().y == ring.back().y) {
+        ring.pop_back();
+    }
+    if (ring.size() < 3 || std::abs(geom::signed_polygon_area(ring)) < min_area) {
         dropped_out = true;
         return core::PathData{};
     }
@@ -437,7 +481,7 @@ namespace {
     bool found_qualified = false;
     bool have_fallback = false;
     for (const double eps : candidates) {
-        const auto simplified = geom::simplify_rdp(loop, eps, true);
+        const auto simplified = geom::simplify_rdp(ring, eps, true);
         if (simplified.size() < 3) {
             continue;
         }
@@ -448,7 +492,7 @@ namespace {
         if (!bez_res) {
             return core::Unexpected(bez_res.error());
         }
-        const double deviation = path_deviation(*bez_res, loop, budget);
+        const double deviation = path_deviation(*bez_res, ring, budget);
         const std::size_t nodes = bez_res->node_count();
         if (deviation <= budget) {
             if (!found_qualified || nodes < best_nodes) {
@@ -668,6 +712,109 @@ struct StrokeAnalysis {
     out.centerlines = std::move(*lines_res);
     out.usable = options.preserve_strokes && cv <= options.stroke_width_variation;
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// Complementary coverage rings: aligning the seam between two layers that
+// share a boundary (e.g. a hole in one layer and the disc filling it in the
+// other). The two fields produce the same iso-contour vertices (identical
+// marching-squares crossings, possibly in reverse order and traversed the
+// other way round). If each layer is fitted independently from its own phase,
+// the shared edge is drawn twice with slightly different cubics; the two
+// anti-aliased edges then sum to less than full coverage and the seam shows
+// through as a faint arc-shaped hole that a strict (50% coverage) reference
+// metric reports as a huge boundary deviation.
+//
+// This pass detects rings that are cyclic shifts/reversals of each other
+// (identical multiset of sub-pixel vertices, compared on a 1/4096 px grid) and
+// snaps every member onto the first member bitwise. The fitted cubics then
+// coincide exactly, the identical anti-aliased edges compose instead of
+// punching through, and no loop that has no complement is re-phased.
+// ---------------------------------------------------------------------------
+
+[[nodiscard]] std::int64_t quantize_coord(double v) noexcept {
+    return static_cast<std::int64_t>(std::llround(v * 4096.0));
+}
+
+[[nodiscard]] std::vector<std::int64_t> ring_signature(const std::vector<core::Point>& ring) {
+    std::vector<std::int64_t> key;
+    key.reserve(ring.size() * 2U);
+    for (const auto& p : ring) {
+        key.push_back(quantize_coord(p.x));
+        key.push_back(quantize_coord(p.y));
+    }
+    std::sort(key.begin(), key.end());
+    return key;
+}
+
+// Aligns complementary rings onto a common reference ring (the first in the
+// input) so they become bitwise identical. Loops whose ring has no complement
+// are left untouched apart from stripping the duplicated closing vertex.
+void align_complementary_loops(std::vector<std::vector<core::Point>>& loops) {
+    const std::size_t n = loops.size();
+    if (n == 0) {
+        return;
+    }
+    // Strip duplicated closing vertices (marching squares duplicates the seed).
+    std::vector<std::vector<core::Point>> rings(n);
+    std::vector<std::vector<std::int64_t>> keys(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        rings[i] = loops[i];
+        while (rings[i].size() > 1U && rings[i].front().x == rings[i].back().x &&
+               rings[i].front().y == rings[i].back().y) {
+            rings[i].pop_back();
+        }
+        if (rings[i].size() >= 3) {
+            keys[i] = ring_signature(rings[i]);
+        }
+    }
+    // Group identical multisets; every member of a group is a cyclic rotation
+    // and/or reversal of the reference member.
+    std::map<std::vector<std::int64_t>, std::vector<std::size_t>> groups;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!keys[i].empty()) {
+            groups[keys[i]].push_back(i);
+        }
+    }
+    // Group reference = first member in extraction order (deterministic). Each
+    // other member adopts the reference ring bitwise, oriented like the
+    // reference: downstream fits then emit identical cubics for all of them.
+    for (const auto& [key, members] : groups) {
+        if (members.size() < 2) {
+            continue;
+        }
+        const std::size_t reference = members.front();
+        const std::vector<core::Point>& ref_ring = rings[reference];
+        const std::size_t m = ref_ring.size();
+        for (std::size_t mi = 1; mi < members.size(); ++mi) {
+            const std::size_t i = members[mi];
+            const std::vector<core::Point> reversed(rings[i].rbegin(), rings[i].rend());
+            const std::vector<core::Point>* candidates[2] = {&rings[i], &reversed};
+            bool aligned = false;
+            for (const std::vector<core::Point>* cand : candidates) {
+                if (aligned) {
+                    break;
+                }
+                for (std::size_t shift = 0; shift < m; ++shift) {
+                    bool match = true;
+                    for (std::size_t k = 0; k < m; ++k) {
+                        const core::Point a = (*cand)[(shift + k) % m];
+                        if (quantize_coord(a.x) != quantize_coord(ref_ring[k].x) ||
+                            quantize_coord(a.y) != quantize_coord(ref_ring[k].y)) {
+                            match = false;
+                            break;
+                        }
+                    }
+                    if (match) {
+                        rings[i] = ref_ring;  // adopt the reference vertices bitwise
+                        aligned = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    loops = std::move(rings);
 }
 
 // Fits sub-pixel loops into a single compound path using the automatic
@@ -1037,6 +1184,45 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         return active[a].rgb.to_hex() < active[b].rgb.to_hex();
     });
 
+    // 4a. Sub-pixel contours for every active color first, so complementary
+    // rings (a boundary shared by two layers) can be aligned before fitting.
+    std::vector<std::vector<std::vector<core::Point>>> loops_per_layer(order.size());
+    for (std::size_t oi = 0; oi < order.size(); ++oi) {
+        if (is_cancelled(cancel_flag)) {
+            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+        }
+        const std::size_t color_index = order[oi];
+        {
+            StageTimer timer(stage_ms, "contours");
+            loops_per_layer[oi] = detail::marching_squares(fields[color_index], 0.5F, cancel_flag);
+        }
+        // Release this color's coverage field before fitting: the next color
+        // reuses the memory instead of peaking with all fields alive.
+        fields[color_index].value.clear();
+        fields[color_index].value.shrink_to_fit();
+    }
+    if (is_cancelled(cancel_flag)) {
+        return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+    }
+    // 5a. Shared boundaries must be fitted bitwise-identically in every layer
+    // that contains them, otherwise double-drawn anti-aliased edges compose to
+    // less than full coverage and the seam shows through.
+    {
+        std::vector<std::vector<core::Point>> all;
+        for (const auto& layer : loops_per_layer) {
+            for (const auto& loop : layer) {
+                all.push_back(loop);
+            }
+        }
+        align_complementary_loops(all);
+        std::size_t k = 0;
+        for (std::size_t oi = 0; oi < loops_per_layer.size(); ++oi) {
+            for (std::size_t li = 0; li < loops_per_layer[oi].size(); ++li, ++k) {
+                loops_per_layer[oi][li] = std::move(all[k]);
+            }
+        }
+    }
+
     StageTimer geometry_timer(stage_ms, "geometry");
     std::size_t total_nodes = 0;
     for (std::size_t oi = 0; oi < order.size(); ++oi) {
@@ -1049,16 +1235,8 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         const std::size_t color_index = order[oi];
         const core::Color col = active[color_index].rgb;
 
-        // 4. Sub-pixel contour per color, 5. fit into one compound path.
-        std::vector<std::vector<core::Point>> loops;
-        {
-            StageTimer timer(stage_ms, "contours");
-            loops = detail::marching_squares(fields[color_index], 0.5F, cancel_flag);
-        }
-        // Release this color's coverage field before fitting: the next color
-        // reuses the memory instead of peaking with all fields alive.
-        fields[color_index].value.clear();
-        fields[color_index].value.shrink_to_fit();
+        // 5. Fit the aligned rings into one compound path per color.
+        std::vector<std::vector<core::Point>> loops = std::move(loops_per_layer[oi]);
         if (is_cancelled(cancel_flag)) {
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }
