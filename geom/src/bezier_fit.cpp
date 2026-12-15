@@ -265,12 +265,98 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
         pts.push_back(pts.front());
     }
 
-    core::PathData out;
-    out.move_to(pts.front());
-
     // Turning angle threshold: if corner_angle_deg = 55, turns sharper than 55 deg split the curve.
     const double cos_thresh =
         std::cos(std::clamp(options.corner_angle_deg, 1.0, 179.0) * std::numbers::pi / 180.0);
+
+    // Closed contours: detect corners cyclically (index 0 included) and
+    // rotate the seam into the middle of the longest smooth run, so runs
+    // never straddle the seam as degenerate 2-point fragments (fase-10/11:
+    // a corner at the seam was never evaluated and got smoothed over).
+    if (closed && pts.size() >= 4) {
+        const std::size_t n = pts.size() - 1;  // last point duplicates the first
+        std::vector<bool> corner(n, false);
+        for (std::size_t i = 0; i < n; ++i) {
+            corner[i] = is_corner(pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n], cos_thresh);
+        }
+        std::size_t start = 0;
+        bool any_corner = false;
+        for (const bool c : corner) {
+            any_corner = any_corner || c;
+        }
+        if (any_corner) {
+            std::size_t best_len = 0;
+            std::size_t run_start = 0;
+            std::size_t run_len = 0;
+            for (std::size_t k = 0; k < 2 * n; ++k) {
+                const std::size_t i = k % n;
+                if (corner[i]) {
+                    run_len = 0;
+                    run_start = (i + 1) % n;
+                } else {
+                    if (run_len == 0) {
+                        run_start = i;
+                    }
+                    ++run_len;
+                    if (run_len > best_len && run_len <= n) {
+                        best_len = run_len;
+                        start = run_start;
+                    }
+                }
+            }
+        } else {
+            double best_cos = -2.0;
+            for (std::size_t i = 0; i < n; ++i) {
+                const Vec2 d1 = normalize(pts[i] - pts[(i + n - 2) % n]);
+                const Vec2 d2 = normalize(pts[(i + 2) % n] - pts[i]);
+                const double c = dot(d1, d2);
+                if (c > best_cos) {
+                    best_cos = c;
+                    start = i;
+                }
+            }
+        }
+        if (start > 0) {
+            std::vector<core::Point> rotated;
+            rotated.reserve(n + 1);
+            for (std::size_t k = 0; k < n; ++k) {
+                rotated.push_back(pts[(start + k) % n]);
+            }
+            std::vector<bool> rot_corner(n, false);
+            for (std::size_t k = 0; k < n; ++k) {
+                rot_corner[k] = corner[(start + k) % n];
+            }
+            rotated.push_back(rotated.front());
+            pts = std::move(rotated);
+            corner = std::move(rot_corner);
+        }
+
+        core::PathData out;
+        out.move_to(pts.front());
+        std::vector<std::size_t> splits;
+        splits.push_back(0);
+        for (std::size_t i = 1; i < n; ++i) {
+            if (corner[i]) {
+                splits.push_back(i);
+            }
+        }
+        splits.push_back(n);
+        for (std::size_t s = 0; s + 1 < splits.size(); ++s) {
+            const std::size_t first = splits[s];
+            const std::size_t last = splits[s + 1];
+            if (last <= first) {
+                continue;
+            }
+            const Vec2 t_hat1 = normalize(pts[first + 1] - pts[first]);
+            const Vec2 t_hat2 = normalize(pts[last - 1] - pts[last]);
+            fit_cubic_range(pts, first, last, t_hat1, t_hat2, options, 0, out);
+        }
+        out.close();
+        return out;
+    }
+
+    core::PathData out;
+    out.move_to(pts.front());
 
     std::vector<std::size_t> splits;
     splits.push_back(0);
