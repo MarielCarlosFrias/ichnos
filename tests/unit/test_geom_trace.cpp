@@ -369,9 +369,14 @@ namespace {
     // MoveTo does not count: today the seam corner is only ever the MoveTo,
     // with the closing segment arriving from the wrong direction.
     for (const auto& seg : path.segments()) {
-        if ((seg.command == PathCommand::LineTo || seg.command == PathCommand::CubicTo) &&
-            ichnos::test::approx_equal(seg.p3.x, corner.x, 1e-6) &&
-            ichnos::test::approx_equal(seg.p3.y, corner.y, 1e-6)) {
+        // LineTo stores its endpoint in p1; CubicTo stores it in p3.
+        const bool is_end = seg.command == PathCommand::LineTo
+                                ? (ichnos::test::approx_equal(seg.p1.x, corner.x, 1e-6) &&
+                                   ichnos::test::approx_equal(seg.p1.y, corner.y, 1e-6))
+                                : seg.command == PathCommand::CubicTo &&
+                                      ichnos::test::approx_equal(seg.p3.x, corner.x, 1e-6) &&
+                                      ichnos::test::approx_equal(seg.p3.y, corner.y, 1e-6);
+        if (is_end) {
             return true;
         }
     }
@@ -392,6 +397,67 @@ TEST_CASE("Closed contour corner at index 0 is preserved") {
     auto path = fit_bezier(poly, true, opts);
     REQUIRE(path.has_value());
     CHECK(corner_is_segment_endpoint(*path, {30.0, 10.0}));
+}
+
+TEST_CASE("Short run with genuine corner is not merged away") {
+    // Circle with one sharp spike: the spike forms a short run between two
+    // corners. Merging it into a neighbour cubic would deviate far beyond
+    // max_error at the spike point, so the measured merge must refuse.
+    std::vector<Point> ring;
+    for (int i = 0; i < 24; ++i) {
+        const double a = 2.0 * std::numbers::pi * static_cast<double>(i) / 24.0;
+        ring.push_back({40.0 + 20.0 * std::cos(a), 40.0 + 20.0 * std::sin(a)});
+    }
+    ring[6] = {40.0, 8.0};  // spike at top (was (40,20))
+    BezierFitOptions opts;
+    opts.max_error = 0.5;
+    opts.corner_angle_deg = 55.0;
+    auto path = fit_bezier(ring, true, opts);
+    REQUIRE(path.has_value());
+    CHECK(corner_is_segment_endpoint(*path, {40.0, 8.0}));
+}
+
+TEST_CASE("Near-collinear short run merges within tolerance") {
+    // Top edge carries a tiny 2-point step (corners at B and C by angle) whose
+    // deviation from a smooth cubic stays within a generous max_error: the
+    // measured merge absorbs it, so neither B nor C needs to be an endpoint
+    // forced by angle alone — but the fitted path must pass near both.
+    const std::vector<Point> ring{{10.0, 10.0}, {20.0, 10.02}, {30.0, 10.05}, {40.0, 10.05},
+                                  {50.0, 10.05}, {50.15, 10.6}, {60.0, 10.2}, {70.0, 10.05},
+                                  {90.0, 10.0}, {90.0, 50.0}, {10.0, 50.0}};
+    BezierFitOptions opts;
+    opts.max_error = 1.5;
+    opts.corner_angle_deg = 55.0;
+    auto path = fit_bezier(ring, true, opts);
+    REQUIRE(path.has_value());
+    const auto min_dist_to_path = [&path](Point p) {
+        double best = 1e18;
+        Point cur{0.0, 0.0};
+        for (const auto& seg : path->segments()) {
+            if (seg.command == PathCommand::MoveTo) {
+                cur = seg.p1;
+            } else if (seg.command == PathCommand::LineTo) {
+                best = std::min(best, distance(p, seg.p1));
+                cur = seg.p1;
+            } else if (seg.command == PathCommand::CubicTo) {
+                for (int i = 0; i <= 16; ++i) {
+                    const double t = i / 16.0;
+                    const double u = 1.0 - t;
+                    const Point q{u * u * u * cur.x + 3.0 * u * u * t * seg.p1.x +
+                                      3.0 * u * t * t * seg.p2.x + t * t * t * seg.p3.x,
+                                  u * u * u * cur.y + 3.0 * u * u * t * seg.p1.y +
+                                      3.0 * u * t * t * seg.p2.y + t * t * t * seg.p3.y};
+                    best = std::min(best, distance(p, q));
+                }
+                cur = seg.p3;
+            }
+        }
+        return best;
+    };
+    CHECK(min_dist_to_path({50.0, 10.05}) <= 1.5);
+    CHECK(min_dist_to_path({50.15, 10.6}) <= 1.5);
+    // Merged: the step corner B(50,10.05) is not a drawn endpoint.
+    CHECK(!corner_is_segment_endpoint(*path, {50.0, 10.05}));
 }
 
 TEST_CASE("Closed circle fit has no self-intersection across budgets") {

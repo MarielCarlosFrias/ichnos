@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -247,6 +248,78 @@ void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_
     return turn_cos < cos_threshold;
 }
 
+// Merges runs with < 3 points into a neighbour ONLY when the corner being
+// absorbed lies within max_error of the smooth cubic fitted to the merged
+// range WITHOUT that corner (leave-one-out). Measuring the corner against a
+// cubic fitted WITH it is vacuous on 3-point ranges: both endpoint tangents
+// derive from the corner's own segments and interpolate it trivially — that
+// is exactly how fase-11 round 1 destroyed cursor_surrogate. Geometry
+// decides, not vertex counts. Tries both neighbours, keeps the smaller
+// deviation. Non-wrapping ranges only: for closed contours the seam rotation
+// (fit_bezier) already keeps runs away from the seam, and the Task-4 guard
+// covers the crossing-chord mechanism.
+void merge_short_runs(const std::vector<Vec2>& pts, std::vector<std::size_t>& splits,
+                      const BezierFitOptions& opts) {
+    const double limit_sq = opts.max_error * opts.max_error;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (std::size_t k = 0; k + 1 < splits.size(); ++k) {
+            if (splits[k + 1] - splits[k] >= 2) {
+                continue;  // run has at least 3 points
+            }
+            double best_dev_sq = std::numeric_limits<double>::infinity();
+            std::size_t best_drop = splits.size();
+            const auto try_candidate = [&](std::size_t first, std::size_t last, std::size_t absorbed,
+                                           std::size_t drop) {
+                if (last - first < 3) {
+                    return;  // leaving one out must keep >= 3 points
+                }
+                std::vector<Vec2> sub;
+                sub.reserve(last - first);
+                for (std::size_t i = first; i <= last; ++i) {
+                    if (i != absorbed) {
+                        sub.push_back(pts[i]);
+                    }
+                }
+                const std::size_t m = sub.size() - 1;
+                const std::vector<double> u = chord_length_parameterize(sub, 0, m);
+                const Vec2 t_hat1 = normalize(sub[1] - sub[0]);
+                const Vec2 t_hat2 = normalize(sub[m - 1] - sub[m]);
+                const auto bez = generate_bezier(sub, 0, m, u, t_hat1, t_hat2);
+                double before = 0.0;
+                double total = 0.0;
+                for (std::size_t i = first; i < last; ++i) {
+                    const double d = distance(pts[i + 1], pts[i]);
+                    total += d;
+                    if (i < absorbed) {
+                        before += d;
+                    }
+                }
+                const double u_abs = total > 1e-12 ? before / total : 0.5;
+                const double dev_sq = distance_sq(eval_cubic(bez, u_abs), pts[absorbed]);
+                if (dev_sq < best_dev_sq) {
+                    best_dev_sq = dev_sq;
+                    best_drop = drop;
+                }
+            };
+            if (k > 0) {
+                // prev + short: absorbed corner is splits[k], drop that split.
+                try_candidate(splits[k - 1], splits[k + 1], splits[k], k);
+            }
+            if (k + 2 < splits.size()) {
+                // short + next: absorbed corner is splits[k+1].
+                try_candidate(splits[k], splits[k + 2], splits[k + 1], k + 1);
+            }
+            if (best_drop != splits.size() && best_dev_sq <= limit_sq) {
+                splits.erase(splits.begin() + static_cast<std::ptrdiff_t>(best_drop));
+                changed = true;
+                break;
+            }
+        }
+    }
+}
+
 }  // namespace
 
 core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points, bool closed,
@@ -341,6 +414,7 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
             }
         }
         splits.push_back(n);
+        merge_short_runs(pts, splits, options);
         for (std::size_t s = 0; s + 1 < splits.size(); ++s) {
             const std::size_t first = splits[s];
             const std::size_t last = splits[s + 1];
@@ -366,6 +440,7 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
         }
     }
     splits.push_back(pts.size() - 1);
+    merge_short_runs(pts, splits, options);
 
     for (std::size_t s = 0; s + 1 < splits.size(); ++s) {
         const std::size_t first = splits[s];
