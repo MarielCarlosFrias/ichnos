@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.repeat.svg","nodes":4926,"paths":1,"colors":1,"svg_bytes":64363,"elapsed_ms":21.1641}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/pencil_sketch.repeat.svg","nodes":4926,"paths":1,"colors":1,"svg_bytes":64363,"elapsed_ms":18.7919}
