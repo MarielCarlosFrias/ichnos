@@ -460,6 +460,46 @@ TEST_CASE("Near-collinear short run merges within tolerance") {
     CHECK(!corner_is_segment_endpoint(*path, {50.0, 10.05}));
 }
 
+TEST_CASE("Noisy circle fit stays within radial tolerance") {
+    // Deterministic +/-0.4 px radial jitter (fixed LCG, platform-independent).
+    // 1-step endpoint tangents inject this jitter into control points; the
+    // widened 3-point secant averages it out. Pre-change node count recorded
+    // at introduction: see CHECK bound below (must not exceed it).
+    std::vector<Point> circle;
+    std::uint32_t state = 12345;
+    for (int i = 0; i < 64; ++i) {
+        state = state * 1664525U + 1013904223U;
+        const double jitter = (static_cast<double>((state >> 16U) & 0xFFU) / 255.0 - 0.5) * 0.8;
+        const double a = 2.0 * std::numbers::pi * static_cast<double>(i) / 64.0;
+        const double r = 30.0 + jitter;
+        circle.push_back({50.0 + r * std::cos(a), 50.0 + r * std::sin(a)});
+    }
+    BezierFitOptions opts;
+    opts.max_error = 0.5;
+    auto path = fit_bezier(circle, true, opts);
+    REQUIRE(path.has_value());
+    CHECK(path->node_count() <= 24);
+    Point cur{0.0, 0.0};
+    for (const auto& seg : path->segments()) {
+        if (seg.command == PathCommand::MoveTo) {
+            cur = seg.p1;
+        } else if (seg.command == PathCommand::LineTo) {
+            CHECK(ichnos::test::approx_equal(distance(seg.p1, {50.0, 50.0}), 30.0, 0.9));
+            cur = seg.p1;
+        } else if (seg.command == PathCommand::CubicTo) {
+            for (const double t : {0.25, 0.5, 0.75}) {
+                const double u = 1.0 - t;
+                const Point q{u * u * u * cur.x + 3.0 * u * u * t * seg.p1.x +
+                                  3.0 * u * t * t * seg.p2.x + t * t * t * seg.p3.x,
+                              u * u * u * cur.y + 3.0 * u * u * t * seg.p1.y +
+                                  3.0 * u * t * t * seg.p2.y + t * t * t * seg.p3.y};
+                CHECK(ichnos::test::approx_equal(distance(q, {50.0, 50.0}), 30.0, 0.9));
+            }
+            cur = seg.p3;
+        }
+    }
+}
+
 TEST_CASE("Closed circle fit has no self-intersection across budgets") {
     std::vector<Point> circle;
     for (int i = 0; i < 64; ++i) {

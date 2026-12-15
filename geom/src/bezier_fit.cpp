@@ -237,7 +237,9 @@ void fit_cubic_range(const std::vector<Vec2>& pts, std::size_t first, std::size_
         return;
     }
 
-    const Vec2 t_center = normalize(pts[err.split_point - 1] - pts[err.split_point + 1]);
+    const std::size_t lo = err.split_point - first >= 2 ? err.split_point - 2 : err.split_point - 1;
+    const std::size_t hi = last - err.split_point >= 2 ? err.split_point + 2 : err.split_point + 1;
+    const Vec2 t_center = normalize(pts[lo] - pts[hi]);
     fit_cubic_range(pts, first, err.split_point, t_hat1, t_center, opts, depth + 1, out, force_alpha_min);
     fit_cubic_range(pts, err.split_point, last, t_center * -1.0, t_hat2, opts, depth + 1, out,
                     force_alpha_min);
@@ -535,8 +537,9 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
             if (last <= first) {
                 continue;
             }
-            const Vec2 t_hat1 = normalize(pts[first + 1] - pts[first]);
-            const Vec2 t_hat2 = normalize(pts[last - 1] - pts[last]);
+            const std::size_t span = std::min<std::size_t>(3, last - first);
+            const Vec2 t_hat1 = normalize(pts[first + span] - pts[first]);
+            const Vec2 t_hat2 = normalize(pts[last - span] - pts[last]);
             emit_run_guarded(pts, first, last, t_hat1, t_hat2, options, guard, out);
         }
         out.close();
@@ -569,8 +572,9 @@ core::Expected<core::PathData> fit_bezier(const std::vector<core::Point>& points
         if (last <= first) {
             continue;
         }
-        const Vec2 t_hat1 = normalize(pts[first + 1] - pts[first]);
-        const Vec2 t_hat2 = normalize(pts[last - 1] - pts[last]);
+        const std::size_t span = std::min<std::size_t>(3, last - first);
+        const Vec2 t_hat1 = normalize(pts[first + span] - pts[first]);
+        const Vec2 t_hat2 = normalize(pts[last - span] - pts[last]);
         emit_run_guarded(pts, first, last, t_hat1, t_hat2, options, guard, out);
     }
 
