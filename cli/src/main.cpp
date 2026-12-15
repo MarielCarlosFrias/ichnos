@@ -51,6 +51,13 @@ void print_help() {
         "  --ignore-white-bg          Discard the near-white background layer (color mode)\n"
         "  --keep-background          Keep the near-white background layer (color mode)\n"
         "  --preserve-strokes         Emit centerline strokes for constant-width bands (mono)\n"
+        "  --corner-angle F           Corner angle threshold in degrees (default: 55)\n"
+        "  --merge-delta-e F          Lab distance for merging color clusters\n"
+        "  --min-color-fraction F     Minimum pixel share (%) for a color cluster to survive\n"
+        "  --pixel-scale N            Explicit pixel-art block scale (alias: --scale)\n"
+        "  --stroke-width F           Stroke width used in centerline/sketch mode\n"
+        "  --detect-primitives        Replace clean circles/ellipses/rects with primitives\n"
+        "  --no-detect-primitives     Disable primitive detection\n"
         "  --auto                     Analyse the image type and choose mode/preset automatically\n"
         "  --json                     Emit machine-readable JSON output\n";
 }
@@ -107,6 +114,11 @@ struct CliTraceConfig {
     std::optional<bool> pixel_scale2x;
     std::optional<bool> ignore_white_bg;
     std::optional<bool> preserve_strokes;
+    std::optional<double> corner_angle_deg;
+    std::optional<double> merge_delta_e;
+    std::optional<double> min_color_fraction;
+    std::optional<double> stroke_width;
+    std::optional<bool> detect_primitives;
     bool auto_analyze{false};
     std::optional<ichnos::trace::TraceOptions> from_analysis_;
     std::filesystem::path input;
@@ -143,6 +155,11 @@ struct CliTraceConfig {
         if (pixel_scale2x) opts.pixel_scale2x = *pixel_scale2x;
         if (ignore_white_bg) opts.ignore_white_bg = *ignore_white_bg;
         if (preserve_strokes) opts.preserve_strokes = *preserve_strokes;
+        if (corner_angle_deg) opts.corner_angle_deg = *corner_angle_deg;
+        if (merge_delta_e) opts.merge_delta_e = *merge_delta_e;
+        if (min_color_fraction) opts.min_color_fraction = *min_color_fraction;
+        if (stroke_width) opts.stroke_width = *stroke_width;
+        if (detect_primitives) opts.detect_primitives = *detect_primitives;
         return opts;
     }
 };
@@ -254,7 +271,43 @@ struct CliTraceConfig {
                 return false;
             }
             cfg.max_nodes = n;
-        } else if (a == "--scale") {
+        } else if (a == "--corner-angle") {
+            const auto v = need_val(a);
+            double d = 0.0;
+            if (!err.empty() || !parse_num(v, d)) {
+                err = "Invalid --corner-angle value";
+                return false;
+            }
+            cfg.corner_angle_deg = d;
+        } else if (a == "--merge-delta-e") {
+            const auto v = need_val(a);
+            double d = 0.0;
+            if (!err.empty() || !parse_num(v, d)) {
+                err = "Invalid --merge-delta-e value";
+                return false;
+            }
+            cfg.merge_delta_e = d;
+        } else if (a == "--min-color-fraction") {
+            const auto v = need_val(a);
+            double d = 0.0;
+            if (!err.empty() || !parse_num(v, d)) {
+                err = "Invalid --min-color-fraction value";
+                return false;
+            }
+            cfg.min_color_fraction = d;
+        } else if (a == "--stroke-width") {
+            const auto v = need_val(a);
+            double d = 0.0;
+            if (!err.empty() || !parse_num(v, d)) {
+                err = "Invalid --stroke-width value";
+                return false;
+            }
+            cfg.stroke_width = d;
+        } else if (a == "--detect-primitives") {
+            cfg.detect_primitives = true;
+        } else if (a == "--no-detect-primitives") {
+            cfg.detect_primitives = false;
+        } else if (a == "--scale" || a == "--pixel-scale") {
             const auto v = need_val(a);
             std::uint32_t n = 0;
             if (!err.empty() || !parse_num(v, n)) {
