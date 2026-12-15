@@ -1,17 +1,17 @@
 	Command being timed: "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli render /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.png --width 640 --height 480"
-	User time (seconds): 0.02
-	System time (seconds): 0.01
-	Percent of CPU this job got: 97%
-	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.03
+	User time (seconds): 0.03
+	System time (seconds): 0.00
+	Percent of CPU this job got: 95%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.04
 	Average shared text size (kbytes): 0
 	Average unshared data size (kbytes): 0
 	Average stack size (kbytes): 0
 	Average total size (kbytes): 0
-	Maximum resident set size (kbytes): 21724
+	Maximum resident set size (kbytes): 21652
 	Average resident set size (kbytes): 0
 	Major (requiring I/O) page faults: 0
-	Minor (reclaiming a frame) page faults: 1823
-	Voluntary context switches: 13
+	Minor (reclaiming a frame) page faults: 1821
+	Voluntary context switches: 11
 	Involuntary context switches: 19
 	Swaps: 0
 	File system inputs: 0

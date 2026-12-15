@@ -1,18 +1,18 @@
 	Command being timed: "/home/theking1x/Projetos IA/Ichnnos/build/release/cli/ichnos-cli trace /home/theking1x/Projetos IA/Ichnnos/tests/data/photo_surrogate.jpg -o /home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/photo_surrogate.svg --preset logo --mode color --auto-colors --metrics --json"
-	User time (seconds): 0.25
-	System time (seconds): 0.01
-	Percent of CPU this job got: 95%
-	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.28
+	User time (seconds): 0.32
+	System time (seconds): 0.02
+	Percent of CPU this job got: 96%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.35
 	Average shared text size (kbytes): 0
 	Average unshared data size (kbytes): 0
 	Average stack size (kbytes): 0
 	Average total size (kbytes): 0
-	Maximum resident set size (kbytes): 37904
+	Maximum resident set size (kbytes): 37700
 	Average resident set size (kbytes): 0
 	Major (requiring I/O) page faults: 0
-	Minor (reclaiming a frame) page faults: 7320
-	Voluntary context switches: 29
-	Involuntary context switches: 82
+	Minor (reclaiming a frame) page faults: 7317
+	Voluntary context switches: 21
+	Involuntary context switches: 79
 	Swaps: 0
 	File system inputs: 0
 	File system outputs: 32

@@ -1,1 +1,1 @@
-{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.repeat.svg","nodes":350,"paths":6,"colors":6,"svg_bytes":7286,"elapsed_ms":160.585}
+{"ok":true,"output":"/home/theking1x/Projetos IA/Ichnnos/docs/audit/baseline/logo_ai_gradient_text.repeat.svg","nodes":514,"paths":7,"colors":7,"svg_bytes":11234,"elapsed_ms":276.046}
