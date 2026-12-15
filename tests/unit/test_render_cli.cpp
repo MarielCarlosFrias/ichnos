@@ -291,3 +291,49 @@ TEST_CASE("Monochrome solid disc traces without a seam hole") {
     CHECK(quality.iou >= 0.85);
     CHECK(quality.max_error_px <= 1.5);
 }
+
+TEST_CASE("Interior background-color islands are traced (eye whites)") {
+    // Fase-13 defect: the border background color is discarded wholesale, so
+    // interior islands of that same color (eye whites, letter counters) vanished
+    // from the trace, leaving transparent holes whose boundaries sat tens of
+    // pixels from the reference (mascot/image Hausdorff@50 = 64 px). Render on
+    // BLACK: a surviving white island stays white; a hole shows black.
+    auto img_res = ImageBuffer::create(96, 96, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    const auto disc = [&img](double cy, double cx, double r, Color c) {
+        for (std::uint32_t y = 0; y < 96; ++y) {
+            for (std::uint32_t x = 0; x < 96; ++x) {
+                const double dx = static_cast<double>(x) - cx;
+                const double dy = static_cast<double>(y) - cy;
+                if (dx * dx + dy * dy <= r * r) {
+                    img.set_pixel(x, y, c);
+                }
+            }
+        }
+    };
+    disc(48, 48, 32, Color{239, 143, 62, 255});   // orange head
+    disc(48, 48, 13, Color::white());             // white island (eye)
+    disc(48, 48, 5, Color{20, 22, 25, 255});      // pupil
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Color;
+    opts.max_colors = 4;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto rendered = render_document(traced->document, 96, 96, Color::black());
+    REQUIRE(rendered.has_value());
+    // Ring between pupil (r=5) and island edge (r=13): must be opaque white.
+    for (const auto& [dx, dy] : {std::pair{9, 0}, std::pair{-9, 0}, std::pair{0, 9}, std::pair{0, -9}}) {
+        const Color px = rendered->pixel(static_cast<std::uint32_t>(48 + dx),
+                                         static_cast<std::uint32_t>(48 + dy));
+        CHECK(px.r > 200);
+        CHECK(px.g > 200);
+        CHECK(px.b > 200);
+    }
+    // Pupil center stays dark; head stays orange.
+    CHECK(rendered->pixel(48, 48).r < 80);
+    const Color head = rendered->pixel(48, 48 - 24);
+    CHECK(head.r > 200);
+    CHECK(head.g > 100);
+    CHECK(head.b < 120);
+}

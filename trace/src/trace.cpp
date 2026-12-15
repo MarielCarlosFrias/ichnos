@@ -788,10 +788,52 @@ struct StrokeAnalysis {
     return key;
 }
 
+[[nodiscard]] double point_to_segment_distance(core::Point p, core::Point a, core::Point b) noexcept {
+    const double dx = b.x - a.x;
+    const double dy = b.y - a.y;
+    const double len_sq = dx * dx + dy * dy;
+    double t = 0.0;
+    if (len_sq > 1e-12) {
+        t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len_sq, 0.0, 1.0);
+    }
+    const double px = a.x + t * dx - p.x;
+    const double py = a.y + t * dy - p.y;
+    return std::sqrt(px * px + py * py);
+}
+
+// Symmetric sampled distance between two rings (subsampled): max over sampled
+// points of A of the distance to polyline B, and vice versa.
+[[nodiscard]] double rings_symmetric_distance(const std::vector<core::Point>& a,
+                                              const std::vector<core::Point>& b) {
+    const auto one_way = [](const std::vector<core::Point>& from, const std::vector<core::Point>& to) {
+        double worst = 0.0;
+        const std::size_t stride = std::max<std::size_t>(1, from.size() / 48U);
+        for (std::size_t i = 0; i < from.size(); i += stride) {
+            double best = std::numeric_limits<double>::infinity();
+            for (std::size_t j = 0; j < to.size(); ++j) {
+                best = std::min(best, point_to_segment_distance(from[i], to[j],
+                                                                to[(j + 1) % to.size()]));
+            }
+            worst = std::max(worst, best);
+        }
+        return worst;
+    };
+    return std::max(one_way(a, b), one_way(b, a));
+}
+
 // Aligns complementary rings onto a common reference ring (the first in the
 // input) so they become bitwise identical. Loops whose ring has no complement
 // are left untouched apart from stripping the duplicated closing vertex.
-void align_complementary_loops(std::vector<std::vector<core::Point>>& loops) {
+// layer_of (when sized like loops) enables a proximity pass: complementary
+// rings from different fields often carry different marching-squares vertices
+// along the same boundary (crossings at complementary parameters), so exact
+// signature grouping misses them and the two independent fits open hairline
+// seam cracks (fase-13: mascot Hausdorff@50 pinned by one such crack). Rings
+// from different layers whose bboxes/areas match and whose sampled symmetric
+// distance is <= 1 px are snapped onto the earlier ring bitwise.
+void align_complementary_loops(std::vector<std::vector<core::Point>>& loops,
+                               const std::vector<std::size_t>& layer_of = {},
+                               std::size_t first_fg_layer = 0) {
     const std::size_t n = loops.size();
     if (n == 0) {
         return;
@@ -850,6 +892,156 @@ void align_complementary_loops(std::vector<std::vector<core::Point>>& loops) {
                         rings[i] = ref_ring;  // adopt the reference vertices bitwise
                         aligned = true;
                         break;
+                    }
+                }
+            }
+        }
+    }
+    // Proximity pass (different layers only): snap near-identical rings onto
+    // the earliest representative, oriented by signed-area opposition.
+    if (layer_of.size() == n) {
+        struct RepInfo {
+            double min_x{};
+            double max_x{};
+            double min_y{};
+            double max_y{};
+            double area{};
+        };
+        const auto info_of = [](const std::vector<core::Point>& ring) {
+            RepInfo info;
+            info.min_x = info.max_x = ring[0].x;
+            info.min_y = info.max_y = ring[0].y;
+            for (const core::Point& p : ring) {
+                info.min_x = std::min(info.min_x, p.x);
+                info.max_x = std::max(info.max_x, p.x);
+                info.min_y = std::min(info.min_y, p.y);
+                info.max_y = std::max(info.max_y, p.y);
+            }
+            info.area = geom::signed_polygon_area(ring);
+            return info;
+        };
+        std::vector<RepInfo> infos(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (rings[i].size() >= 3) {
+                infos[i] = info_of(rings[i]);
+            }
+        }
+        const std::vector<std::vector<core::Point>> orig = rings;
+        std::vector<std::size_t> reps;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (orig[i].size() < 3) {
+                continue;
+            }
+            bool adopted = false;
+            for (const std::size_t r : reps) {
+                if (layer_of[r] == layer_of[i]) {
+                    continue;
+                }
+                const RepInfo& a = infos[r];
+                const RepInfo& b = infos[i];
+                if (std::abs((a.max_x - a.min_x) - (b.max_x - b.min_x)) > 2.0 ||
+                    std::abs((a.max_y - a.min_y) - (b.max_y - b.min_y)) > 2.0 ||
+                    std::abs(std::abs(a.area) - std::abs(b.area)) > 0.06 * std::abs(a.area) + 2.0) {
+                    continue;
+                }
+                if (rings_symmetric_distance(orig[i], orig[r]) > 2.0) {
+                    continue;
+                }
+                // Complementary rings traverse the shared boundary in opposite
+                // directions: same signed-area sign means reverse the reference.
+                const bool same_sign = (a.area > 0.0) == (b.area > 0.0);
+                if (same_sign) {
+                    rings[i] = std::vector<core::Point>(orig[r].rbegin(), orig[r].rend());
+                } else {
+                    rings[i] = orig[r];
+                }
+                adopted = true;
+                break;
+            }
+            if (!adopted) {
+                reps.push_back(i);
+            }
+        }
+    }
+    // Partial-boundary snap: shared stretches that are only PART of a ring
+    // (an ear's base against a black outline band) cannot whole-ring match,
+    // yet the two independent fits open 1 px seam cracks along them — the
+    // residual Hausdorff@50 maxima (logo 119.6 px from a single crack pixel
+    // deep inside a filled region). Any vertex within 1.0 px of another
+    // layer's ring snaps onto its projection there, so the fits coincide
+    // along shared stretches and the anti-aliased edges compose to full
+    // coverage. Projections are computed against the pre-snap rings.
+    if (layer_of.size() == n) {
+        struct BBox {
+            double min_x{};
+            double max_x{};
+            double min_y{};
+            double max_y{};
+        };
+        const auto bbox_of = [](const std::vector<core::Point>& ring) {
+            BBox b{ring[0].x, ring[0].x, ring[0].y, ring[0].y};
+            for (const core::Point& p : ring) {
+                b.min_x = std::min(b.min_x, p.x);
+                b.max_x = std::max(b.max_x, p.x);
+                b.min_y = std::min(b.min_y, p.y);
+                b.max_y = std::max(b.max_y, p.y);
+            }
+            return b;
+        };
+        const auto nearest_on_ring = [](core::Point p, const std::vector<core::Point>& ring,
+                                        core::Point& out) {
+            double best_sq = std::numeric_limits<double>::infinity();
+            out = ring[0];
+            const std::size_t m = ring.size();
+            for (std::size_t j = 0; j < m; ++j) {
+                const core::Point a = ring[j];
+                const core::Point b = ring[(j + 1) % m];
+                const double dx = b.x - a.x;
+                const double dy = b.y - a.y;
+                const double len_sq = dx * dx + dy * dy;
+                double t = 0.0;
+                if (len_sq > 1e-12) {
+                    t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len_sq, 0.0, 1.0);
+                }
+                const core::Point q{a.x + t * dx, a.y + t * dy};
+                const double d_sq = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y);
+                if (d_sq < best_sq) {
+                    best_sq = d_sq;
+                    out = q;
+                }
+            }
+            return std::sqrt(best_sq);
+        };
+        const std::vector<std::vector<core::Point>> orig = rings;
+        std::vector<BBox> boxes(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (orig[i].size() >= 3) {
+                boxes[i] = bbox_of(orig[i]);
+            }
+        }
+        for (std::size_t i = 0; i < n; ++i) {
+            if (orig[i].size() < 3) {
+                continue;
+            }
+            for (std::size_t j = 0; j < n; ++j) {
+                if (i == j || orig[j].size() < 3 || layer_of[i] == layer_of[j] ||
+                    layer_of[i] < first_fg_layer || layer_of[j] < first_fg_layer) {
+                    continue;
+                }
+                const BBox& a = boxes[i];
+                const BBox& b = boxes[j];
+                if (b.max_x < a.min_x - 1.0 || b.min_x > a.max_x + 1.0 ||
+                    b.max_y < a.min_y - 1.0 || b.min_y > a.max_y + 1.0) {
+                    continue;
+                }
+                // Loop-start vertices get a wider threshold: independent fits
+                // diverge most at the seam where each ring's first cubic
+                // begins (fase-13 logo_color crack at a teal loop start).
+                for (std::size_t vi = 0; vi < rings[i].size(); ++vi) {
+                    core::Point proj;
+                    const double limit = vi == 0 ? 1.5 : 1.0;
+                    if (nearest_on_ring(rings[i][vi], orig[j], proj) <= limit) {
+                        rings[i][vi] = proj;
                     }
                 }
             }
@@ -1165,9 +1357,10 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
             dropped[c] = true;
         }
     }
+    std::vector<std::size_t> bg_clusters;
     if (options.discard_background) {
-        for (const std::size_t bg : detect_background_clusters(image, palette,
-                                                              options.merge_delta_e)) {
+        bg_clusters = detect_background_clusters(image, palette, options.merge_delta_e);
+        for (const std::size_t bg : bg_clusters) {
             dropped[bg] = true;
         }
     }
@@ -1195,6 +1388,102 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
     {
         StageTimer timer(stage_ms, "coverage");
         fields = build_coverage_fields(image, active_labels, lab_cache, active);
+    }
+
+    // 3b. Interior islands of discarded background colors (eye whites, letter
+    // counters): the border background is dropped as a layer, but islands of
+    // that same color enclosed by artwork must survive as bottom layers or
+    // they become transparent holes (fase-13: mascot Hausdorff@50 = 64 px from
+    // pupil boundaries floating inside missing eye whites). A loop belongs to
+    // an island when the background coverage inside it is high (centroid /
+    // bbox-center sampling); the outer artwork boundary has low coverage
+    // inside and is discarded with the background.
+    struct BgLayerLoops {
+        std::size_t palette_index{0};
+        std::vector<std::vector<core::Point>> loops;
+    };
+    std::vector<BgLayerLoops> bg_layers;
+    for (const std::size_t bg : bg_clusters) {
+        if (is_cancelled(cancel_flag)) {
+            return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
+        }
+        std::vector<detail::ColorCluster> bg_palette{palette[bg]};
+        bg_palette.insert(bg_palette.end(), active.begin(), active.end());
+        std::vector<std::int32_t> bg_labels(labels.size(), -1);
+        for (std::size_t i = 0; i < labels.size(); ++i) {
+            const std::int32_t l = labels[i];
+            if (l == static_cast<std::int32_t>(bg)) {
+                bg_labels[i] = 0;
+            } else if (l >= 0 && remap[static_cast<std::size_t>(l)] >= 0) {
+                bg_labels[i] = remap[static_cast<std::size_t>(l)] + 1;
+            }
+        }
+        auto bg_fields = build_coverage_fields(image, bg_labels, lab_cache, bg_palette);
+        auto all_loops = detail::marching_squares(bg_fields[0], 0.5F, cancel_flag);
+        std::vector<std::vector<core::Point>> kept;
+        for (auto& loop : all_loops) {
+            if (loop.size() < 3) {
+                continue;
+            }
+            double lo_x = loop[0].x;
+            double hi_x = loop[0].x;
+            double lo_y = loop[0].y;
+            double hi_y = loop[0].y;
+            for (const core::Point& p : loop) {
+                lo_x = std::min(lo_x, p.x);
+                hi_x = std::max(hi_x, p.x);
+                lo_y = std::min(lo_y, p.y);
+                hi_y = std::max(hi_y, p.y);
+            }
+            // Loops touching the canvas border are the outer background
+            // boundary, never islands.
+            const bool touches_border =
+                lo_x <= -0.25 || lo_y <= -0.25 ||
+                hi_x >= static_cast<double>(image.width()) - 0.75 ||
+                hi_y >= static_cast<double>(image.height()) - 0.75;
+            if (touches_border) {
+                continue;
+            }
+            // Island iff the mean background coverage over the loop interior
+            // is high. Point samples fail twice over: the centroid of an eye
+            // white sits on its pupil, and the outer artwork loop's probes can
+            // land in an eye. A coarse interior grid avoids both.
+            const auto point_in_loop = [&](double px, double py) {
+                bool inside = false;
+                for (std::size_t i = 0, j = loop.size() - 1; i < loop.size(); j = i++) {
+                    const core::Point& a = loop[i];
+                    const core::Point& b = loop[j];
+                    if ((a.y > py) != (b.y > py) &&
+                        px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x) {
+                        inside = !inside;
+                    }
+                }
+                return inside;
+            };
+            const double step_x = std::max(2.0, (hi_x - lo_x) / 24.0);
+            const double step_y = std::max(2.0, (hi_y - lo_y) / 24.0);
+            double field_sum = 0.0;
+            std::size_t samples = 0;
+            for (double py = lo_y + step_y * 0.5; py < hi_y; py += step_y) {
+                for (double px = lo_x + step_x * 0.5; px < hi_x; px += step_x) {
+                    if (!point_in_loop(px, py)) {
+                        continue;
+                    }
+                    const auto xi = static_cast<std::uint32_t>(std::clamp(px, 0.0,
+                                                                          static_cast<double>(image.width() - 1)));
+                    const auto yi = static_cast<std::uint32_t>(std::clamp(py, 0.0,
+                                                                          static_cast<double>(image.height() - 1)));
+                    field_sum += static_cast<double>(bg_fields[0].at(xi, yi));
+                    ++samples;
+                }
+            }
+            if (samples > 0 && field_sum / static_cast<double>(samples) > 0.5) {
+                kept.push_back(std::move(loop));
+            }
+        }
+        if (!kept.empty()) {
+            bg_layers.push_back(BgLayerLoops{bg, std::move(kept)});
+        }
     }
     labels.clear();
     labels.shrink_to_fit();
@@ -1245,39 +1534,95 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
     if (is_cancelled(cancel_flag)) {
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
+    // Combined layer list: interior background islands first (bottom),
+    // then active colors in coverage order. Background islands sit under
+    // everything else, so pupils/outlines drawn later cover their centers.
+    struct CombinedLayer {
+        core::Color color;
+        std::vector<std::vector<core::Point>> loops;
+    };
+    std::vector<CombinedLayer> layers;
+    // The dominant background cluster's RGB is the mean of everything assigned
+    // to it (including near-white artwork tints); interior islands must take
+    // the actual border color or they render tinted (fase-13: gradient-text
+    // counters filled light blue-gray instead of white).
+    core::Color border_color = core::Color::white();
+    {
+        std::uint64_t sr = 0;
+        std::uint64_t sg = 0;
+        std::uint64_t sb = 0;
+        std::uint64_t count = 0;
+        const auto& data = image.data();
+        const std::uint32_t k = std::min<std::uint32_t>(5U, std::min(image.width(), image.height()));
+        const std::uint32_t corners[4][2] = {{0, 0},
+                                             {image.width() - k, 0},
+                                             {0, image.height() - k},
+                                             {image.width() - k, image.height() - k}};
+        for (const auto& c : corners) {
+            for (std::uint32_t dy = 0; dy < k; ++dy) {
+                for (std::uint32_t dx = 0; dx < k; ++dx) {
+                    const std::size_t idx =
+                        (static_cast<std::size_t>(c[1] + dy) * image.width()) + c[0] + dx;
+                    if (data[idx * 4U + 3U] < 128U) {
+                        continue;
+                    }
+                    sr += data[idx * 4U + 0U];
+                    sg += data[idx * 4U + 1U];
+                    sb += data[idx * 4U + 2U];
+                    ++count;
+                }
+            }
+        }
+        if (count > 0) {
+            border_color = {static_cast<std::uint8_t>((sr + count / 2) / count),
+                            static_cast<std::uint8_t>((sg + count / 2) / count),
+                            static_cast<std::uint8_t>((sb + count / 2) / count), 255};
+        }
+    }
+    for (auto& bg_layer : bg_layers) {
+        const core::Color col = (!bg_clusters.empty() && bg_layer.palette_index == bg_clusters.front())
+                                     ? border_color
+                                     : palette[bg_layer.palette_index].rgb;
+        layers.push_back(CombinedLayer{col, std::move(bg_layer.loops)});
+    }
+    for (std::size_t oi = 0; oi < order.size(); ++oi) {
+        layers.push_back(CombinedLayer{active[order[oi]].rgb, std::move(loops_per_layer[oi])});
+    }
+
     // 5a. Shared boundaries must be fitted bitwise-identically in every layer
     // that contains them, otherwise double-drawn anti-aliased edges compose to
     // less than full coverage and the seam shows through.
     {
         std::vector<std::vector<core::Point>> all;
-        for (const auto& layer : loops_per_layer) {
-            for (const auto& loop : layer) {
+        std::vector<std::size_t> all_layers;
+        for (std::size_t li = 0; li < layers.size(); ++li) {
+            for (const auto& loop : layers[li].loops) {
                 all.push_back(loop);
+                all_layers.push_back(li);
             }
         }
-        align_complementary_loops(all);
+        align_complementary_loops(all, all_layers, bg_layers.size());
         std::size_t k = 0;
-        for (std::size_t oi = 0; oi < loops_per_layer.size(); ++oi) {
-            for (std::size_t li = 0; li < loops_per_layer[oi].size(); ++li, ++k) {
-                loops_per_layer[oi][li] = std::move(all[k]);
+        for (std::size_t oi = 0; oi < layers.size(); ++oi) {
+            for (std::size_t li = 0; li < layers[oi].loops.size(); ++li, ++k) {
+                layers[oi].loops[li] = std::move(all[k]);
             }
         }
     }
 
     StageTimer geometry_timer(stage_ms, "geometry");
     std::size_t total_nodes = 0;
-    for (std::size_t oi = 0; oi < order.size(); ++oi) {
+    for (std::size_t oi = 0; oi < layers.size(); ++oi) {
         if (is_cancelled(cancel_flag)) {
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }
         if (total_nodes >= options.max_nodes) {
             break;
         }
-        const std::size_t color_index = order[oi];
-        const core::Color col = active[color_index].rgb;
+        const core::Color col = layers[oi].color;
 
         // 5. Fit the aligned rings into one compound path per color.
-        std::vector<std::vector<core::Point>> loops = std::move(loops_per_layer[oi]);
+        std::vector<std::vector<core::Point>> loops = std::move(layers[oi].loops);
         if (is_cancelled(cancel_flag)) {
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }
@@ -1315,9 +1660,9 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         ++result.stats.path_count;
         ++result.stats.color_count;
 
-        if (!order.empty()) {
+        if (!layers.empty()) {
             report_progress(progress, 0.5 + 0.45 * (static_cast<double>(oi + 1) /
-                                                    static_cast<double>(order.size())));
+                                                    static_cast<double>(layers.size())));
         }
     }
 
