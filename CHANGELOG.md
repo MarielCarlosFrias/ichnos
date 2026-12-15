@@ -24,7 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `trace_image` tool (`"auto": true`) and the GUI `TracePanel` (pre-selects mode and
   preset when an image is dropped).
 
+### Added (cont.)
+- **Editor flow features (phase 7):** `core::SetFlagsCommand` (undoable
+  visibility/lock); layers panel with a state column (visibility checkbox, lock
+  marker), context menu (rename, duplicate, show/hide, lock/unlock, delete) and
+  double-click rename; system clipboard (copy SVG, paste SVG validated by the
+  parser, paste image straight into vectorization); difference mode in the
+  vectorization panel (amplified |original - traced|); palette chips read back
+  from the emitted colour groups.
+
 ### Changed
+
 - **Vectorization engine rewritten (Stage D, phases 0-4):**
   - Perceptual CIELAB palette quantization (ADR 0003) replaces RGB median-cut:
     largest-gap seeding, delta-E agglomerative merge, phantom-AA merge and
