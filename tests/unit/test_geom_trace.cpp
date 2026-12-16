@@ -1092,3 +1092,76 @@ TEST_CASE("reading order sorts rows top-to-bottom then left-to-right") {
     CHECK(sorted[1].bounds.y == 0.0);
     CHECK(sorted[2].bounds.y == 60.0);
 }
+
+TEST_CASE("Color mode separates components inside color folders") {
+    auto img_res = ImageBuffer::create(120, 120, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    const auto paint = [&img](int x0, int y0, const Color& c) {
+        for (int x = x0; x < x0 + 30; ++x) {
+            for (int y = y0; y < y0 + 30; ++y) {
+                img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), c);
+            }
+        }
+    };
+    const Color red{220, 40, 40, 255};
+    const Color blue{30, 90, 220, 255};
+    paint(10, 10, red);
+    paint(70, 10, red);
+    paint(10, 70, blue);
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Color;
+    opts.auto_colors = false;
+    opts.max_colors = 4;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto* root = traced->document.find_object(traced->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto& children = std::get<GroupGeometry>(root->geometry).children;
+    REQUIRE(children.size() == 2);
+
+    const SceneObject* red_grp = nullptr;
+    const SceneObject* blue_grp = nullptr;
+    for (const ObjectId gid : children) {
+        const auto* grp = traced->document.find_object(gid);
+        REQUIRE(grp != nullptr);
+        const auto& kids = std::get<GroupGeometry>(grp->geometry).children;
+        REQUIRE(!kids.empty());
+        const auto* first = traced->document.find_object(kids.front());
+        REQUIRE(first != nullptr);
+        if (std::holds_alternative<Color>(first->style.fill) &&
+            std::get<Color>(first->style.fill) == red) {
+            red_grp = grp;
+        } else {
+            blue_grp = grp;
+        }
+    }
+    REQUIRE(red_grp != nullptr);
+    REQUIRE(blue_grp != nullptr);
+    const auto& red_kids = std::get<GroupGeometry>(red_grp->geometry).children;
+    const auto& blue_kids = std::get<GroupGeometry>(blue_grp->geometry).children;
+    REQUIRE(red_kids.size() == 2);
+    REQUIRE(blue_kids.size() == 1);
+    const auto* red_a = traced->document.find_object(red_kids[0]);
+    const auto* red_b = traced->document.find_object(red_kids[1]);
+    REQUIRE(red_a != nullptr);
+    REQUIRE(red_b != nullptr);
+    CHECK(red_a->name == "Forma 1");
+    CHECK(red_b->name == "Forma 2");
+    const auto* blue_a = traced->document.find_object(blue_kids[0]);
+    REQUIRE(blue_a != nullptr);
+    CHECK(blue_a->name.starts_with("camada "));
+
+    // Review Focus 4: the node budget still stops emission; overshoot is
+    // bounded by one component's fit, measured from the unlimited run.
+    std::size_t max_comp_nodes = 0;
+    for (const auto& path : all_document_paths(traced->document)) {
+        max_comp_nodes = std::max(max_comp_nodes, path.node_count());
+    }
+    TraceOptions tight = opts;
+    tight.max_nodes = 12;
+    const auto bounded = trace_image(img, tight);
+    REQUIRE(bounded.has_value());
+    CHECK(bounded->stats.node_count <= 12 + max_comp_nodes);
+}

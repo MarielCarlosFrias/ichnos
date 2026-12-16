@@ -1688,44 +1688,69 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         }
         const core::Color col = layers[oi].color;
 
-        // 5. Fit the aligned rings into one compound path per color.
+        // 5. Fit the aligned rings: one compound path per connected
+        // component inside the colour folder (one per colour when
+        // separation is off). Tolerances stay uniform here — the seam
+        // invariant needs bitwise-identical shared boundaries.
         std::vector<std::vector<core::Point>> loops = std::move(layers[oi].loops);
         if (is_cancelled(cancel_flag)) {
             return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
         }
-        std::size_t nodes = 0;
-        std::size_t removed = 0;
-        auto fit_res = fit_loops(loops, options, nodes, removed, min_area);
-        if (!fit_res) {
-            return core::Unexpected(fit_res.error());
+        std::vector<std::vector<std::vector<core::Point>>> comp_groups;
+        if (options.separate_shapes) {
+            for (const auto& comp : sort_reading_order(split_loops_into_components(loops))) {
+                comp_groups.push_back(comp.loops);
+            }
+        } else {
+            comp_groups.push_back(std::move(loops));
         }
-        if (fit_res->empty()) {
-            continue;
+        core::ObjectId folder{};
+        std::size_t emitted_in_layer = 0;
+        for (const auto& group_loops : comp_groups) {
+            if (total_nodes >= options.max_nodes) {
+                break;
+            }
+            std::size_t nodes = 0;
+            std::size_t removed = 0;
+            auto fit_res = fit_loops(group_loops, options, nodes, removed, min_area);
+            if (!fit_res) {
+                return core::Unexpected(fit_res.error());
+            }
+            if (fit_res->empty()) {
+                continue;
+            }
+            if (total_nodes + nodes > options.max_nodes) {
+                break;
+            }
+            total_nodes += nodes;
+            if (!folder.is_valid()) {
+                core::SceneObject grp;
+                grp.name = "Preenchimento " + col.to_hex();
+                grp.geometry = core::GroupGeometry{};
+                auto grp_res = result.document.add_object(std::move(grp));
+                if (!grp_res) {
+                    return core::Unexpected(grp_res.error());
+                }
+                folder = *grp_res;
+            }
+            core::SceneObject path_obj;
+            path_obj.name = comp_groups.size() == 1
+                                ? "camada " + std::to_string(oi)
+                                : "Forma " + std::to_string(emitted_in_layer + 1);
+            path_obj.style.fill = col;
+            path_obj.style.stroke = core::NoPaint{};
+            path_obj.style.fill_rule = core::FillRule::EvenOdd;
+            path_obj.geometry = *fit_res;
+            auto add_res = result.document.add_object(std::move(path_obj), folder);
+            if (!add_res) {
+                return core::Unexpected(add_res.error());
+            }
+            ++emitted_in_layer;
+            ++result.stats.path_count;
         }
-        if (total_nodes + nodes > options.max_nodes) {
-            break;
+        if (emitted_in_layer > 0) {
+            ++result.stats.color_count;
         }
-        total_nodes += nodes;
-
-        core::SceneObject grp;
-        grp.name = "Preenchimento " + col.to_hex();
-        grp.geometry = core::GroupGeometry{};
-        auto grp_res = result.document.add_object(std::move(grp));
-        if (!grp_res) {
-            return core::Unexpected(grp_res.error());
-        }
-        core::SceneObject path_obj;
-        path_obj.name = "camada " + std::to_string(oi);
-        path_obj.style.fill = col;
-        path_obj.style.stroke = core::NoPaint{};
-        path_obj.style.fill_rule = core::FillRule::EvenOdd;
-        path_obj.geometry = std::move(*fit_res);
-        auto add_res = result.document.add_object(std::move(path_obj), *grp_res);
-        if (!add_res) {
-            return core::Unexpected(add_res.error());
-        }
-        ++result.stats.path_count;
-        ++result.stats.color_count;
 
         if (!layers.empty()) {
             report_progress(progress, 0.5 + 0.45 * (static_cast<double>(oi + 1) /
