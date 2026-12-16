@@ -327,7 +327,9 @@ QJsonArray McpServer::tool_schemas() {
     arr.append(make_schema("trace_image", "Vectorize a local PNG/JPG image into the document",
                            {{"path", QJsonObject{{"type", "string"}}},
                             {"mode", QJsonObject{{"type", "string"}}},
-                            {"colors", QJsonObject{{"type", "integer"}}}},
+                            {"colors", QJsonObject{{"type", "integer"}}},
+                            {"separate_shapes", QJsonObject{{"type", "boolean"}}},
+                            {"fit_page", QJsonObject{{"type", "boolean"}}}},
                            {"path"}));
     arr.append(make_schema("get_document", "Inspect document dimensions and object tree with IDs & bounds", {}));
     arr.append(make_schema("render_preview", "Render current document to base64 PNG for visual inspection",
@@ -813,6 +815,12 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
     if (args.contains("colors")) {
         opts.auto_colors = false;
         opts.max_colors = static_cast<std::size_t>(std::clamp(args.value("colors").toInt(8), 2, 64));
+    }
+    if (args.contains("separate_shapes")) {
+        opts.separate_shapes = args.value("separate_shapes").toBool();
+    }
+    if (args.contains("fit_page")) {
+        opts.fit_page_to_content = args.value("fit_page").toBool();
     }
 
     auto tr = trace::trace_image(*img_res, opts);

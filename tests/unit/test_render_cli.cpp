@@ -376,3 +376,56 @@ TEST_CASE("CLI report skips metrics when page fit crops the document") {
     CHECK(plain_out.find("\"iou\"") != std::string::npos);
     std::filesystem::remove_all(tmp_dir);
 }
+
+TEST_CASE("CLI separate-shapes and fit-page flags shape the output SVG") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "ichnos_cli_separation_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+    auto img_res = ImageBuffer::create(160, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    const auto paint = [&img_res](int x0, int y0) {
+        for (int x = x0; x < x0 + 30; ++x) {
+            for (int y = y0; y < y0 + 30; ++y) {
+                img_res->set_pixel(static_cast<std::uint32_t>(x),
+                                   static_cast<std::uint32_t>(y), Color::black());
+            }
+        }
+    };
+    paint(20, 20);
+    paint(90, 20);
+    const std::filesystem::path in_png = tmp_dir / "sheet.png";
+    REQUIRE(save_png(*img_res, in_png).has_value());
+
+    const std::string cli = ICHNOS_CLI_BIN;
+    const auto run = [&cli, &in_png, &tmp_dir](const std::string& out, const std::string& extra) {
+        const std::string cmd =
+            "\"" + cli + "\" trace \"" + in_png.string() + "\" --mode mono " + extra +
+            " -o \"" + (tmp_dir / out).string() + "\"";
+        return std::system(cmd.c_str());
+    };
+    const auto read = [](const std::filesystem::path& p) {
+        std::ifstream f(p);
+        return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    const auto count_paths = [](const std::string& svg) {
+        std::size_t n = 0;
+        for (std::size_t i = svg.find("<path"); i != std::string::npos;
+             i = svg.find("<path", i + 5)) {
+            ++n;
+        }
+        return n;
+    };
+
+    CHECK(run("sep_on.svg", "") == 0);
+    const std::string sep_on = read(tmp_dir / "sep_on.svg");
+    CHECK(count_paths(sep_on) == 2);
+    CHECK(sep_on.find("viewBox=\"0 0") != std::string::npos);
+
+    CHECK(run("sep_off.svg", "--no-separate-shapes") == 0);
+    CHECK(count_paths(read(tmp_dir / "sep_off.svg")) == 1);
+
+    CHECK(run("fit.svg", "--fit-page") == 0);
+    CHECK(read(tmp_dir / "fit.svg").find("viewBox=\"0 0") == std::string::npos);
+    std::filesystem::remove_all(tmp_dir);
+}

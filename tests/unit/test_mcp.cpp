@@ -3,8 +3,13 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <cstdlib>
+#include <filesystem>
+#include <string>
 
 #include "ichnos/mcp/mcp_server.hpp"
+#include "ichnos/svg/svg_io.hpp"
+#include "ichnos/render/render.hpp"
+#include "ichnos/trace/image.hpp"
 #include "test_framework.hpp"
 
 using namespace ichnos::mcp;
@@ -79,6 +84,62 @@ TEST_CASE("MCP initialize, tools/list, and shape/component/preview workflow") {
         R"({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"delete_object","arguments":{"id":99999}}})");
     CHECK(bad.value("result").toObject().value("isError").toBool());
     CHECK(!parse_tool_json(bad).value("error").toString().isEmpty());
+}
+
+TEST_CASE("MCP trace_image honors separation and page crop params") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "ichnos_mcp_trace_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+    auto img_res = ichnos::trace::ImageBuffer::create(160, 80, ichnos::core::Color::white());
+    REQUIRE(img_res.has_value());
+    for (int x = 20; x < 50; ++x) {
+        for (int y = 20; y < 50; ++y) {
+            img_res->set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                               ichnos::core::Color::black());
+        }
+    }
+    for (int x = 90; x < 120; ++x) {
+        for (int y = 20; y < 50; ++y) {
+            img_res->set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                               ichnos::core::Color::black());
+        }
+    }
+    const std::filesystem::path png = tmp_dir / "sheet.png";
+    REQUIRE(ichnos::render::save_png(*img_res, png).has_value());
+
+    McpServer srv;
+    call_rpc(srv, R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})");
+
+    const std::string png_arg = "\"path\":\"" + png.string() + "\"";
+    const auto call_trace = [&srv, &png_arg](int id, const std::string& extra) {
+        const std::string req =
+            std::string("{\"jsonrpc\":\"2.0\",\"id\":") + std::to_string(id) +
+            ",\"method\":\"tools/call\",\"params\":{\"name\":\"trace_image\","
+            "\"arguments\":{" +
+            png_arg + extra + "}}}";
+        return call_rpc(srv, QString::fromStdString(req));
+    };
+    const auto doc_json = [&srv](int id) {
+        const std::string req =
+            std::string("{\"jsonrpc\":\"2.0\",\"id\":") + std::to_string(id) +
+            ",\"method\":\"tools/call\",\"params\":{\"name\":\"get_document\","
+            "\"arguments\":{}}}";
+        return parse_tool_json(call_rpc(srv, QString::fromStdString(req)));
+    };
+
+    auto t_off = call_trace(2, ",\"mode\":\"mono\",\"separate_shapes\":false");
+    CHECK(parse_tool_json(t_off).value("ok").toBool());
+    CHECK(doc_json(3).value("object_count").toInt() == 2);
+
+    auto t_on = call_trace(4, ",\"mode\":\"mono\"");
+    CHECK(parse_tool_json(t_on).value("ok").toBool());
+    CHECK(doc_json(5).value("object_count").toInt() == 3);
+
+    auto t_fit = call_trace(6, ",\"mode\":\"mono\",\"fit_page\":true");
+    CHECK(parse_tool_json(t_fit).value("ok").toBool());
+    CHECK(doc_json(7).value("width").toDouble() < 160.0);
+    std::filesystem::remove_all(tmp_dir);
 }
 
 int main(int argc, char* argv[]) {
