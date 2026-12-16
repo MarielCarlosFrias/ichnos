@@ -10,6 +10,7 @@
 
 #include "ichnos/gui/batch_trace.hpp"
 #include "ichnos/gui/main_window.hpp"
+#include "ichnos/gui/panels.hpp"
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/image.hpp"
@@ -275,6 +276,59 @@ TEST_CASE("Vertical line: move by body, resize by endpoint, rotate by handle") {
     send_mouse(QEvent::MouseButtonRelease, rot_handle + QPointF(80.0, 0.0), Qt::NoButton);
     found = win.document().find_object(id);
     CHECK(std::abs(found->transform.b) > 0.01);
+}
+
+TEST_CASE("Properties panel geometry fields edit position and rotation") {
+    MainWindow win;
+    win.new_document();
+    win.canvas()->set_tool(ToolMode::Select);
+
+    PathData path;
+    path.move_to({100.0, 100.0});
+    path.line_to({100.0, 300.0});
+    SceneObject obj;
+    obj.name = "vline";
+    obj.style.fill = NoPaint{};
+    obj.style.stroke = Color{56, 189, 248, 255};
+    obj.geometry = std::move(path);
+    REQUIRE(win.history().execute(win.document(), std::make_unique<AddObjectCommand>(std::move(obj)))
+                .has_value());
+    const auto& children =
+        std::get<GroupGeometry>(win.document().find_object(win.document().root_id())->geometry).children;
+    REQUIRE(!children.empty());
+    const ObjectId id = children.back();
+    win.canvas()->set_selected_id(id);
+
+    // Find the PropertiesPanel geometry spins by suffix (px = position/size,
+    // degree sign = rotation) — the panel shows bounding-box values, so the
+    // vertical line reports Position X=100, Size 0 x 200.
+    auto* props = win.findChild<PropertiesPanel*>();
+    REQUIRE(props != nullptr);
+    QDoubleSpinBox* rot_spin = nullptr;
+    std::vector<QDoubleSpinBox*> px_spins;
+    for (QDoubleSpinBox* spin : props->findChildren<QDoubleSpinBox*>()) {
+        if (spin->suffix().contains(QStringLiteral("\u00B0"))) {
+            rot_spin = spin;
+        } else if (spin->suffix() == " px") {
+            px_spins.push_back(spin);
+        }
+    }
+    REQUIRE(rot_spin != nullptr);
+    REQUIRE(px_spins.size() == 5);  // stroke width, posX, posY, sizeW, sizeH
+    CHECK(ichnos::test::approx_equal(px_spins[1]->value(), 100.0, 0.5));
+    CHECK(ichnos::test::approx_equal(px_spins[3]->value(), 0.0, 0.5));
+
+    // Editing Position X translates the object by the delta.
+    px_spins[1]->setValue(150.0);
+    const auto* after_pos = win.document().find_object(id);
+    REQUIRE(after_pos != nullptr);
+    CHECK(ichnos::test::approx_equal(after_pos->transform.e, 50.0, 0.5));
+
+    // Editing Rotation rotates around the bounding-box center.
+    rot_spin->setValue(90.0);
+    const auto* after_rot = win.document().find_object(id);
+    REQUIRE(after_rot != nullptr);
+    CHECK(std::abs(after_rot->transform.b) > 0.9);
 }
 
 int main(int argc, char* argv[]) {

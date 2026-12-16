@@ -257,9 +257,24 @@ void MainWindow::setup_ui() {
     layers_panel_ = new LayersPanel(right_tabs_);
     props_panel_ = new PropertiesPanel(right_tabs_);
     trace_panel_ = new TracePanel(right_tabs_);
-    right_tabs_->addTab(layers_panel_, tr("Layers"));
-    right_tabs_->addTab(props_panel_, tr("Properties"));
-    right_tabs_->addTab(trace_panel_, tr("Vectorize"));
+    right_tabs_->addTab(layers_panel_, make_tool_icon(ToolIcon::Layers, tokens_.text_primary),
+                        tr("Layers"));
+    right_tabs_->addTab(props_panel_, make_tool_icon(ToolIcon::Sliders, tokens_.text_primary),
+                        tr("Properties"));
+    right_tabs_->addTab(trace_panel_, make_tool_icon(ToolIcon::Trace, tokens_.text_primary),
+                        tr("Vectorize"));
+    right_tabs_->tabBar()->setTabData(0, static_cast<int>(ToolIcon::Layers));
+    right_tabs_->tabBar()->setTabData(1, static_cast<int>(ToolIcon::Sliders));
+    right_tabs_->tabBar()->setTabData(2, static_cast<int>(ToolIcon::Trace));
+    right_tabs_->setTabToolTip(
+        0, tr("Layers: every object in the document, topmost first. Click to select on the canvas, "
+              "double-click a name to rename, checkbox toggles visibility, right-click for lock, "
+              "duplicate or delete."));
+    right_tabs_->setTabToolTip(
+        1, tr("Properties: name, fill, stroke, opacity, position, size and rotation of the selected object."));
+    right_tabs_->setTabToolTip(
+        2, tr("Vectorize: turn a raster image (PNG/JPG) into layered SVG paths. "
+              "Drop an image into the preview or use File > Trace Image."));
     right_dock->setWidget(right_tabs_);
     addDockWidget(Qt::RightDockWidgetArea, right_dock);
 
@@ -320,112 +335,174 @@ void MainWindow::setup_actions() {
         palette_actions_.push_back(act);
         return act;
     };
+    // Attaches a drawn icon plus an explanation (tooltip + status-bar tip).
+    auto with_icon = [this](QAction* act, ToolIcon icon, const QString& tip) {
+        act->setProperty("toolIcon", static_cast<int>(icon));
+        act->setIcon(make_tool_icon(icon, tokens_.text_primary));
+        act->setToolTip(tip);
+        act->setStatusTip(tip);
+        return act;
+    };
 
     // File Menu
     QMenu* file_menu = menuBar()->addMenu(tr("&File"));
-    auto* act_new = register_action(file_menu->addAction(tr("&New Document"), QKeySequence::New,
-                                                         this, &MainWindow::new_document));
+    auto* act_new = register_action(with_icon(file_menu->addAction(tr("&New Document"), QKeySequence::New,
+                                                         this, &MainWindow::new_document),
+                                              ToolIcon::NewDoc, tr("Create a new blank SVG document.")));
     (void)act_new;
-    register_action(file_menu->addAction(tr("&Open SVG..."), QKeySequence::Open, this,
-                                         &MainWindow::on_open_dialog));
-    register_action(file_menu->addAction(tr("&Trace Image..."), QKeySequence(Qt::CTRL | Qt::Key_T),
-                                         this, &MainWindow::on_trace_dialog));
+    register_action(with_icon(file_menu->addAction(tr("&Open SVG..."), QKeySequence::Open, this,
+                                         &MainWindow::on_open_dialog),
+                              ToolIcon::Folder, tr("Open an existing SVG file from disk.")));
+    register_action(with_icon(file_menu->addAction(tr("&Trace Image..."), QKeySequence(Qt::CTRL | Qt::Key_T),
+                                         this, &MainWindow::on_trace_dialog),
+                              ToolIcon::Image,
+                              tr("Load a raster image (PNG/JPG) and vectorize it in the Vectorize panel.")));
     file_menu->addSeparator();
-    register_action(
-        file_menu->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::on_save));
-    register_action(file_menu->addAction(tr("Save &As..."), QKeySequence::SaveAs, this,
-                                         &MainWindow::on_save_as));
-    register_action(file_menu->addAction(tr("Vectorize &Folder..."), this,
-                                         &MainWindow::on_batch_trace));
-    register_action(file_menu->addAction(tr("&Export PNG..."),
+    register_action(with_icon(
+        file_menu->addAction(tr("&Save"), QKeySequence::Save, this, &MainWindow::on_save),
+        ToolIcon::Save, tr("Save the document to its current SVG file.")));
+    register_action(with_icon(file_menu->addAction(tr("Save &As..."), QKeySequence::SaveAs, this,
+                                         &MainWindow::on_save_as),
+                              ToolIcon::SaveAs, tr("Save the document to a new SVG file.")));
+    register_action(with_icon(file_menu->addAction(tr("Vectorize &Folder..."), this,
+                                         &MainWindow::on_batch_trace),
+                              ToolIcon::Folder,
+                              tr("Vectorize every image in a folder, one SVG per image.")));
+    register_action(with_icon(file_menu->addAction(tr("&Export PNG..."),
                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E), this,
-                                         &MainWindow::on_export_png));
+                                         &MainWindow::on_export_png),
+                              ToolIcon::Export,
+                              tr("Render the document and save it as a PNG raster image.")));
     file_menu->addSeparator();
-    register_action(
-        file_menu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close));
+    register_action(with_icon(
+        file_menu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close),
+        ToolIcon::Quit, tr("Quit Ichnos (unsaved changes prompt first).")));
 
     // Edit Menu
     QMenu* edit_menu = menuBar()->addMenu(tr("&Edit"));
-    act_undo_ = register_action(
-        edit_menu->addAction(tr("&Undo"), QKeySequence::Undo, this, &MainWindow::on_undo));
-    act_redo_ = register_action(
-        edit_menu->addAction(tr("&Redo"), QKeySequence::Redo, this, &MainWindow::on_redo));
+    act_undo_ = register_action(with_icon(
+        edit_menu->addAction(tr("&Undo"), QKeySequence::Undo, this, &MainWindow::on_undo),
+        ToolIcon::Undo, tr("Undo the last edit.")));
+    act_redo_ = register_action(with_icon(
+        edit_menu->addAction(tr("&Redo"), QKeySequence::Redo, this, &MainWindow::on_redo),
+        ToolIcon::Redo, tr("Redo the last undone edit.")));
     act_undo_->setEnabled(false);
     act_redo_->setEnabled(false);
     edit_menu->addSeparator();
-    register_action(edit_menu->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::on_copy));
-    register_action(edit_menu->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::on_paste));
-    register_action(edit_menu->addAction(tr("D&uplicate"), QKeySequence(Qt::CTRL | Qt::Key_D), this,
-                                         &MainWindow::on_duplicate));
+    register_action(with_icon(edit_menu->addAction(tr("&Copy"), QKeySequence::Copy, this, &MainWindow::on_copy),
+                              ToolIcon::Copy, tr("Copy the selected object to the clipboard.")));
+    register_action(with_icon(edit_menu->addAction(tr("&Paste"), QKeySequence::Paste, this, &MainWindow::on_paste),
+                              ToolIcon::Paste, tr("Paste the clipboard object into the document.")));
+    register_action(with_icon(edit_menu->addAction(tr("D&uplicate"), QKeySequence(Qt::CTRL | Qt::Key_D), this,
+                                         &MainWindow::on_duplicate),
+                              ToolIcon::Duplicate, tr("Duplicate the selected object.")));
     edit_menu->addSeparator();
-    register_action(edit_menu->addAction(tr("Copy &SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
-                                         this, &MainWindow::on_copy_svg));
-    register_action(edit_menu->addAction(tr("&Paste SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V),
-                                         this, &MainWindow::on_paste_svg));
-    register_action(edit_menu->addAction(tr("Paste &Image to Vectorize"),
+    register_action(with_icon(edit_menu->addAction(tr("Copy &SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
+                                         this, &MainWindow::on_copy_svg),
+                              ToolIcon::Copy, tr("Copy the selected object as SVG markup.")));
+    register_action(with_icon(edit_menu->addAction(tr("&Paste SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V),
+                                         this, &MainWindow::on_paste_svg),
+                              ToolIcon::Paste, tr("Paste SVG markup from the clipboard as a new object.")));
+    register_action(with_icon(edit_menu->addAction(tr("Paste &Image to Vectorize"),
                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
-                                         this, &MainWindow::on_paste_image));
+                                         this, &MainWindow::on_paste_image),
+                              ToolIcon::Image,
+                              tr("Send a clipboard image straight to the Vectorize panel.")));
     edit_menu->addSeparator();
-    act_delete_ = register_action(edit_menu->addAction(tr("&Delete Selected"),
+    act_delete_ = register_action(with_icon(edit_menu->addAction(tr("&Delete Selected"),
                                                        QKeySequence::Delete, this,
-                                                       &MainWindow::on_delete_selected));
+                                                       &MainWindow::on_delete_selected),
+                              ToolIcon::Trash, tr("Delete the selected object (undoable).")));
     edit_menu->addSeparator();
-    register_action(edit_menu->addAction(tr("Command &Palette..."),
+    register_action(with_icon(edit_menu->addAction(tr("Command &Palette..."),
                                          QKeySequence(Qt::CTRL | Qt::Key_K), this,
-                                         &MainWindow::on_command_palette));
+                                         &MainWindow::on_command_palette),
+                              ToolIcon::Terminal,
+                              tr("Search and run any command by typing its name.")));
 
     // View Menu
     QMenu* view_menu = menuBar()->addMenu(tr("&View"));
-    act_zoom_fit_ = register_action(
+    act_zoom_fit_ = register_action(with_icon(
         view_menu->addAction(tr("Zoom to &Fit"), QKeySequence(Qt::CTRL | Qt::Key_0), this,
-                             [this]() { canvas_->zoom_to_fit(); }));
-    auto* act_snap = register_action(
-        view_menu->addAction(tr("Snap to &Grid"), QKeySequence(Qt::CTRL | Qt::Key_G)));
+                             [this]() { canvas_->zoom_to_fit(); }),
+        ToolIcon::ZoomFit, tr("Fit the whole document in the canvas window.")));
+    auto* act_snap = register_action(with_icon(
+        view_menu->addAction(tr("Snap to &Grid"), QKeySequence(Qt::CTRL | Qt::Key_G)),
+        ToolIcon::Grid,
+        tr("Snap drawing and dragging to a 16 px grid.")));
     act_snap->setCheckable(true);
     connect(act_snap, &QAction::toggled, canvas_, &CanvasWidget::set_snap_to_grid);
 
-    act_toggle_theme_ = register_action(
+    act_toggle_theme_ = register_action(with_icon(
         view_menu->addAction(tr("Toggle Dark/Light &Theme"), this, [this]() {
             apply_theme(theme_mode_ == ThemeMode::Dark ? ThemeMode::Light : ThemeMode::Dark);
-        }));
+        }),
+        ToolIcon::Theme, tr("Switch between the dark and light interface themes.")));
 
     // AI Menu (optional, disabled by default)
-    QMenu* ai_menu = menuBar()->addMenu(tr("&AI (Optional)"));
-    register_action(ai_menu->addAction(tr("&Manage Offline Models..."), this, [this]() {
+    QMenu* ai_menu = menuBar()->addMenu(tr("&AI"));
+    register_action(with_icon(ai_menu->addAction(tr("&Manage Offline Models..."), this, [this]() {
         ManageModelsDialog dlg(this);
         dlg.exec();
-    }));
+    }),
+                              ToolIcon::Sparkles,
+                              tr("Optional offline AI models (ONNX Runtime). The editor and tracer work "
+                                 "fully without them; this only manages downloads and checksums.")));
 
     // Object Menu (Booleans, Align, Mirror)
     QMenu* obj_menu = menuBar()->addMenu(tr("&Object"));
-    register_action(obj_menu->addAction(tr("Boolean &Union"), this,
-                                        [this]() { on_boolean_op("union"); }));
-    register_action(obj_menu->addAction(tr("Boolean &Subtract"), this,
-                                        [this]() { on_boolean_op("subtract"); }));
-    register_action(obj_menu->addAction(tr("Boolean &Intersect"), this,
-                                        [this]() { on_boolean_op("intersect"); }));
-    register_action(obj_menu->addAction(tr("Boolean E&xclude (XOR)"), this,
-                                        [this]() { on_boolean_op("xor"); }));
+    register_action(with_icon(obj_menu->addAction(tr("Boolean &Union"), this,
+                                        [this]() { on_boolean_op("union"); }),
+                              ToolIcon::Union,
+                              tr("Select an object, Shift-click a second one, then merge both into one shape.")));
+    register_action(with_icon(obj_menu->addAction(tr("Boolean &Subtract"), this,
+                                        [this]() { on_boolean_op("subtract"); }),
+                              ToolIcon::Subtract,
+                              tr("Cut the Shift-clicked shape out of the selected one.")));
+    register_action(with_icon(obj_menu->addAction(tr("Boolean &Intersect"), this,
+                                        [this]() { on_boolean_op("intersect"); }),
+                              ToolIcon::Intersect,
+                              tr("Keep only where the two selected shapes overlap.")));
+    register_action(with_icon(obj_menu->addAction(tr("Boolean E&xclude (XOR)"), this,
+                                        [this]() { on_boolean_op("xor"); }),
+                              ToolIcon::Xor,
+                              tr("Keep the parts covered by exactly one of the two shapes.")));
     obj_menu->addSeparator();
-    register_action(obj_menu->addAction(tr("Align &Center on Canvas"), this,
-                                        &MainWindow::on_align_center));
-    register_action(obj_menu->addAction(tr("Mirror &Horizontal"), this,
-                                        [this]() { on_mirror(true); }));
-    register_action(obj_menu->addAction(tr("Mirror &Vertical"), this,
-                                        [this]() { on_mirror(false); }));
+    register_action(with_icon(obj_menu->addAction(tr("Align &Center on Canvas"), this,
+                                        &MainWindow::on_align_center),
+                              ToolIcon::AlignCenter,
+                              tr("Center the selected object on the artboard.")));
+    register_action(with_icon(obj_menu->addAction(tr("Mirror &Horizontal"), this,
+                                        [this]() { on_mirror(true); }),
+                              ToolIcon::MirrorH,
+                              tr("Flip the selected object left-right around its own center.")));
+    register_action(with_icon(obj_menu->addAction(tr("Mirror &Vertical"), this,
+                                        [this]() { on_mirror(false); }),
+                              ToolIcon::MirrorV,
+                              tr("Flip the selected object top-bottom around its own center.")));
     obj_menu->addSeparator();
-    register_action(obj_menu->addAction(tr("&Group Selected"), this,
-                                        &MainWindow::on_group_selected));
-    register_action(obj_menu->addAction(tr("&Ungroup"), this,
-                                        &MainWindow::on_ungroup_selected));
+    register_action(with_icon(obj_menu->addAction(tr("&Group Selected"), this,
+                                        &MainWindow::on_group_selected),
+                              ToolIcon::Group,
+                              tr("Group the selected object and the Shift-clicked second object.")));
+    register_action(with_icon(obj_menu->addAction(tr("&Ungroup"), this,
+                                        &MainWindow::on_ungroup_selected),
+                              ToolIcon::Ungroup,
+                              tr("Dissolve the selected group into its members.")));
     obj_menu->addSeparator();
-    register_action(obj_menu->addAction(tr("Bring to &Front"), this,
-                                        [this]() { on_reorder(true); }));
-    register_action(obj_menu->addAction(tr("Send to &Back"), this,
-                                        [this]() { on_reorder(false); }));
+    register_action(with_icon(obj_menu->addAction(tr("Bring to &Front"), this,
+                                        [this]() { on_reorder(true); }),
+                              ToolIcon::Front,
+                              tr("Draw the selected object above all others.")));
+    register_action(with_icon(obj_menu->addAction(tr("Send to &Back"), this,
+                                        [this]() { on_reorder(false); }),
+                              ToolIcon::Back,
+                              tr("Draw the selected object below all others.")));
     obj_menu->addSeparator();
-    register_action(obj_menu->addAction(tr("Insert &Text (as Curves)..."), this,
-                                        &MainWindow::on_insert_text));
+    register_action(with_icon(obj_menu->addAction(tr("Insert &Text (as Curves)..."), this,
+                                        &MainWindow::on_insert_text),
+                              ToolIcon::Text,
+                              tr("Type text and insert it as outlined curve paths (no font needed later).")));
 
     // Tools
     tool_group_ = new QActionGroup(this);
@@ -433,6 +510,30 @@ void MainWindow::setup_actions() {
         QAction* act = new QAction(text, this);
         act->setCheckable(true);
         act->setShortcut(key);
+        switch (mode) {
+            case ToolMode::Select:
+                act->setToolTip(tr("Select (V): click objects to select; drag to move, corners/edges to resize, top circle to rotate."));
+                break;
+            case ToolMode::Rect:
+                act->setToolTip(tr("Rectangle (R): drag to draw; hold Shift for a square."));
+                break;
+            case ToolMode::Ellipse:
+                act->setToolTip(tr("Ellipse (E): drag to draw; hold Shift for a circle."));
+                break;
+            case ToolMode::Line:
+                act->setToolTip(tr("Line (L): drag to draw a straight segment; hold Shift to snap to 45° steps."));
+                break;
+            case ToolMode::Pen:
+                act->setToolTip(tr("Pen (P): click for corner points, drag for curves; double-click or Enter to finish."));
+                break;
+            case ToolMode::NodeEdit:
+                act->setToolTip(tr("Node Edit (N): drag anchor points and Bezier handles of the selected path."));
+                break;
+            case ToolMode::Eyedropper:
+                act->setToolTip(tr("Eyedropper (I): click anywhere to pick that color for new shapes."));
+                break;
+        }
+        act->setStatusTip(act->toolTip());
         tool_group_->addAction(act);
         tool_bar_->addAction(act);
         register_action(act);
@@ -471,6 +572,20 @@ void MainWindow::apply_theme(ThemeMode mode) {
     act_eyedropper_->setIcon(make_tool_icon(ToolIcon::Eyedropper, ic));
     act_zoom_fit_->setIcon(make_tool_icon(ToolIcon::ZoomFit, ic));
     act_toggle_theme_->setIcon(make_tool_icon(ToolIcon::Theme, ic));
+    for (QAction* act : findChildren<QAction*>()) {
+        const QVariant icon_kind = act->property("toolIcon");
+        if (icon_kind.isValid()) {
+            act->setIcon(make_tool_icon(static_cast<ToolIcon>(icon_kind.toInt()), ic));
+        }
+    }
+    if (right_tabs_ != nullptr) {
+        for (int i = 0; i < right_tabs_->count(); ++i) {
+            const QVariant icon_kind = right_tabs_->tabBar()->tabData(i);
+            if (icon_kind.isValid()) {
+                right_tabs_->setTabIcon(i, make_tool_icon(static_cast<ToolIcon>(icon_kind.toInt()), ic));
+            }
+        }
+    }
 }
 
 void MainWindow::show_editor() {

@@ -12,6 +12,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 #include <variant>
 
 #include "ichnos/ai/ai_engine.hpp"
@@ -40,6 +41,14 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
+
+    auto* desc = new QLabel(tr("Every object in the document, topmost first (drawn last = on top). "
+                               "Click to select, double-click a name to rename, checkbox toggles "
+                               "visibility, right-click for lock, duplicate or delete."),
+                            this);
+    desc->setWordWrap(true);
+    desc->setStyleSheet("color:#6B7280;font-size:11px;");
+    layout->addWidget(desc);
 
     tree_ = new QTreeWidget(this);
     tree_->setHeaderLabels({tr("State"), tr("Name"), tr("Type")});
@@ -240,27 +249,54 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* root_layout = new QVBoxLayout(this);
     root_layout->setContentsMargins(10, 10, 10, 10);
 
-    empty_label_ = new QLabel(tr("Select an object on the canvas to inspect its properties."), this);
+    empty_label_ = new QLabel(tr("Nothing selected.\nClick an object on the canvas (Select tool, V) "
+                                 "or in the Layers tab to edit its properties here."),
+                              this);
     empty_label_->setWordWrap(true);
     empty_label_->setAlignment(Qt::AlignCenter);
     root_layout->addWidget(empty_label_);
+
+    auto* props_desc =
+        new QLabel(tr("Appearance and geometry of the selected object. Position, Size and Rotation "
+                      "describe its bounding box on the canvas — you can also drag the selection "
+                      "handles (and the rotation circle) directly on the canvas."),
+                   this);
+    props_desc->setWordWrap(true);
+    props_desc->setStyleSheet("color:#6B7280;font-size:11px;");
+    root_layout->addWidget(props_desc);
 
     form_widget_ = new QWidget(this);
     auto* form = new QFormLayout(form_widget_);
     form->setContentsMargins(0, 0, 0, 0);
     form->setSpacing(8);
 
+    const auto section = [&form, this](const char* title) {
+        auto* label = new QLabel(tr(title), form_widget_);
+        label->setStyleSheet("font-weight:700;");
+        form->addRow(label);
+    };
+    section("Appearance");
+
     name_edit_ = new QLineEdit(form_widget_);
     name_edit_->setAccessibleName(tr("Object Name"));
+    name_edit_->setToolTip(tr("Layer name, as shown in the Layers tab."));
     form->addRow(tr("Name:"), name_edit_);
 
+    auto* fill_row = new QHBoxLayout();
     fill_btn_ = new QPushButton(tr("Choose..."), form_widget_);
     fill_btn_->setAccessibleName(tr("Fill Color"));
-    form->addRow(tr("Fill:"), fill_btn_);
+    fill_btn_->setToolTip(tr("Interior fill color. Click to pick a color (alpha included)."));
+    no_fill_btn_ = new QPushButton(tr("None"), form_widget_);
+    no_fill_btn_->setToolTip(tr("Remove the fill (interior becomes transparent)."));
+    fill_row->addWidget(fill_btn_);
+    fill_row->addWidget(no_fill_btn_);
+    form->addRow(tr("Fill:"), fill_row);
 
     auto* stroke_row = new QHBoxLayout();
     stroke_btn_ = new QPushButton(tr("Choose..."), form_widget_);
+    stroke_btn_->setToolTip(tr("Outline (stroke) color. Click to pick a color (alpha included)."));
     no_stroke_btn_ = new QPushButton(tr("None"), form_widget_);
+    no_stroke_btn_->setToolTip(tr("Remove the outline stroke entirely."));
     stroke_row->addWidget(stroke_btn_);
     stroke_row->addWidget(no_stroke_btn_);
     form->addRow(tr("Stroke:"), stroke_row);
@@ -268,20 +304,51 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     stroke_width_spin_ = new QDoubleSpinBox(form_widget_);
     stroke_width_spin_->setRange(0.0, 100.0);
     stroke_width_spin_->setSingleStep(0.5);
+    stroke_width_spin_->setSuffix(tr(" px"));
+    stroke_width_spin_->setToolTip(tr("Outline thickness in document units (px)."));
     form->addRow(tr("Stroke Width:"), stroke_width_spin_);
 
     opacity_spin_ = new QDoubleSpinBox(form_widget_);
     opacity_spin_->setRange(0.0, 1.0);
     opacity_spin_->setSingleStep(0.05);
+    opacity_spin_->setToolTip(tr("0 = fully transparent, 1 = fully opaque."));
     form->addRow(tr("Opacity:"), opacity_spin_);
+
+    section("Geometry (bounding box)");
 
     pos_x_spin_ = new QDoubleSpinBox(form_widget_);
     pos_x_spin_->setRange(-10000.0, 10000.0);
-    form->addRow(tr("Offset X:"), pos_x_spin_);
+    pos_x_spin_->setSuffix(tr(" px"));
+    pos_x_spin_->setToolTip(tr("Left edge of the object's bounding box, in document units."));
+    form->addRow(tr("Position X:"), pos_x_spin_);
 
     pos_y_spin_ = new QDoubleSpinBox(form_widget_);
     pos_y_spin_->setRange(-10000.0, 10000.0);
-    form->addRow(tr("Offset Y:"), pos_y_spin_);
+    pos_y_spin_->setSuffix(tr(" px"));
+    pos_y_spin_->setToolTip(tr("Top edge of the object's bounding box, in document units."));
+    form->addRow(tr("Position Y:"), pos_y_spin_);
+
+    size_w_spin_ = new QDoubleSpinBox(form_widget_);
+    size_w_spin_->setRange(0.0, 100000.0);
+    size_w_spin_->setSuffix(tr(" px"));
+    size_w_spin_->setToolTip(tr("Bounding-box width. Zero-width objects (vertical lines) cannot be "
+                                 "scaled on this axis — drag them sideways instead."));
+    form->addRow(tr("Size W:"), size_w_spin_);
+
+    size_h_spin_ = new QDoubleSpinBox(form_widget_);
+    size_h_spin_->setRange(0.0, 100000.0);
+    size_h_spin_->setSuffix(tr(" px"));
+    size_h_spin_->setToolTip(tr("Bounding-box height. Zero-height objects (horizontal lines) cannot be "
+                                 "scaled on this axis — drag them vertically instead."));
+    form->addRow(tr("Size H:"), size_h_spin_);
+
+    rot_spin_ = new QDoubleSpinBox(form_widget_);
+    rot_spin_->setRange(0.0, 360.0);
+    rot_spin_->setSingleStep(5.0);
+    rot_spin_->setSuffix(QStringLiteral(" \u00B0"));
+    rot_spin_->setToolTip(tr("Rotation around the object's center, in degrees (clockwise). "
+                             "Or drag the circle handle above the selection on the canvas (Shift = 15° steps)."));
+    form->addRow(tr("Rotation:"), rot_spin_);
 
     root_layout->addWidget(form_widget_);
     root_layout->addStretch();
@@ -323,6 +390,22 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
         st.fill = col;
         if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
             emit active_fill_changed(col);
+            emit document_modified();
+            refresh();
+        }
+    });
+
+    connect(no_fill_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+            return;
+        }
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) {
+            return;
+        }
+        core::Style st = obj->style;
+        st.fill = core::NoPaint{};
+        if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
             emit document_modified();
             refresh();
         }
@@ -411,7 +494,16 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 }
             });
 
-    auto apply_pos = [this]() {
+    // Geometry edits act on the bounding box (what the user sees on the
+    // canvas), not on raw transform components: position moves by delta,
+    // size scales around the box's top-left, rotation turns around its center.
+    auto apply_transform = [this](const core::Transform& t) {
+        if (history_->execute(*doc_,
+                              std::make_unique<core::ModifyTransformCommand>(selected_id_, t))) {
+            emit document_modified();
+        }
+    };
+    auto apply_pos = [this, apply_transform]() {
         if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
             return;
         }
@@ -419,16 +511,61 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
         if (obj == nullptr) {
             return;
         }
-        core::Transform t = obj->transform;
-        t.e = pos_x_spin_->value();
-        t.f = pos_y_spin_->value();
-        if (history_->execute(*doc_,
-                              std::make_unique<core::ModifyTransformCommand>(selected_id_, t))) {
-            emit document_modified();
+        const core::Rect bb = doc_->object_bounds(selected_id_);
+        const double dx = pos_x_spin_->value() - bb.x;
+        const double dy = pos_y_spin_->value() - bb.y;
+        if (std::abs(dx) < 1e-9 && std::abs(dy) < 1e-9) {
+            return;
         }
+        apply_transform(core::Transform::translation(dx, dy).multiplied(obj->transform));
+    };
+    auto apply_size = [this, apply_transform]() {
+        if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+            return;
+        }
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) {
+            return;
+        }
+        const core::Rect bb = doc_->object_bounds(selected_id_);
+        const double sx = bb.width >= 1.0 ? size_w_spin_->value() / bb.width : 1.0;
+        const double sy = bb.height >= 1.0 ? size_h_spin_->value() / bb.height : 1.0;
+        if (std::abs(sx - 1.0) < 1e-9 && std::abs(sy - 1.0) < 1e-9) {
+            return;
+        }
+        const core::Transform scale_around =
+            core::Transform::translation(bb.x, bb.y)
+                .multiplied(core::Transform::scaling(sx, sy))
+                .multiplied(core::Transform::translation(-bb.x, -bb.y));
+        apply_transform(scale_around.multiplied(obj->transform));
+    };
+    auto apply_rotation = [this, apply_transform]() {
+        if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+            return;
+        }
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) {
+            return;
+        }
+        const core::Rect bb = doc_->object_bounds(selected_id_);
+        const double current =
+            std::atan2(obj->transform.b, obj->transform.a) * 180.0 / std::numbers::pi;
+        double delta = rot_spin_->value() - current;
+        while (delta > 180.0) delta -= 360.0;
+        while (delta < -180.0) delta += 360.0;
+        if (std::abs(delta) < 1e-9) {
+            return;
+        }
+        const double cx = bb.x + bb.width * 0.5;
+        const double cy = bb.y + bb.height * 0.5;
+        apply_transform(core::Transform::rotation_around(delta, cx, cy)
+                            .multiplied(obj->transform));
     };
     connect(pos_x_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
     connect(pos_y_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
+    connect(size_w_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_size);
+    connect(size_h_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_size);
+    connect(rot_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_rotation);
 }
 
 void PropertiesPanel::set_document(core::Document* doc, core::CommandHistory* history) {
@@ -472,8 +609,16 @@ void PropertiesPanel::refresh() {
 
     stroke_width_spin_->setValue(obj->style.stroke_width);
     opacity_spin_->setValue(obj->style.opacity);
-    pos_x_spin_->setValue(obj->transform.e);
-    pos_y_spin_->setValue(obj->transform.f);
+    const core::Rect bb = doc_->object_bounds(selected_id_);
+    pos_x_spin_->setValue(bb.x);
+    pos_y_spin_->setValue(bb.y);
+    size_w_spin_->setValue(bb.width);
+    size_h_spin_->setValue(bb.height);
+    size_w_spin_->setEnabled(bb.width >= 1.0);
+    size_h_spin_->setEnabled(bb.height >= 1.0);
+    double angle = std::atan2(obj->transform.b, obj->transform.a) * 180.0 / std::numbers::pi;
+    if (angle < 0.0) angle += 360.0;
+    rot_spin_->setValue(angle);
     updating_ = false;
 }
 

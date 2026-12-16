@@ -74,6 +74,10 @@ private:
     QDoubleSpinBox* opacity_spin_{nullptr};
     QDoubleSpinBox* pos_x_spin_{nullptr};
     QDoubleSpinBox* pos_y_spin_{nullptr};
+    QDoubleSpinBox* size_w_spin_{nullptr};
+    QDoubleSpinBox* size_h_spin_{nullptr};
+    QDoubleSpinBox* rot_spin_{nullptr};
+    QPushButton* no_fill_btn_{nullptr};
 };
 
 /// Welcoming start screen with drag-and-drop prompt and quick actions.

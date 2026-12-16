@@ -202,7 +202,17 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     layout->setSpacing(6);
 
     preview_ = new BeforeAfterPreview(this);
+    preview_->setToolTip(tr("Before/after preview. Drag sideways to wipe between the original (left) "
+                            "and the traced result (right)."));
     layout->addWidget(preview_);
+
+    auto* trace_desc =
+        new QLabel(tr("Drop a PNG/JPG into the preview above, or use File > Trace Image. "
+                      "Options retrace automatically; drag the preview handle to compare."),
+                   this);
+    trace_desc->setWordWrap(true);
+    trace_desc->setStyleSheet("color:#6B7280;font-size:11px;");
+    layout->addWidget(trace_desc);
 
     auto* form = new QFormLayout();
     form->setSpacing(5);
@@ -216,6 +226,10 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
                          static_cast<int>(trace::TraceMode::PixelArt));
     mode_combo_->addItem(tr("Centerline (Thin Strokes)"),
                          static_cast<int>(trace::TraceMode::Centerline));
+    mode_combo_->setToolTip(tr("Color: one filled layer per color (logos, illustrations). "
+                               "Monochrome: a single-color silhouette with a B/W cutoff. "
+                               "Pixel Art: crisp merged blocks for sprites. "
+                               "Centerline: single-stroke paths for line drawings."));
     form->addRow(tr("Mode:"), mode_combo_);
 
     preset_combo_ = new QComboBox(this);
@@ -223,13 +237,19 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     preset_combo_->addItem(tr("Icon"), static_cast<int>(trace::TracePreset::Icon));
     preset_combo_->addItem(tr("Sprite"), static_cast<int>(trace::TracePreset::Sprite));
     preset_combo_->addItem(tr("Sketch"), static_cast<int>(trace::TracePreset::Sketch));
+    preset_combo_->setToolTip(tr("Starting bundle tuned per image type (tolerances, speck removal). "
+                                 "Changing the preset resets the sliders below."));
     form->addRow(tr("Preset:"), preset_combo_);
 
     auto_colors_cb_ = new QCheckBox(tr("Auto-detect colors"), this);
+    auto_colors_cb_->setToolTip(tr("Count the image's colors automatically instead of using the "
+                                   "Colors slider (recommended for photos)."));
     auto_colors_cb_->setChecked(false);
     form->addRow(QString(), auto_colors_cb_);
 
     ignore_white_cb_ = new QCheckBox(tr("Ignore white background"), this);
+    ignore_white_cb_->setToolTip(tr("Drop the white page-background layer. White areas INSIDE the "
+                                    "artwork (eye whites, letter counters) are kept."));
     ignore_white_cb_->setChecked(true);
     form->addRow(QString(), ignore_white_cb_);
 
@@ -240,6 +260,8 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     colors_val_ = new QLabel("8", this);
     colors_row->addWidget(colors_slider_);
     colors_row->addWidget(colors_val_);
+    colors_slider_->setToolTip(tr("Maximum number of flat colors in the output. Fewer colors = "
+                                  "simpler SVG, more merging of similar shades."));
     form->addRow(tr("Colors:"), colors_row);
 
     auto* detail_row = new QHBoxLayout();
@@ -249,6 +271,8 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     detail_val_ = new QLabel("1.2", this);
     detail_row->addWidget(detail_slider_);
     detail_row->addWidget(detail_val_);
+    detail_slider_->setToolTip(tr("How far contours may deviate from the original (px). "
+                                  "Lower = more faithful, more nodes; higher = smoother and leaner."));
     form->addRow(tr("Smoothness:"), detail_row);
 
     auto* denoise_row = new QHBoxLayout();
@@ -258,6 +282,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     denoise_val_ = new QLabel("20%", this);
     denoise_row->addWidget(denoise_slider_);
     denoise_row->addWidget(denoise_val_);
+    denoise_slider_->setToolTip(tr("Pre-blur to calm noise/JPEG artifacts before tracing. 0% = off."));
     form->addRow(tr("Denoise:"), denoise_row);
 
     auto* speckle_row = new QHBoxLayout();
@@ -267,21 +292,30 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     speckle_val_ = new QLabel("6 px", this);
     speckle_row->addWidget(speckle_slider_);
     speckle_row->addWidget(speckle_val_);
+    speckle_slider_->setToolTip(tr("Remove contour specks smaller than this area (px). "
+                                   "Higher cleans dirt but may erase fine details."));
     form->addRow(tr("Despeckle:"), speckle_row);
 
     auto_thresh_cb_ = new QCheckBox(tr("Auto threshold (Otsu)"), this);
+    auto_thresh_cb_->setToolTip(tr("Choose the black/white cutoff automatically (Otsu's method). "
+                                   "Turn off to set it with the Threshold slider."));
     auto_thresh_cb_->setChecked(true);
     form->addRow(QString(), auto_thresh_cb_);
 
     thresh_slider_ = new QSlider(Qt::Horizontal, this);
     thresh_slider_->setRange(1, 254);
     thresh_slider_->setValue(128);
+    thresh_slider_->setToolTip(tr("Manual luminance cutoff, 0 (all white) to 255 (all black). "
+                                  "Only used when Auto threshold is off."));
     form->addRow(tr("Threshold:"), thresh_slider_);
 
     invert_cb_ = new QCheckBox(tr("Invert B&W mask"), this);
+    invert_cb_->setToolTip(tr("Swap foreground and background for the B&W modes."));
     form->addRow(QString(), invert_cb_);
 
     scale2x_cb_ = new QCheckBox(tr("Scale2x (EPX) smoothing"), this);
+    scale2x_cb_->setToolTip(tr("Apply the Scale2x (EPX) algorithm to soften pixel-art stairs "
+                               "before merging blocks into rectangles."));
     form->addRow(QString(), scale2x_cb_);
 
     layout->addLayout(form);
@@ -293,6 +327,9 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(progress_bar_);
 
     metrics_label_ = new QLabel(tr("Nodes: — | Colors: — | Size: —"), this);
+    metrics_label_->setToolTip(tr("Result of the traced preview: Nodes = anchor points in the output "
+                                  "paths; Colors = flat layers; Size = SVG file size; IoU/SSIM compare "
+                                  "the traced render against the original (1.000 = identical)."));
     layout->addWidget(metrics_label_);
 
     chips_row_ = new QHBoxLayout();
@@ -303,12 +340,17 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     layout->addLayout(chips_row_);
 
     diff_check_ = new QCheckBox(tr("Show difference (x4)"), this);
+    diff_check_->setToolTip(tr("Preview shows the difference between original and traced result "
+                               "amplified 4x in grayscale (bright = bigger mismatch)."));
     form->addRow(QString(), diff_check_);
 
     auto* btn_row = new QHBoxLayout();
     cancel_btn_ = new QPushButton(tr("Cancel"), this);
+    cancel_btn_->setToolTip(tr("Stop the current tracing job."));
     cancel_btn_->setEnabled(false);
     apply_btn_ = new QPushButton(tr("Apply to Editor"), this);
+    apply_btn_->setToolTip(tr("Replace the current document with this traced result. "
+                              "This import is not undoable with Ctrl+Z — save your work first if needed."));
     apply_btn_->setObjectName("primaryButton");
     apply_btn_->setEnabled(false);
     btn_row->addWidget(cancel_btn_);
