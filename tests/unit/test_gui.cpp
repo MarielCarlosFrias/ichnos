@@ -631,3 +631,49 @@ TEST_CASE("Vectorize toggles: separate shapes and fit page") {
     CHECK(ichnos::test::approx_equal(moved_obj->transform.e, 6.0, 1.0));
     CHECK(ichnos::test::approx_equal(fixed_obj->transform.e, 0.0, 0.01));
 }
+
+TEST_CASE("disabled vectorize toggles do not affect output") {
+    MainWindow win;
+    win.new_document();
+    win.resize(1000, 760);
+    win.show();
+    QCoreApplication::processEvents();
+    auto* panel = win.trace_panel();
+    REQUIRE(panel != nullptr);
+    QCheckBox* fit_page_cb = nullptr;
+    for (QCheckBox* cb : panel->findChildren<QCheckBox*>()) {
+        if (cb->text() == QStringLiteral("Fit page to content")) {
+            fit_page_cb = cb;
+        }
+    }
+    REQUIRE(fit_page_cb != nullptr);
+
+    const auto combos = panel->findChildren<QComboBox*>();
+    REQUIRE(!combos.isEmpty());
+    fit_page_cb->setChecked(true);
+    combos.first()->setCurrentIndex(2);  // Pixel Art: control becomes disabled
+    QCoreApplication::processEvents();
+    REQUIRE(!fit_page_cb->isEnabled());
+
+    auto img_res = ImageBuffer::create(160, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    for (int x = 20; x < 50; ++x) {
+        for (int y = 20; y < 50; ++y) {
+            img_res->set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                               Color::black());
+        }
+    }
+    panel->set_source_image(std::move(*img_res));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (panel->is_running() && std::chrono::steady_clock::now() < deadline) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (int i = 0; i < 20; ++i) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(panel->latest_document().has_value());
+    // A greyed-out control must not crop the page in a mode that disables it.
+    CHECK(panel->latest_document()->width() == 160);
+}

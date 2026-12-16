@@ -597,8 +597,13 @@ trace::TraceOptions TracePanel::current_options() const noexcept {
     opts.threshold = static_cast<std::uint8_t>(thresh_slider_->value());
     opts.invert = invert_cb_->isChecked();
     opts.pixel_scale2x = scale2x_cb_->isChecked();
-    opts.separate_shapes = separate_shapes_cb_->isChecked();
-    opts.fit_page_to_content = fit_page_cb_->isChecked();
+    // Disabled controls must not take effect: separation and page crop only
+    // mean anything in the fill-based modes.
+    const auto mode = static_cast<trace::TraceMode>(mode_combo_->currentData().toInt());
+    const bool fill_modes =
+        (mode == trace::TraceMode::Color || mode == trace::TraceMode::Monochrome);
+    opts.separate_shapes = fill_modes && separate_shapes_cb_->isChecked();
+    opts.fit_page_to_content = fill_modes && fit_page_cb_->isChecked();
     return opts;
 }
 
