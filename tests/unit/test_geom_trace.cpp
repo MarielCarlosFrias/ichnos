@@ -1165,3 +1165,55 @@ TEST_CASE("Color mode separates components inside color folders") {
     REQUIRE(bounded.has_value());
     CHECK(bounded->stats.node_count <= 12 + max_comp_nodes);
 }
+
+TEST_CASE("fit_page_to_content crops the viewBox to content with 16px margin") {
+    auto img_res = ImageBuffer::create(160, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    const auto paint = [&img](int x0, int y0) {
+        for (int x = x0; x < x0 + 30; ++x) {
+            for (int y = y0; y < y0 + 30; ++y) {
+                img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                              Color::black());
+            }
+        }
+    };
+    paint(20, 20);
+    paint(90, 20);
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    opts.fit_page_to_content = true;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto& doc = traced->document;
+    const auto* root = doc.find_object(doc.root_id());
+    REQUIRE(root != nullptr);
+    Rect union_b{};
+    bool first = true;
+    for (const ObjectId child : std::get<GroupGeometry>(root->geometry).children) {
+        const Rect b = doc.object_bounds(child);
+        if (first) {
+            union_b = b;
+            first = false;
+        } else {
+            const double x0 = std::min(union_b.x, b.x);
+            const double y0 = std::min(union_b.y, b.y);
+            union_b = Rect{x0, y0, std::max(union_b.right(), b.right()) - x0,
+                           std::max(union_b.bottom(), b.bottom()) - y0};
+        }
+    }
+    CHECK(ichnos::test::approx_equal(doc.width(), union_b.width + 32.0, 1e-6));
+    CHECK(ichnos::test::approx_equal(doc.height(), union_b.height + 32.0, 1e-6));
+    const auto vb = doc.view_box();
+    CHECK(ichnos::test::approx_equal(vb.min_x, union_b.x - 16.0, 1e-6));
+    CHECK(ichnos::test::approx_equal(vb.min_y, union_b.y - 16.0, 1e-6));
+    CHECK(ichnos::test::approx_equal(vb.width, union_b.width + 32.0, 1e-6));
+    CHECK(ichnos::test::approx_equal(vb.height, union_b.height + 32.0, 1e-6));
+    CHECK(doc.width() < 160.0);  // crop follows content, not the source page
+    const auto s1 = write_svg(doc);
+    const auto s2 = write_svg(doc);
+    REQUIRE(s1.has_value());
+    REQUIRE(s2.has_value());
+    CHECK(*s1 == *s2);  // determinism under crop
+}

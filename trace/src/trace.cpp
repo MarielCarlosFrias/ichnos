@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -1982,6 +1983,39 @@ TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
     return opts;
 }
 
+namespace {
+
+// Crops the document page to the union of the root children's bounds with a
+// 16 px margin. Geometry is untouched: the viewBox offset carries the crop.
+void fit_document_page(core::Document& doc) {
+    constexpr double kMargin = 16.0;
+    const auto* root = doc.find_object(doc.root_id());
+    if (root == nullptr) {
+        return;
+    }
+    const auto* grp = std::get_if<core::GroupGeometry>(&root->geometry);
+    if (grp == nullptr || grp->children.empty()) {
+        return;
+    }
+    double min_x = std::numeric_limits<double>::max();
+    double min_y = std::numeric_limits<double>::max();
+    double max_x = std::numeric_limits<double>::lowest();
+    double max_y = std::numeric_limits<double>::lowest();
+    for (const core::ObjectId child : grp->children) {
+        const core::Rect b = doc.object_bounds(child);
+        min_x = std::min(min_x, b.x);
+        min_y = std::min(min_y, b.y);
+        max_x = std::max(max_x, b.right());
+        max_y = std::max(max_y, b.bottom());
+    }
+    const double w = max_x - min_x + 2.0 * kMargin;
+    const double h = max_y - min_y + 2.0 * kMargin;
+    doc.set_dimensions(w, h,
+                       core::ViewBox{min_x - kMargin, min_y - kMargin, w, h});
+}
+
+}  // namespace
+
 core::Expected<TraceResult> trace_image(const ImageBuffer& image, const TraceOptions& options,
                                         const std::atomic<bool>* cancel_flag,
                                         const ProgressCallback& progress) {
@@ -1991,17 +2025,25 @@ core::Expected<TraceResult> trace_image(const ImageBuffer& image, const TraceOpt
     }
     const auto start_time = std::chrono::steady_clock::now();
 
+    const auto finish = [&options](core::Expected<TraceResult> res)
+        -> core::Expected<TraceResult> {
+        if (res.has_value() && options.fit_page_to_content) {
+            fit_document_page(res->document);
+        }
+        return res;
+    };
     switch (options.mode) {
         case TraceMode::Monochrome:
-            return trace_monochrome(image, options, cancel_flag, progress, start_time);
+            return finish(trace_monochrome(image, options, cancel_flag, progress, start_time));
         case TraceMode::Color:
-            return trace_color(image, options, cancel_flag, progress, start_time);
+            return finish(trace_color(image, options, cancel_flag, progress, start_time));
         case TraceMode::PixelArt:
-            return trace_pixel_art(image, options, cancel_flag, progress, start_time);
+            return finish(trace_pixel_art(image, options, cancel_flag, progress, start_time));
         case TraceMode::Centerline:
-            return trace_centerline(image, options, cancel_flag, progress, start_time);
+            return finish(trace_centerline(image, options, cancel_flag, progress, start_time));
     }
-    return core::Unexpected(core::Error{core::ErrorCode::InvalidArgument, "Unknown trace mode"});
+    return finish(
+        core::Unexpected(core::Error{core::ErrorCode::InvalidArgument, "Unknown trace mode"}));
 }
 
 core::Expected<std::vector<TraceResult>> trace_spritesheet(

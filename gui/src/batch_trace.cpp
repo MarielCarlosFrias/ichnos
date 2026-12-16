@@ -70,13 +70,18 @@ std::vector<BatchRow> run_batch_trace(const std::vector<std::string>& files,
             }
             continue;
         }
-        auto ren_res = ichnos::render::render_document(traced->document, img_res->width(),
-                                                       img_res->height(),
-                                                       ichnos::core::Color::white());
-        if (ren_res) {
-            const auto quality = ichnos::trace::evaluate_quality(*img_res, *ren_res);
-            row.iou = quality.iou;
-            row.ssim = quality.ssim;
+        // Metrics compare against the source raster at source size; a page
+        // crop breaks the 1:1 alignment, so skip like the GUI preview does.
+        if (traced->document.width() == static_cast<double>(img_res->width()) &&
+            traced->document.height() == static_cast<double>(img_res->height())) {
+            auto ren_res = ichnos::render::render_document(traced->document, img_res->width(),
+                                                           img_res->height(),
+                                                           ichnos::core::Color::white());
+            if (ren_res) {
+                const auto quality = ichnos::trace::evaluate_quality(*img_res, *ren_res);
+                row.iou = quality.iou;
+                row.ssim = quality.ssim;
+            }
         }
         row.ok = true;
         row.type = std::string(ichnos::trace::to_string(analysis.type));

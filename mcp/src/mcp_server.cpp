@@ -821,15 +821,19 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
     }
     // Quality report: render at the source resolution and compare (ADR 0008).
     QJsonObject quality;
-    auto ren_res = render::render_document(tr->document, img_res->width(), img_res->height(),
-                                           core::Color::white());
-    if (ren_res) {
-        trace_reference_ = std::move(*img_res);
-        const trace::QualityReport rep = trace::evaluate_quality(trace_reference_, *ren_res);
-        quality["iou"] = rep.iou;
-        quality["ssim"] = rep.ssim;
-        quality["hausdorff_max_px"] = rep.max_error_px;
-        quality["hausdorff_mean_px"] = rep.mean_error_px;
+    const bool dims_match = tr->document.width() == static_cast<double>(img_res->width()) &&
+                            tr->document.height() == static_cast<double>(img_res->height());
+    if (dims_match) {
+        auto ren_res = render::render_document(tr->document, img_res->width(), img_res->height(),
+                                               core::Color::white());
+        if (ren_res) {
+            trace_reference_ = std::move(*img_res);
+            const trace::QualityReport rep = trace::evaluate_quality(trace_reference_, *ren_res);
+            quality["iou"] = rep.iou;
+            quality["ssim"] = rep.ssim;
+            quality["hausdorff_max_px"] = rep.max_error_px;
+            quality["hausdorff_mean_px"] = rep.mean_error_px;
+        }
     }
     doc_ = std::move(tr->document);
     history_.clear();

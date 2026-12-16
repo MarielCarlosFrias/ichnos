@@ -337,3 +337,42 @@ TEST_CASE("Interior background-color islands are traced (eye whites)") {
     CHECK(head.g > 100);
     CHECK(head.b < 120);
 }
+
+TEST_CASE("CLI report skips metrics when page fit crops the document") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "ichnos_cli_fitpage_test";
+    std::filesystem::remove_all(tmp_dir);
+    std::filesystem::create_directories(tmp_dir);
+    auto img_res = ImageBuffer::create(32, 32, Color::white());
+    REQUIRE(img_res.has_value());
+    for (std::uint32_t y = 6; y < 26; ++y) {
+        for (std::uint32_t x = 6; x < 26; ++x) {
+            img_res->set_pixel(x, y, Color::black());
+        }
+    }
+    const std::filesystem::path in_png = tmp_dir / "box.png";
+    REQUIRE(save_png(*img_res, in_png).has_value());
+    const std::filesystem::path cap_fit = tmp_dir / "cap_fit.json";
+    const std::filesystem::path cap_plain = tmp_dir / "cap_plain.json";
+
+    const std::string cli = ICHNOS_CLI_BIN;
+    const std::string base =
+        "\"" + cli + "\" trace \"" + in_png.string() + "\" --mode mono --json";
+    const std::string cmd_fit = base + " --fit-page --report -o \"" +
+                                (tmp_dir / "fit.svg").string() + "\" > \"" + cap_fit.string() +
+                                "\" 2>&1";
+    const std::string cmd_plain = base + " --report -o \"" + (tmp_dir / "plain.svg").string() + "\" > \"" +
+                                  cap_plain.string() + "\" 2>&1";
+    CHECK(std::system(cmd_fit.c_str()) == 0);
+    CHECK(std::system(cmd_plain.c_str()) == 0);
+
+    const auto read = [](const std::filesystem::path& p) {
+        std::ifstream f(p);
+        return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    const std::string fit_out = read(cap_fit);
+    const std::string plain_out = read(cap_plain);
+    CHECK(fit_out.find("\"iou\"") == std::string::npos);
+    CHECK(plain_out.find("\"iou\"") != std::string::npos);
+    std::filesystem::remove_all(tmp_dir);
+}

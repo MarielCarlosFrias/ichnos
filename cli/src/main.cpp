@@ -114,6 +114,7 @@ struct CliTraceConfig {
     std::optional<bool> pixel_scale2x;
     std::optional<bool> ignore_white_bg;
     std::optional<bool> preserve_strokes;
+    std::optional<bool> fit_page;
     std::optional<double> corner_angle_deg;
     std::optional<double> merge_delta_e;
     std::optional<double> min_color_fraction;
@@ -155,6 +156,7 @@ struct CliTraceConfig {
         if (pixel_scale2x) opts.pixel_scale2x = *pixel_scale2x;
         if (ignore_white_bg) opts.ignore_white_bg = *ignore_white_bg;
         if (preserve_strokes) opts.preserve_strokes = *preserve_strokes;
+        if (fit_page) opts.fit_page_to_content = *fit_page;
         if (corner_angle_deg) opts.corner_angle_deg = *corner_angle_deg;
         if (merge_delta_e) opts.merge_delta_e = *merge_delta_e;
         if (min_color_fraction) opts.min_color_fraction = *min_color_fraction;
@@ -331,6 +333,8 @@ struct CliTraceConfig {
             cfg.metrics = true;
         } else if (a == "--report") {
             cfg.report = true;
+        } else if (a == "--fit-page") {
+            cfg.fit_page = true;
         } else if (a == "--json") {
             cfg.json = true;
         } else if (a == "--width") {
@@ -426,7 +430,12 @@ int run_trace(const CliTraceConfig& cfg) {
 
     ichnos::trace::QualityReport quality;
     bool have_quality = false;
-    if (cfg.metrics || cfg.report) {
+    // Metrics compare against the source raster at source size; a page crop
+    // (fit_page_to_content) breaks the 1:1 alignment, so skip like the GUI
+    // preview does on dimension mismatch.
+    if ((cfg.metrics || cfg.report) &&
+        trace_res->document.width() == static_cast<double>(img_res->width()) &&
+        trace_res->document.height() == static_cast<double>(img_res->height())) {
         auto ren_res = ichnos::render::render_document(
             trace_res->document, img_res->width(), img_res->height(),
             ichnos::core::Color::white());
