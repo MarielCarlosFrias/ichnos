@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QScrollArea>
 #include <QMessageBox>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -55,7 +56,6 @@ void paint_swatch(QPushButton* btn, const QString& background_css, const QColor&
 
 [[nodiscard]] QIcon layer_thumbnail(const core::SceneObject& obj) {
     QPixmap pm(48, 48);
-    pm.setDevicePixelRatio(2.0);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -81,19 +81,19 @@ void paint_swatch(QPushButton* btn, const QString& background_css, const QColor&
     if (const auto* r = std::get_if<core::RectGeometry>(&obj.geometry)) {
         const double w = std::max(1.0, r->width);
         const double h = std::max(1.0, r->height);
-        const double scale = 28.0 / std::max(w, h);
+        const double scale = 24.0 / std::max(w, h);
         p.drawRoundedRect(QRectF(24.0 - w * scale * 0.5, 24.0 - h * scale * 0.5, w * scale, h * scale),
                           3.0, 3.0);
     } else if (const auto* e = std::get_if<core::EllipseGeometry>(&obj.geometry)) {
         const double w = std::max(1.0, e->rx * 2.0);
         const double h = std::max(1.0, e->ry * 2.0);
-        const double scale = 28.0 / std::max(w, h);
+        const double scale = 24.0 / std::max(w, h);
         p.drawEllipse(QRectF(24.0 - w * scale * 0.5, 24.0 - h * scale * 0.5, w * scale, h * scale));
     } else if (const auto* path = std::get_if<core::PathData>(&obj.geometry)) {
         const core::Rect bb = path->bounding_box();
         const double bw = std::max(1.0, bb.width);
         const double bh = std::max(1.0, bb.height);
-        const double scale = 28.0 / std::max(bw, bh);
+        const double scale = 24.0 / std::max(bw, bh);
         const auto map = [&](core::Point pt) {
             return QPointF(24.0 + (pt.x - bb.x - bw * 0.5) * scale,
                            24.0 + (pt.y - bb.y - bh * 0.5) * scale);
@@ -129,18 +129,17 @@ void paint_swatch(QPushButton* btn, const QString& background_css, const QColor&
 
 [[nodiscard]] QIcon eye_icon(bool visible) {
     QPixmap pm(48, 48);
-    pm.setDevicePixelRatio(2.0);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const QColor c = visible ? QColor("#9CA3AF") : QColor("#6B7280");
-    p.setPen(QPen(c, 4.0));
-    p.drawEllipse(QPointF(24.0, 24.0), 17.0, 11.0);
+    const QColor c = visible ? QColor("#6B7280") : QColor("#4B5563");
+    p.setPen(QPen(c, 5.0));
+    p.drawEllipse(QPointF(24.0, 24.0), 19.0, 13.0);
     p.setBrush(c);
-    p.drawEllipse(QPointF(24.0, 24.0), 6.0, 6.0);
+    p.drawEllipse(QPointF(24.0, 24.0), 7.0, 7.0);
     if (!visible) {
-        p.setPen(QPen(QColor("#F87171"), 3.5));
-        p.drawLine(QPointF(9.0, 39.0), QPointF(39.0, 9.0));
+        p.setPen(QPen(QColor("#EF4444"), 5.0));
+        p.drawLine(QPointF(8.0, 40.0), QPointF(40.0, 8.0));
     }
     p.end();
     return QIcon(pm);
@@ -148,17 +147,14 @@ void paint_swatch(QPushButton* btn, const QString& background_css, const QColor&
 
 [[nodiscard]] QIcon lock_icon(bool locked) {
     QPixmap pm(48, 48);
-    pm.setDevicePixelRatio(2.0);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const QColor c = locked ? QColor("#FBBF24") : QColor("#9CA3AF");
-    p.setPen(QPen(c, 4.0));
-    p.drawArc(QRectF(15.0, 8.0, 18.0, 18.0), 0 * 16, 180 * 16);
-    if (locked) {
-        p.setBrush(c);
-    }
-    p.drawRoundedRect(QRectF(11.0, 20.0, 26.0, 20.0), 3.0, 3.0);
+    const QColor c = locked ? QColor("#F59E0B") : QColor("#6B7280");
+    p.setPen(QPen(c, 6.0));
+    p.drawArc(QRectF(13.0, 5.0, 22.0, 22.0), 0 * 16, 180 * 16);
+    p.setBrush(locked ? c : QColor(107, 114, 128, 150));
+    p.drawRoundedRect(QRectF(9.0, 19.0, 30.0, 22.0), 4.0, 4.0);
     p.end();
     return QIcon(pm);
 }
@@ -181,6 +177,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     tree_->setAccessibleName(tr("Layers Tree"));
     tree_->setRootIsDecorated(true);
     tree_->setUniformRowHeights(true);
+    tree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tree_->setIndentation(14);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_->setToolTip(tr("Document tree, topmost layer first. Click a row to select it on the canvas; "
                         "eye toggles visibility, lock prevents canvas selection."));
@@ -271,10 +269,12 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
     lay->setContentsMargins(4, 2, 4, 2);
     lay->setSpacing(6);
     auto* thumb = new QLabel(row);
-    thumb->setPixmap(obj->is_group() ? make_tool_icon(ToolIcon::Layers, QColor("#9CA3AF"), 18).pixmap(24, 24)
-                                     : layer_thumbnail(*obj).pixmap(24, 24));
+    thumb->setPixmap(obj->is_group() ? make_tool_icon(ToolIcon::Layers, QColor("#9CA3AF"), 18).pixmap(20, 20)
+                                     : layer_thumbnail(*obj).pixmap(20, 20));
     lay->addWidget(thumb);
     auto* name_label = new QLabel(label, row);
+    name_label->setMinimumWidth(0);
+    name_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     if (obj->is_group()) {
         QFont font = name_label->font();
         font.setBold(true);
@@ -287,7 +287,8 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
 
     auto* eye_btn = new QPushButton(eye_icon(obj->visible), QString(), row);
     eye_btn->setFlat(true);
-    eye_btn->setFixedSize(28, 28);
+    eye_btn->setFixedSize(26, 26);
+    eye_btn->setIconSize(QSize(20, 20));
     eye_btn->setToolTip(obj->visible ? tr("Hide this object") : tr("Show this object"));
     eye_btn->setStyleSheet("QPushButton { border: none; background: transparent; } "
                            "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
@@ -304,7 +305,8 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
 
     auto* lock_btn = new QPushButton(lock_icon(obj->locked), QString(), row);
     lock_btn->setFlat(true);
-    lock_btn->setFixedSize(28, 28);
+    lock_btn->setFixedSize(26, 26);
+    lock_btn->setIconSize(QSize(20, 20));
     lock_btn->setToolTip(obj->locked ? tr("Unlock (allow selecting on the canvas)")
                                      : tr("Lock (prevent selecting on the canvas)"));
     lock_btn->setStyleSheet("QPushButton { border: none; background: transparent; } "
@@ -404,12 +406,25 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* root_layout = new QVBoxLayout(this);
     root_layout->setContentsMargins(10, 10, 10, 10);
 
+    // The form's minimum width (quick-action buttons, spin suffixes) can
+    // exceed a narrow dock, which used to clip controls at the right edge.
+    // A vertical-only scroll area guarantees nothing is ever cut off.
+    auto* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setFrameShape(QFrame::NoFrame);
+    root_layout->addWidget(scroll);
+    auto* inner = new QWidget(scroll);
+    scroll->setWidget(inner);
+    auto* inner_layout = new QVBoxLayout(inner);
+    inner_layout->setContentsMargins(2, 2, 10, 2);
+
     empty_label_ = new QLabel(tr("Nothing selected.\nClick an object on the canvas (Select tool, V) "
                                  "or in the Layers tab to edit its properties here."),
                               this);
     empty_label_->setWordWrap(true);
     empty_label_->setAlignment(Qt::AlignCenter);
-    root_layout->addWidget(empty_label_);
+    inner_layout->addWidget(empty_label_);
 
     auto* props_desc =
         new QLabel(tr("Appearance and geometry of the selected object. Position, Size and Rotation "
@@ -418,12 +433,14 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                    this);
     props_desc->setWordWrap(true);
     props_desc->setStyleSheet("color:#6B7280;font-size:11px;");
-    root_layout->addWidget(props_desc);
+    inner_layout->addWidget(props_desc);
 
     form_widget_ = new QWidget(this);
     auto* form = new QFormLayout(form_widget_);
     form->setContentsMargins(0, 0, 0, 0);
     form->setSpacing(8);
+    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+    form->setHorizontalSpacing(6);
 
     const auto section = [&form, this](const char* title) {
         auto* label = new QLabel(tr(title), form_widget_);
@@ -438,12 +455,14 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     name_edit_->setToolTip(tr("Layer name, as shown in the Layers tab."));
     eye_btn_ = new QPushButton(form_widget_);
     eye_btn_->setFlat(true);
-    eye_btn_->setFixedSize(28, 28);
+    eye_btn_->setFixedSize(26, 26);
+    eye_btn_->setIconSize(QSize(20, 20));
     eye_btn_->setStyleSheet("QPushButton { border: none; background: transparent; } "
                             "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
     lock_btn_ = new QPushButton(form_widget_);
     lock_btn_->setFlat(true);
-    lock_btn_->setFixedSize(28, 28);
+    lock_btn_->setFixedSize(26, 26);
+    lock_btn_->setIconSize(QSize(20, 20));
     lock_btn_->setStyleSheet("QPushButton { border: none; background: transparent; } "
                              "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
     name_row->addWidget(name_edit_);
@@ -602,17 +621,36 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     actions_row->addWidget(dup_btn);
     actions_row->addWidget(del_btn);
     actions_row->addWidget(front_btn);
-    actions_row->addWidget(back_btn);
-    actions_row->addWidget(center_btn);
     form->addRow(actions_row);
+    auto* actions_row2 = new QHBoxLayout();
+    actions_row2->addWidget(back_btn);
+    actions_row2->addWidget(center_btn);
+    actions_row2->addStretch();
+    form->addRow(actions_row2);
     quick_dup_btn_ = dup_btn;
     quick_del_btn_ = del_btn;
     quick_front_btn_ = front_btn;
     quick_back_btn_ = back_btn;
     quick_center_btn_ = center_btn;
 
-    root_layout->addWidget(form_widget_);
-    root_layout->addStretch();
+    for (QDoubleSpinBox* spin : form_widget_->findChildren<QDoubleSpinBox*>()) {
+        spin->setMinimumWidth(0);
+        spin->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    for (QComboBox* combo : form_widget_->findChildren<QComboBox*>()) {
+        combo->setMinimumWidth(0);
+        combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    name_edit_->setMinimumWidth(40);
+    for (QPushButton* btn : form_widget_->findChildren<QPushButton*>()) {
+        btn->setMinimumWidth(0);
+    }
+    for (QSlider* slider : form_widget_->findChildren<QSlider*>()) {
+        slider->setMinimumWidth(0);
+    }
+
+    inner_layout->addWidget(form_widget_);
+    inner_layout->addStretch();
     form_widget_->hide();
 
     connect(name_edit_, &QLineEdit::editingFinished, this, [this]() {
