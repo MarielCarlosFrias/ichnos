@@ -47,6 +47,10 @@ enum class ToolIcon : std::uint8_t {
     Front,
     Back,
     Text,
+    Hand,
+    Zoom,
+    Freehand,
+    Polygon,
 };
 
 /// Renders a crisp, theme-aware vector tool icon using QPainter (no system icon theme).

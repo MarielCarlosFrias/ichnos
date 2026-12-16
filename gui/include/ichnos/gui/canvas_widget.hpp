@@ -23,6 +23,11 @@ enum class ToolMode : std::uint8_t {
     Pen,
     NodeEdit,
     Eyedropper,
+    Hand,
+    Zoom,
+    Text,
+    Freehand,
+    Polygon,
 };
 
 /// Interactive vector canvas with fluid zoom/pan, snapping, shape creation, and node editing.
@@ -71,6 +76,9 @@ signals:
     void zoom_changed(double zoom);
     void status_hint(const QString& hint);
     void color_picked(ichnos::core::Color color);
+    /// Emitted when the Text tool is clicked: the host shows the text dialog
+    /// and inserts outlined text at the document point.
+    void text_place_requested(QPointF doc_point);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -135,6 +143,10 @@ private:
     double rotate_start_angle_{0.0};
     core::Point rotate_center_{};
     core::ObjectId hover_id_{};
+
+    // Freehand tool state
+    bool freehand_active_{false};
+    std::vector<QPointF> freehand_points_;
 
     // Pen tool state (click = corner, click+drag = smooth cubic handles)
     std::vector<PenNode> pen_nodes_;

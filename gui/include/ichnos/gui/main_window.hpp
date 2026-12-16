@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAction>
+#include <QPointF>
 #include <QActionGroup>
 #include <QLabel>
 #include <QMainWindow>
@@ -81,6 +82,11 @@ private:
     QAction* act_pen_{nullptr};
     QAction* act_node_{nullptr};
     QAction* act_eyedropper_{nullptr};
+    QAction* act_hand_{nullptr};
+    QAction* act_zoom_tool_{nullptr};
+    QAction* act_text_{nullptr};
+    QAction* act_freehand_{nullptr};
+    QAction* act_polygon_{nullptr};
 
     // Edit/File/View actions
     QAction* act_undo_{nullptr};
@@ -124,6 +130,7 @@ private:
     void on_paste_image();
     void on_reorder(bool to_front);
     void on_insert_text();
+    void insert_text_at(QPointF doc_point);
 };
 
 }  // namespace ichnos::gui

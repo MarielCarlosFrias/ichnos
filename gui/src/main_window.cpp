@@ -247,12 +247,15 @@ void MainWindow::setup_ui() {
     tool_bar_ = new QToolBar(tr("Tools"), this);
     tool_bar_->setMovable(false);
     tool_bar_->setIconSize(QSize(20, 20));
+    // Icon-only buttons (tooltips/status tips explain each tool); text-under-icon
+    // overflowed the vertical toolbar with 12+ tools.
     addToolBar(Qt::LeftToolBarArea, tool_bar_);
 
     auto* right_dock = new QDockWidget(tr("Inspector"), this);
     right_dock->setFeatures(QDockWidget::DockWidgetMovable);
-    right_dock->setMinimumWidth(tokens_.panel_width);
+    right_dock->setMinimumWidth(std::max(tokens_.panel_width, 340));
     right_tabs_ = new QTabWidget(right_dock);
+    right_tabs_->setElideMode(Qt::ElideRight);
 
     layers_panel_ = new LayersPanel(right_tabs_);
     props_panel_ = new PropertiesPanel(right_tabs_);
@@ -292,6 +295,8 @@ void MainWindow::setup_ui() {
         props_panel_->set_selected_id(id);
     });
     connect(canvas_, &CanvasWidget::document_modified, this, &MainWindow::sync_after_edit);
+    connect(canvas_, &CanvasWidget::text_place_requested, this,
+            [this](QPointF doc_point) { insert_text_at(doc_point); });
     connect(canvas_, &CanvasWidget::zoom_changed, this, [this](double z) {
         zoom_label_->setText(QString::number(static_cast<int>(z * 100.0 + 0.5)) + "%");
     });
@@ -532,6 +537,21 @@ void MainWindow::setup_actions() {
             case ToolMode::Eyedropper:
                 act->setToolTip(tr("Eyedropper (I): click anywhere to pick that color for new shapes."));
                 break;
+            case ToolMode::Hand:
+                act->setToolTip(tr("Hand (H): drag to pan the canvas (Space works with any tool)."));
+                break;
+            case ToolMode::Zoom:
+                act->setToolTip(tr("Zoom (Z): click to zoom in, Alt+click to zoom out."));
+                break;
+            case ToolMode::Text:
+                act->setToolTip(tr("Text (T): click on the canvas, then type — inserted as curves."));
+                break;
+            case ToolMode::Freehand:
+                act->setToolTip(tr("Freehand (B): drag to draw a freehand stroke."));
+                break;
+            case ToolMode::Polygon:
+                act->setToolTip(tr("Polygon (Y): drag to draw a hexagon (Shift keeps it regular)."));
+                break;
         }
         act->setStatusTip(act->toolTip());
         tool_group_->addAction(act);
@@ -542,11 +562,19 @@ void MainWindow::setup_actions() {
     };
 
     act_select_ = make_tool(tr("Select (V)"), QKeySequence(Qt::Key_V), ToolMode::Select);
+    act_hand_ = make_tool(tr("Hand (H)"), QKeySequence(Qt::Key_H), ToolMode::Hand);
+    act_zoom_tool_ = make_tool(tr("Zoom (Z)"), QKeySequence(Qt::Key_Z), ToolMode::Zoom);
+    tool_bar_->addSeparator();
     act_rect_ = make_tool(tr("Rectangle (R)"), QKeySequence(Qt::Key_R), ToolMode::Rect);
     act_ellipse_ = make_tool(tr("Ellipse (E)"), QKeySequence(Qt::Key_E), ToolMode::Ellipse);
+    act_polygon_ = make_tool(tr("Polygon (Y)"), QKeySequence(Qt::Key_Y), ToolMode::Polygon);
     act_line_ = make_tool(tr("Line (L)"), QKeySequence(Qt::Key_L), ToolMode::Line);
+    act_freehand_ = make_tool(tr("Freehand (B)"), QKeySequence(Qt::Key_B), ToolMode::Freehand);
+    tool_bar_->addSeparator();
     act_pen_ = make_tool(tr("Pen (P)"), QKeySequence(Qt::Key_P), ToolMode::Pen);
     act_node_ = make_tool(tr("Node Edit (N)"), QKeySequence(Qt::Key_N), ToolMode::NodeEdit);
+    act_text_ = make_tool(tr("Text (T)"), QKeySequence(Qt::Key_T), ToolMode::Text);
+    tool_bar_->addSeparator();
     act_eyedropper_ =
         make_tool(tr("Eyedropper (I)"), QKeySequence(Qt::Key_I), ToolMode::Eyedropper);
 
@@ -570,6 +598,11 @@ void MainWindow::apply_theme(ThemeMode mode) {
     act_pen_->setIcon(make_tool_icon(ToolIcon::Pen, ic));
     act_node_->setIcon(make_tool_icon(ToolIcon::NodeEdit, ic));
     act_eyedropper_->setIcon(make_tool_icon(ToolIcon::Eyedropper, ic));
+    act_hand_->setIcon(make_tool_icon(ToolIcon::Hand, ic));
+    act_zoom_tool_->setIcon(make_tool_icon(ToolIcon::Zoom, ic));
+    act_text_->setIcon(make_tool_icon(ToolIcon::Text, ic));
+    act_freehand_->setIcon(make_tool_icon(ToolIcon::Freehand, ic));
+    act_polygon_->setIcon(make_tool_icon(ToolIcon::Polygon, ic));
     act_zoom_fit_->setIcon(make_tool_icon(ToolIcon::ZoomFit, ic));
     act_toggle_theme_->setIcon(make_tool_icon(ToolIcon::Theme, ic));
     for (QAction* act : findChildren<QAction*>()) {
@@ -958,6 +991,10 @@ void MainWindow::on_reorder(bool to_front) {
 }
 
 void MainWindow::on_insert_text() {
+    insert_text_at(QPointF(40.0, 120.0));
+}
+
+void MainWindow::insert_text_at(QPointF doc_point) {
     bool ok = false;
     const QString text = QInputDialog::getText(this, tr("Insert Text"), tr("Text:"),
                                                QLineEdit::Normal, tr("Ichnos"), &ok);
@@ -967,7 +1004,7 @@ void MainWindow::on_insert_text() {
     QFont font("Sans");
     font.setPixelSize(48);
     QPainterPath qp;
-    qp.addText(QPointF(40.0, 120.0), font, text);
+    qp.addText(doc_point, font, text);
 
     core::PathData pd;
     const int n = qp.elementCount();

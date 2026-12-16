@@ -302,6 +302,49 @@ QIcon make_tool_icon(ToolIcon icon, const QColor& stroke_color, int size) {
             p.drawRect(QRectF(s * 0.38, m, w * 0.55, w * 0.55));
             break;
         }
+        case ToolIcon::Hand: {
+            // Simplified open hand: palm block with three finger strokes.
+            const double fx1 = m + w * 0.18;
+            const double fx2 = m + w * 0.38;
+            const double fx3 = m + w * 0.58;
+            p.drawLine(QPointF(fx1, m + 2.0), QPointF(fx1, s * 0.55));
+            p.drawLine(QPointF(fx2, m), QPointF(fx2, s * 0.52));
+            p.drawLine(QPointF(fx3, m + 1.0), QPointF(fx3, s * 0.58));
+            p.drawLine(QPointF(fx1, s * 0.55), QPointF(m + 2.0, s - m - 2.0));
+            p.drawLine(QPointF(m + 2.0, s - m - 2.0), QPointF(s - m - 2.0, s - m - 2.0));
+            p.drawLine(QPointF(s - m - 2.0, s - m - 2.0), QPointF(fx3, s * 0.58));
+            p.drawArc(QRectF(fx1 - 2.0, m + 1.0, 4.0, 4.0), 0 * 16, 180 * 16);
+            break;
+        }
+        case ToolIcon::Zoom: {
+            p.drawEllipse(QPointF(s * 0.42, s * 0.42), w * 0.3, w * 0.3);
+            p.drawLine(QPointF(s * 0.42, s * 0.3), QPointF(s * 0.42, s * 0.54));
+            p.drawLine(QPointF(s * 0.3, s * 0.42), QPointF(s * 0.54, s * 0.42));
+            p.drawLine(QPointF(s * 0.64, s * 0.64), QPointF(s - m, s - m));
+            break;
+        }
+        case ToolIcon::Freehand: {
+            QPainterPath path;
+            path.moveTo(m, s * 0.62);
+            path.cubicTo(m + w * 0.25, m + 2.0, m + w * 0.35, s - m - 2.0, s * 0.55, s * 0.5);
+            path.cubicTo(s * 0.7, s * 0.42, s * 0.75, m + 4.0, s - m, s * 0.35);
+            p.drawPath(path);
+            p.setBrush(stroke_color);
+            p.drawEllipse(QPointF(m, s * 0.62), 2.0, 2.0);
+            p.drawEllipse(QPointF(s - m, s * 0.35), 2.0, 2.0);
+            break;
+        }
+        case ToolIcon::Polygon: {
+            QPainterPath path;
+            for (int i = 0; i < 6; ++i) {
+                const double a = (-90.0 + 60.0 * i) * 3.141592653589793 / 180.0;
+                const QPointF pt(s * 0.5 + std::cos(a) * w * 0.42, s * 0.5 + std::sin(a) * w * 0.42);
+                if (i == 0) path.moveTo(pt); else path.lineTo(pt);
+            }
+            path.closeSubpath();
+            p.drawPath(path);
+            break;
+        }
         case ToolIcon::Text: {
             p.drawLine(QPointF(m + 1.0, m + 2.0), QPointF(s - m - 1.0, m + 2.0));
             p.drawLine(QPointF(s * 0.5, m + 2.0), QPointF(s * 0.5, s - m));

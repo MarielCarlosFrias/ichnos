@@ -107,6 +107,7 @@ QString build_stylesheet(const DesignTokens& t) {
                "  border: 1px solid %5;"
                "  border-radius: %7px;"
                "}"
+               "QTreeWidget::item { padding: 2px 4px; }"
                "QTreeWidget::item:selected, QListWidget::item:selected {"
                "  background-color: %6;"
                "}"

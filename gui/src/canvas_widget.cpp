@@ -12,6 +12,7 @@
 #include <numbers>
 #include <variant>
 
+#include "ichnos/geom/geom.hpp"
 #include "ichnos/render/render.hpp"
 
 namespace ichnos::gui {
@@ -117,6 +118,26 @@ void CanvasWidget::set_tool(ToolMode tool) {
         case ToolMode::Eyedropper:
             setCursor(Qt::CrossCursor);
             emit status_hint(tr("Eyedropper: click anywhere on the canvas to sample color"));
+            break;
+        case ToolMode::Hand:
+            setCursor(Qt::OpenHandCursor);
+            emit status_hint(tr("Hand: drag to pan the canvas (or hold Space with any tool)"));
+            break;
+        case ToolMode::Zoom:
+            setCursor(Qt::CrossCursor);
+            emit status_hint(tr("Zoom: click to zoom in, Alt+click or right-click to zoom out"));
+            break;
+        case ToolMode::Text:
+            setCursor(Qt::CrossCursor);
+            emit status_hint(tr("Text: click where the text should start, then type in the dialog"));
+            break;
+        case ToolMode::Freehand:
+            setCursor(Qt::CrossCursor);
+            emit status_hint(tr("Freehand: drag to draw a freehand stroke"));
+            break;
+        case ToolMode::Polygon:
+            setCursor(Qt::CrossCursor);
+            emit status_hint(tr("Polygon: drag to draw a hexagon (Shift keeps it regular)"));
             break;
     }
     update();
@@ -254,7 +275,7 @@ core::ObjectId CanvasWidget::hit_test(core::Point doc_pt) const {
 
 core::ObjectId CanvasWidget::hit_test_recursive(core::ObjectId id, core::Point doc_pt) const {
     const auto* obj = doc_->find_object(id);
-    if (obj == nullptr || !obj->visible) {
+    if (obj == nullptr || !obj->visible || obj->locked) {
         return {};
     }
     if (const auto* grp = std::get_if<core::GroupGeometry>(&obj->geometry)) {
@@ -482,7 +503,28 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
             p.drawEllipse(QRectF(a, b).normalized());
         } else if (tool_ == ToolMode::Line) {
             p.drawLine(a, b);
+        } else if (tool_ == ToolMode::Polygon) {
+            QPolygonF poly;
+            const double rx = (b.x() - a.x()) * 0.5;
+            const double ry = (b.y() - a.y()) * 0.5;
+            for (int i = 0; i < 6; ++i) {
+                const double ang = (-90.0 + 60.0 * i) * std::numbers::pi / 180.0;
+                poly << QPointF(a.x() + rx + std::cos(ang) * std::abs(rx),
+                                a.y() + ry + std::sin(ang) * std::abs(ry));
+            }
+            p.drawPolygon(poly);
         }
+    }
+
+    // Freehand live preview
+    if (freehand_active_ && freehand_points_.size() >= 2) {
+        p.setPen(QPen(tokens_.accent_primary, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QPainterPath stroke;
+        stroke.moveTo(doc_to_screen(freehand_points_.front()));
+        for (const QPointF& pt : freehand_points_) {
+            stroke.lineTo(doc_to_screen(pt));
+        }
+        p.drawPath(stroke);
     }
 
     // Live Pen preview (including Bezier handles)
@@ -537,7 +579,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
     shift_held_ = (event->modifiers() & Qt::ShiftModifier) != 0;
 
     if (event->button() == Qt::MiddleButton ||
-        (event->button() == Qt::LeftButton && space_held_)) {
+        (event->button() == Qt::LeftButton && (space_held_ || tool_ == ToolMode::Hand))) {
         panning_ = true;
         setCursor(Qt::ClosedHandCursor);
         return;
@@ -548,6 +590,27 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
     }
 
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
+
+    if (tool_ == ToolMode::Zoom) {
+        const bool zoom_out = (event->modifiers() & Qt::AltModifier) != 0 ||
+                              event->button() == Qt::RightButton;
+        const QPointF before = screen_to_doc(event->position());
+        set_zoom(zoom_ * (zoom_out ? (1.0 / 1.25) : 1.25));
+        pan_ += event->position() - doc_to_screen(before);
+        update();
+        return;
+    }
+    if (tool_ == ToolMode::Text) {
+        emit text_place_requested(doc_pt);
+        return;
+    }
+    if (tool_ == ToolMode::Freehand) {
+        freehand_active_ = true;
+        freehand_points_ = {doc_pt};
+        drag_curr_doc_ = doc_pt;
+        update();
+        return;
+    }
 
     if (tool_ == ToolMode::Eyedropper) {
         // Sample exact rendered pixel color at cursor
@@ -707,7 +770,8 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
         return;
     }
 
-    if (tool_ == ToolMode::Rect || tool_ == ToolMode::Ellipse || tool_ == ToolMode::Line) {
+    if (tool_ == ToolMode::Rect || tool_ == ToolMode::Ellipse || tool_ == ToolMode::Line ||
+        tool_ == ToolMode::Polygon) {
         dragging_shape_ = true;
         drag_start_doc_ = doc_pt;
         drag_curr_doc_ = doc_pt;
@@ -845,6 +909,17 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
 
+    if (freehand_active_) {
+        if (freehand_points_.empty() ||
+            std::hypot(doc_pt.x() - freehand_points_.back().x(),
+                       doc_pt.y() - freehand_points_.back().y()) >= 1.5 / zoom_) {
+            freehand_points_.push_back(doc_pt);
+        }
+        drag_curr_doc_ = doc_pt;
+        update();
+        return;
+    }
+
     if (dragging_shape_ || (tool_ == ToolMode::Pen && !pen_nodes_.empty())) {
         drag_curr_doc_ = doc_pt;
         update();
@@ -975,6 +1050,41 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
         return;
     }
 
+    if (freehand_active_) {
+        freehand_active_ = false;
+        std::vector<core::Point> pts;
+        pts.reserve(freehand_points_.size());
+        for (const QPointF& p : freehand_points_) {
+            pts.push_back({p.x(), p.y()});
+        }
+        freehand_points_.clear();
+        if (pts.size() >= 2) {
+            geom::BezierFitOptions fit_opts;
+            fit_opts.max_error = 1.5;
+            auto fit_res = geom::fit_bezier(geom::simplify_rdp(pts, 1.0, false), false, fit_opts);
+            if (fit_res && !fit_res->empty()) {
+                core::SceneObject obj;
+                obj.name = "freehand_" + std::to_string(doc_->object_count());
+                obj.style.fill = core::NoPaint{};
+                obj.style.stroke = active_fill_;
+                obj.style.stroke_width = 2.0;
+                obj.geometry = std::move(*fit_res);
+                if (history_->execute(*doc_, std::make_unique<core::AddObjectCommand>(std::move(obj)))) {
+                    const auto& children =
+                        std::get<core::GroupGeometry>(doc_->find_object(doc_->root_id())->geometry)
+                            .children;
+                    if (!children.empty()) {
+                        set_selected_id(children.back());
+                    }
+                    emit document_modified();
+                    set_tool(ToolMode::Select);
+                }
+            }
+        }
+        update();
+        return;
+    }
+
     if (dragging_shape_) {
         dragging_shape_ = false;
         drag_curr_doc_ = constrain_drag(drag_start_doc_, doc_pt, shift_held_);
@@ -1011,6 +1121,36 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
                     set_tool(ToolMode::Select);  // draw once, then move/resize/rotate it
                 }
                 emit document_modified();
+            }
+        } else if (tool_ == ToolMode::Polygon && r.width() >= 2.0 && r.height() >= 2.0) {
+            core::PathData poly;
+            const double cx = r.center().x();
+            const double cy = r.center().y();
+            for (int i = 0; i < 6; ++i) {
+                const double ang = (-90.0 + 60.0 * i) * std::numbers::pi / 180.0;
+                const core::Point v{cx + std::cos(ang) * r.width() * 0.5,
+                                    cy + std::sin(ang) * r.height() * 0.5};
+                if (i == 0) {
+                    poly.move_to(v);
+                } else {
+                    poly.line_to(v);
+                }
+            }
+            poly.close();
+            core::SceneObject obj;
+            obj.name = "polygon_" + std::to_string(doc_->object_count());
+            obj.style.fill = active_fill_;
+            obj.style.stroke = active_stroke_;
+            obj.geometry = std::move(poly);
+            if (history_->execute(*doc_, std::make_unique<core::AddObjectCommand>(std::move(obj)))) {
+                const auto& children =
+                    std::get<core::GroupGeometry>(doc_->find_object(doc_->root_id())->geometry)
+                        .children;
+                if (!children.empty()) {
+                    set_selected_id(children.back());
+                }
+                emit document_modified();
+                set_tool(ToolMode::Select);
             }
         } else if (tool_ == ToolMode::Line &&
                    (std::hypot(drag_curr_doc_.x() - drag_start_doc_.x(),

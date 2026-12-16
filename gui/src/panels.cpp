@@ -5,6 +5,7 @@
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QHeaderView>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -16,6 +17,10 @@
 #include <variant>
 
 #include "ichnos/ai/ai_engine.hpp"
+#include "icons.hpp"
+
+#include <QPainter>
+#include <QPainterPath>
 
 namespace ichnos::gui {
 
@@ -37,6 +42,118 @@ namespace {
 
 }  // namespace
 
+// 24 px layer thumbnail: the object's own fill/stroke rendered tiny, so a
+// color layer reads as its color swatch and shapes as their silhouette.
+[[nodiscard]] QIcon layer_thumbnail(const core::SceneObject& obj) {
+    QPixmap pm(48, 48);
+    pm.setDevicePixelRatio(2.0);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QColor fill_c = std::holds_alternative<core::Color>(obj.style.fill)
+                              ? [&] {
+                                    const auto& c = std::get<core::Color>(obj.style.fill);
+                                    return QColor(c.r, c.g, c.b, c.a);
+                                }()
+                              : QColor(0, 0, 0, 0);
+    const QColor stroke_c = std::holds_alternative<core::Color>(obj.style.stroke)
+                                ? [&] {
+                                      const auto& c = std::get<core::Color>(obj.style.stroke);
+                                      return QColor(c.r, c.g, c.b, c.a);
+                                  }()
+                                : QColor("#9CA3AF");
+    const QPen pen(stroke_c.alpha() > 0 ? stroke_c : QColor("#9CA3AF"), 2.0);
+    p.setPen(pen);
+    p.setBrush(QColor(128, 128, 128, 55));
+    p.drawRoundedRect(QRectF(3.0, 3.0, 42.0, 42.0), 5.0, 5.0);
+    if (fill_c.alpha() > 0) {
+        p.setBrush(fill_c);
+    }
+    if (const auto* r = std::get_if<core::RectGeometry>(&obj.geometry)) {
+        const double w = std::max(1.0, r->width);
+        const double h = std::max(1.0, r->height);
+        const double scale = 28.0 / std::max(w, h);
+        p.drawRoundedRect(QRectF(24.0 - w * scale * 0.5, 24.0 - h * scale * 0.5, w * scale, h * scale),
+                          3.0, 3.0);
+    } else if (const auto* e = std::get_if<core::EllipseGeometry>(&obj.geometry)) {
+        const double w = std::max(1.0, e->rx * 2.0);
+        const double h = std::max(1.0, e->ry * 2.0);
+        const double scale = 28.0 / std::max(w, h);
+        p.drawEllipse(QRectF(24.0 - w * scale * 0.5, 24.0 - h * scale * 0.5, w * scale, h * scale));
+    } else if (const auto* path = std::get_if<core::PathData>(&obj.geometry)) {
+        const core::Rect bb = path->bounding_box();
+        const double bw = std::max(1.0, bb.width);
+        const double bh = std::max(1.0, bb.height);
+        const double scale = 28.0 / std::max(bw, bh);
+        const auto map = [&](core::Point pt) {
+            return QPointF(24.0 + (pt.x - bb.x - bw * 0.5) * scale,
+                           24.0 + (pt.y - bb.y - bh * 0.5) * scale);
+        };
+        QPainterPath qp;
+        core::Point cur{};
+        bool started = false;
+        for (const auto& seg : path->segments()) {
+            if (seg.command == core::PathCommand::MoveTo) {
+                qp.moveTo(map(seg.p1));
+                cur = seg.p1;
+                started = true;
+            } else if (seg.command == core::PathCommand::LineTo && started) {
+                qp.lineTo(map(seg.p1));
+                cur = seg.p1;
+            } else if (seg.command == core::PathCommand::CubicTo && started) {
+                qp.cubicTo(map(seg.p1), map(seg.p2), map(seg.p3));
+                cur = seg.p3;
+            } else if (seg.command == core::PathCommand::Close && started) {
+                qp.closeSubpath();
+            }
+        }
+        (void)cur;
+        if (fill_c.alpha() > 0) {
+            p.drawPath(qp);
+        } else {
+            p.drawPath(qp);
+        }
+    }
+    p.end();
+    return QIcon(pm);
+}
+
+[[nodiscard]] QIcon eye_icon(bool visible) {
+    QPixmap pm(48, 48);
+    pm.setDevicePixelRatio(2.0);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QColor c = visible ? QColor("#9CA3AF") : QColor("#6B7280");
+    p.setPen(QPen(c, 4.0));
+    p.drawEllipse(QPointF(24.0, 24.0), 17.0, 11.0);
+    p.setBrush(c);
+    p.drawEllipse(QPointF(24.0, 24.0), 6.0, 6.0);
+    if (!visible) {
+        p.setPen(QPen(QColor("#F87171"), 3.5));
+        p.drawLine(QPointF(9.0, 39.0), QPointF(39.0, 9.0));
+    }
+    p.end();
+    return QIcon(pm);
+}
+
+[[nodiscard]] QIcon lock_icon(bool locked) {
+    QPixmap pm(48, 48);
+    pm.setDevicePixelRatio(2.0);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QColor c = locked ? QColor("#FBBF24") : QColor("#9CA3AF");
+    p.setPen(QPen(c, 4.0));
+    p.drawArc(QRectF(15.0, 8.0, 18.0, 18.0), 0 * 16, 180 * 16);
+    if (locked) {
+        p.setBrush(c);
+    }
+    p.drawRoundedRect(QRectF(11.0, 20.0, 26.0, 20.0), 3.0, 3.0);
+    p.end();
+    return QIcon(pm);
+}
+
 LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
@@ -51,14 +168,23 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(desc);
 
     tree_ = new QTreeWidget(this);
-    tree_->setHeaderLabels({tr("State"), tr("Name"), tr("Type")});
+    tree_->setHeaderHidden(true);
     tree_->setAccessibleName(tr("Layers Tree"));
     tree_->setRootIsDecorated(true);
+    tree_->setUniformRowHeights(true);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
-    tree_->setColumnWidth(0, 44);
+    tree_->setColumnCount(3);
+    tree_->setColumnWidth(1, 32);
+    tree_->setColumnWidth(2, 32);
+    tree_->header()->setStretchLastSection(false);
+    tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree_->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    tree_->header()->setSectionResizeMode(2, QHeaderView::Fixed);
+    tree_->setToolTip(tr("Document tree, topmost layer first. Click a row to select it on the canvas; "
+                        "eye toggles visibility, lock prevents canvas selection."));
     layout->addWidget(tree_);
 
-    auto* hint = new QLabel(tr("Double-click to rename - right-click for visibility and lock."), this);
+    auto* hint = new QLabel(tr("Double-click a name to rename · right-click a row for more actions."), this);
     hint->setWordWrap(true);
     hint->setStyleSheet("color:#6B7280;font-size:11px;");
     layout->addWidget(hint);
@@ -68,40 +194,16 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
                 if (updating_ || current == nullptr) {
                     return;
                 }
-                const auto raw_id = current->data(1, Qt::UserRole).toULongLong();
+                const auto raw_id = current->data(0, Qt::UserRole).toULongLong();
                 emit object_selected(core::ObjectId{raw_id});
             });
 
-    connect(tree_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
-        if (updating_ || item == nullptr || doc_ == nullptr || history_ == nullptr) {
-            return;
-        }
-        if (column != 0) {
-            return;
-        }
-        const core::ObjectId id{item->data(1, Qt::UserRole).toULongLong()};
-        const auto* obj = doc_->find_object(id);
-        if (obj == nullptr) {
-            return;
-        }
-        const bool wants_visible = (item->checkState(0) == Qt::Checked);
-        const bool wants_locked = item->data(0, Qt::UserRole + 1).toBool();
-        if (wants_visible == obj->visible && wants_locked == obj->locked) {
-            return;
-        }
-        auto cmd = std::make_unique<core::SetFlagsCommand>(id, wants_visible, wants_locked);
-        if (history_->execute(*doc_, std::move(cmd))) {
-            emit document_modified();
-        } else {
-            refresh();
-        }
-    });
 
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int column) {
-        if (item == nullptr || column != 1) {
+        if (item == nullptr || column != 0) {
             return;
         }
-        const core::ObjectId id{item->data(1, Qt::UserRole).toULongLong()};
+        const core::ObjectId id{item->data(0, Qt::UserRole).toULongLong()};
         const auto* obj = doc_->find_object(id);
         if (obj == nullptr) {
             return;
@@ -152,21 +254,63 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
     }
     auto* item = new QTreeWidgetItem();
     const QString label = obj->name.empty() ? kind_label(obj->kind()) : QString::fromStdString(obj->name);
-    item->setText(1, label);
-    item->setText(2, kind_label(obj->kind()));
-    item->setData(1, Qt::UserRole, static_cast<qulonglong>(obj->id.value));
-    item->setData(0, Qt::UserRole + 1, obj->locked);
-    item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-    item->setCheckState(0, obj->visible ? Qt::Checked : Qt::Unchecked);
-    if (obj->locked) {
-        item->setText(0, QString::fromUtf8("\u25CF"));  // locked marker dot
-        item->setForeground(0, QBrush(QColor("#FBBF24")));
+    item->setText(0, label);
+    item->setToolTip(0, tr("%1 — %2").arg(label, kind_label(obj->kind())));
+    item->setIcon(0, obj->is_group() ? make_tool_icon(ToolIcon::Layers, QColor("#9CA3AF"), 18)
+                                     : layer_thumbnail(*obj));
+    item->setData(0, Qt::UserRole, static_cast<qulonglong>(obj->id.value));
+    item->setSizeHint(0, QSize(0, 30));
+    if (obj->is_group()) {
+        QFont font = item->font(0);
+        font.setBold(true);
+        item->setFont(0, font);
+    }
+    if (!obj->visible) {
+        item->setForeground(0, QBrush(QColor("#6B7280")));
     }
     if (parent_item != nullptr) {
         parent_item->addChild(item);
     } else {
         tree_->addTopLevelItem(item);
     }
+
+    // Eye toggle (visibility)
+    auto* eye_btn = new QPushButton(eye_icon(obj->visible), QString(), tree_);
+    eye_btn->setFlat(true);
+    eye_btn->setFixedSize(28, 28);
+    eye_btn->setToolTip(obj->visible ? tr("Hide this object") : tr("Show this object"));
+    eye_btn->setStyleSheet("QPushButton { border: none; background: transparent; } "
+                           "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    connect(eye_btn, &QPushButton::clicked, this, [this, id]() {
+        const auto* o = doc_ != nullptr ? doc_->find_object(id) : nullptr;
+        if (o == nullptr || history_ == nullptr) {
+            return;
+        }
+        if (history_->execute(*doc_, std::make_unique<core::SetFlagsCommand>(id, !o->visible, o->locked))) {
+            emit document_modified();
+        }
+    });
+    tree_->setItemWidget(item, 1, eye_btn);
+
+    // Lock toggle
+    auto* lock_btn = new QPushButton(lock_icon(obj->locked), QString(), tree_);
+    lock_btn->setFlat(true);
+    lock_btn->setFixedSize(28, 28);
+    lock_btn->setToolTip(obj->locked ? tr("Unlock (allow selecting on the canvas)")
+                                     : tr("Lock (prevent selecting on the canvas)"));
+    lock_btn->setStyleSheet("QPushButton { border: none; background: transparent; } "
+                            "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    connect(lock_btn, &QPushButton::clicked, this, [this, id]() {
+        const auto* o = doc_ != nullptr ? doc_->find_object(id) : nullptr;
+        if (o == nullptr || history_ == nullptr) {
+            return;
+        }
+        if (history_->execute(*doc_, std::make_unique<core::SetFlagsCommand>(id, o->visible, !o->locked))) {
+            emit document_modified();
+        }
+    });
+    tree_->setItemWidget(item, 2, lock_btn);
+
     if (const auto* grp = std::get_if<core::GroupGeometry>(&obj->geometry)) {
         for (auto it = grp->children.rbegin(); it != grp->children.rend(); ++it) {
             populate_node(*it, item);
@@ -179,7 +323,7 @@ void LayersPanel::show_context_menu(const QPoint& pos) {
     if (item == nullptr || doc_ == nullptr || history_ == nullptr) {
         return;
     }
-    const core::ObjectId id{item->data(1, Qt::UserRole).toULongLong()};
+    const core::ObjectId id{item->data(0, Qt::UserRole).toULongLong()};
     const auto* obj = doc_->find_object(id);
     if (obj == nullptr) {
         return;
@@ -235,9 +379,9 @@ void LayersPanel::select_object(core::ObjectId id) {
         updating_ = false;
         return;
     }
-    QList<QTreeWidgetItem*> items = tree_->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive, 1);
+    QList<QTreeWidgetItem*> items = tree_->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive, 0);
     for (auto* item : items) {
-        if (item->data(1, Qt::UserRole).toULongLong() == id.value) {
+        if (item->data(0, Qt::UserRole).toULongLong() == id.value) {
             tree_->setCurrentItem(item);
             break;
         }
