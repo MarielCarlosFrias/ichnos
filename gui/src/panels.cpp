@@ -45,6 +45,20 @@ namespace {
 
 // 24 px layer thumbnail: the object's own fill/stroke rendered tiny, so a
 // color layer reads as its color swatch and shapes as their silhouette.
+// Form label with a small leading glyph, so each row scans by icon + word.
+[[nodiscard]] QWidget* make_field_label(ToolIcon icon, const QString& text, QWidget* parent) {
+    auto* w = new QWidget(parent);
+    auto* lay = new QHBoxLayout(w);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(5);
+    auto* ic = new QLabel(w);
+    ic->setPixmap(make_tool_icon(icon, QColor("#9CA3AF"), 16).pixmap(16, 16));
+    lay->addWidget(ic);
+    lay->addWidget(new QLabel(text, w));
+    lay->addStretch();
+    return w;
+}
+
 void paint_swatch(QPushButton* btn, const QString& background_css, const QColor& bg_for_text) {
     const double lum =
         (0.2126 * bg_for_text.red() + 0.7152 * bg_for_text.green() + 0.0722 * bg_for_text.blue()) / 255.0;
@@ -468,7 +482,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     name_row->addWidget(name_edit_);
     name_row->addWidget(eye_btn_);
     name_row->addWidget(lock_btn_);
-    form->addRow(tr("Name:"), name_row);
+    form->addRow(make_field_label(ToolIcon::Tag, tr("Name:"), form_widget_), name_row);
 
     fill_type_combo_ = new QComboBox(form_widget_);
     fill_type_combo_->addItem(tr("Solid"));
@@ -484,7 +498,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* fill_row = new QHBoxLayout();
     fill_row->addWidget(fill_type_combo_);
     fill_row->addWidget(fill_btn_);
-    form->addRow(tr("Fill:"), fill_row);
+    form->addRow(make_field_label(ToolIcon::Bucket, tr("Fill:"), form_widget_), fill_row);
 
     grad_row_ = new QWidget(form_widget_);
     auto* grad_lay = new QHBoxLayout(grad_row_);
@@ -511,28 +525,28 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     no_stroke_btn_->setToolTip(tr("Remove the outline stroke entirely."));
     stroke_row->addWidget(stroke_btn_);
     stroke_row->addWidget(no_stroke_btn_);
-    form->addRow(tr("Stroke:"), stroke_row);
+    form->addRow(make_field_label(ToolIcon::StrokePen, tr("Stroke:"), form_widget_), stroke_row);
 
     stroke_width_spin_ = new QDoubleSpinBox(form_widget_);
     stroke_width_spin_->setRange(0.0, 100.0);
     stroke_width_spin_->setSingleStep(0.5);
     stroke_width_spin_->setSuffix(tr(" px"));
     stroke_width_spin_->setToolTip(tr("Outline thickness in document units (px)."));
-    form->addRow(tr("Stroke Width:"), stroke_width_spin_);
+    form->addRow(make_field_label(ToolIcon::Ruler, tr("Stroke Width:"), form_widget_), stroke_width_spin_);
 
     linecap_combo_ = new QComboBox(form_widget_);
     linecap_combo_->addItem(tr("Butt"));
     linecap_combo_->addItem(tr("Round"));
     linecap_combo_->addItem(tr("Square"));
     linecap_combo_->setToolTip(tr("How open stroke ends are capped."));
-    form->addRow(tr("Line Cap:"), linecap_combo_);
+    form->addRow(make_field_label(ToolIcon::StrokePen, tr("Line Cap:"), form_widget_), linecap_combo_);
 
     linejoin_combo_ = new QComboBox(form_widget_);
     linejoin_combo_->addItem(tr("Miter"));
     linejoin_combo_->addItem(tr("Round"));
     linejoin_combo_->addItem(tr("Bevel"));
     linejoin_combo_->setToolTip(tr("How stroke corners are joined."));
-    form->addRow(tr("Line Join:"), linejoin_combo_);
+    form->addRow(make_field_label(ToolIcon::Expand, tr("Line Join:"), form_widget_), linejoin_combo_);
 
     opacity_spin_ = new QDoubleSpinBox(form_widget_);
     opacity_spin_->setRange(0.0, 1.0);
@@ -544,19 +558,19 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* opacity_row = new QHBoxLayout();
     opacity_row->addWidget(opacity_slider_);
     opacity_row->addWidget(opacity_spin_);
-    form->addRow(tr("Opacity:"), opacity_row);
+    form->addRow(make_field_label(ToolIcon::Droplet, tr("Opacity:"), form_widget_), opacity_row);
 
     fill_opacity_spin_ = new QDoubleSpinBox(form_widget_);
     fill_opacity_spin_->setRange(0.0, 1.0);
     fill_opacity_spin_->setSingleStep(0.05);
     fill_opacity_spin_->setToolTip(tr("Opacity of the fill only, independent of the stroke."));
-    form->addRow(tr("Fill Opacity:"), fill_opacity_spin_);
+    form->addRow(make_field_label(ToolIcon::Droplet, tr("Fill Opacity:"), form_widget_), fill_opacity_spin_);
 
     stroke_opacity_spin_ = new QDoubleSpinBox(form_widget_);
     stroke_opacity_spin_->setRange(0.0, 1.0);
     stroke_opacity_spin_->setSingleStep(0.05);
     stroke_opacity_spin_->setToolTip(tr("Opacity of the stroke only, independent of the fill."));
-    form->addRow(tr("Stroke Opacity:"), stroke_opacity_spin_);
+    form->addRow(make_field_label(ToolIcon::Droplet, tr("Stroke Opacity:"), form_widget_), stroke_opacity_spin_);
 
     section("Geometry (bounding box)");
 
@@ -564,13 +578,13 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     pos_x_spin_->setRange(-10000.0, 10000.0);
     pos_x_spin_->setSuffix(tr(" px"));
     pos_x_spin_->setToolTip(tr("Left edge of the object's bounding box, in document units."));
-    form->addRow(tr("Position X:"), pos_x_spin_);
+    form->addRow(make_field_label(ToolIcon::Crosshair, tr("Position X:"), form_widget_), pos_x_spin_);
 
     pos_y_spin_ = new QDoubleSpinBox(form_widget_);
     pos_y_spin_->setRange(-10000.0, 10000.0);
     pos_y_spin_->setSuffix(tr(" px"));
     pos_y_spin_->setToolTip(tr("Top edge of the object's bounding box, in document units."));
-    form->addRow(tr("Position Y:"), pos_y_spin_);
+    form->addRow(make_field_label(ToolIcon::Crosshair, tr("Position Y:"), form_widget_), pos_y_spin_);
 
     size_w_spin_ = new QDoubleSpinBox(form_widget_);
     size_w_spin_->setRange(0.0, 100000.0);
@@ -589,8 +603,8 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* sizew_row = new QHBoxLayout();
     sizew_row->addWidget(size_w_spin_);
     sizew_row->addWidget(aspect_btn_);
-    form->addRow(tr("Size W:"), sizew_row);
-    form->addRow(tr("Size H:"), size_h_spin_);
+    form->addRow(make_field_label(ToolIcon::Expand, tr("Size W:"), form_widget_), sizew_row);
+    form->addRow(make_field_label(ToolIcon::Expand, tr("Size H:"), form_widget_), size_h_spin_);
 
     rot_spin_ = new QDoubleSpinBox(form_widget_);
     rot_spin_->setRange(0.0, 360.0);
@@ -604,7 +618,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* rot_row = new QHBoxLayout();
     rot_row->addWidget(rot_slider_);
     rot_row->addWidget(rot_spin_);
-    form->addRow(tr("Rotation:"), rot_row);
+    form->addRow(make_field_label(ToolIcon::RotateArrow, tr("Rotation:"), form_widget_), rot_row);
 
     section("Quick actions");
     auto* actions_row = new QHBoxLayout();

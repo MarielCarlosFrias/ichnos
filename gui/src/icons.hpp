@@ -51,6 +51,20 @@ enum class ToolIcon : std::uint8_t {
     Zoom,
     Freehand,
     Polygon,
+    Tag,
+    Bucket,
+    StrokePen,
+    Ruler,
+    Droplet,
+    Crosshair,
+    Expand,
+    RotateArrow,
+    Palette,
+    Wave,
+    BlurDots,
+    Speckle,
+    Contrast,
+    Columns,
 };
 
 /// Renders a crisp, theme-aware vector tool icon using QPainter (no system icon theme).

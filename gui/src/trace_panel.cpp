@@ -17,10 +17,25 @@
 #include "ichnos/trace/analyze.hpp"
 #include "ichnos/trace/quality.hpp"
 #include "ichnos/svg/svg_io.hpp"
+#include "icons.hpp"
 
 namespace ichnos::gui {
 
 namespace {
+
+// Form label with a small leading glyph, so each row scans by icon + word.
+[[nodiscard]] QWidget* make_field_label(ToolIcon icon, const QString& text, QWidget* parent) {
+    auto* w = new QWidget(parent);
+    auto* lay = new QHBoxLayout(w);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(5);
+    auto* ic = new QLabel(w);
+    ic->setPixmap(make_tool_icon(icon, QColor("#9CA3AF"), 16).pixmap(16, 16));
+    lay->addWidget(ic);
+    lay->addWidget(new QLabel(text, w));
+    lay->addStretch();
+    return w;
+}
 
 [[nodiscard]] QImage buffer_to_qimage(const trace::ImageBuffer& buf) {
     QImage img(static_cast<int>(buf.width()), static_cast<int>(buf.height()),
@@ -230,7 +245,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
                                "Monochrome: a single-color silhouette with a B/W cutoff. "
                                "Pixel Art: crisp merged blocks for sprites. "
                                "Centerline: single-stroke paths for line drawings."));
-    form->addRow(tr("Mode:"), mode_combo_);
+    form->addRow(make_field_label(ToolIcon::Palette, tr("Mode:"), this), mode_combo_);
 
     preset_combo_ = new QComboBox(this);
     preset_combo_->addItem(tr("Logo"), static_cast<int>(trace::TracePreset::Logo));
@@ -239,7 +254,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     preset_combo_->addItem(tr("Sketch"), static_cast<int>(trace::TracePreset::Sketch));
     preset_combo_->setToolTip(tr("Starting bundle tuned per image type (tolerances, speck removal). "
                                  "Changing the preset resets the sliders below."));
-    form->addRow(tr("Preset:"), preset_combo_);
+    form->addRow(make_field_label(ToolIcon::Sliders, tr("Preset:"), this), preset_combo_);
 
     auto_colors_cb_ = new QCheckBox(tr("Auto-detect colors"), this);
     auto_colors_cb_->setToolTip(tr("Count the image's colors automatically instead of using the "
@@ -262,7 +277,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     colors_row->addWidget(colors_val_);
     colors_slider_->setToolTip(tr("Maximum number of flat colors in the output. Fewer colors = "
                                   "simpler SVG, more merging of similar shades."));
-    form->addRow(tr("Colors:"), colors_row);
+    form->addRow(make_field_label(ToolIcon::Palette, tr("Colors:"), this), colors_row);
 
     auto* detail_row = new QHBoxLayout();
     detail_slider_ = new QSlider(Qt::Horizontal, this);
@@ -273,7 +288,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     detail_row->addWidget(detail_val_);
     detail_slider_->setToolTip(tr("How far contours may deviate from the original (px). "
                                   "Lower = more faithful, more nodes; higher = smoother and leaner."));
-    form->addRow(tr("Smoothness:"), detail_row);
+    form->addRow(make_field_label(ToolIcon::Wave, tr("Smoothness:"), this), detail_row);
 
     auto* denoise_row = new QHBoxLayout();
     denoise_slider_ = new QSlider(Qt::Horizontal, this);
@@ -283,7 +298,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     denoise_row->addWidget(denoise_slider_);
     denoise_row->addWidget(denoise_val_);
     denoise_slider_->setToolTip(tr("Pre-blur to calm noise/JPEG artifacts before tracing. 0% = off."));
-    form->addRow(tr("Denoise:"), denoise_row);
+    form->addRow(make_field_label(ToolIcon::BlurDots, tr("Denoise:"), this), denoise_row);
 
     auto* speckle_row = new QHBoxLayout();
     speckle_slider_ = new QSlider(Qt::Horizontal, this);
@@ -294,7 +309,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     speckle_row->addWidget(speckle_val_);
     speckle_slider_->setToolTip(tr("Remove contour specks smaller than this area (px). "
                                    "Higher cleans dirt but may erase fine details."));
-    form->addRow(tr("Despeckle:"), speckle_row);
+    form->addRow(make_field_label(ToolIcon::Speckle, tr("Despeckle:"), this), speckle_row);
 
     auto_thresh_cb_ = new QCheckBox(tr("Auto threshold (Otsu)"), this);
     auto_thresh_cb_->setToolTip(tr("Choose the black/white cutoff automatically (Otsu's method). "
@@ -307,7 +322,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     thresh_slider_->setValue(128);
     thresh_slider_->setToolTip(tr("Manual luminance cutoff, 0 (all white) to 255 (all black). "
                                   "Only used when Auto threshold is off."));
-    form->addRow(tr("Threshold:"), thresh_slider_);
+    form->addRow(make_field_label(ToolIcon::Contrast, tr("Threshold:"), this), thresh_slider_);
 
     invert_cb_ = new QCheckBox(tr("Invert B&W mask"), this);
     invert_cb_->setToolTip(tr("Swap foreground and background for the B&W modes."));

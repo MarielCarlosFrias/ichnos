@@ -256,6 +256,7 @@ void MainWindow::setup_ui() {
     right_dock->setMinimumWidth(std::max(tokens_.panel_width, 340));
     right_tabs_ = new QTabWidget(right_dock);
     right_tabs_->setElideMode(Qt::ElideRight);
+    right_tabs_->setIconSize(QSize(18, 18));
 
     layers_panel_ = new LayersPanel(right_tabs_);
     props_panel_ = new PropertiesPanel(right_tabs_);

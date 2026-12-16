@@ -345,6 +345,126 @@ QIcon make_tool_icon(ToolIcon icon, const QColor& stroke_color, int size) {
             p.drawPath(path);
             break;
         }
+        case ToolIcon::Tag: {
+            p.drawRoundedRect(QRectF(m + 2.0, m + 3.0, w * 0.62, w * 0.62), 2.0, 2.0);
+            p.drawLine(QPointF(m + w * 0.64, m + 3.0), QPointF(s - m - 1.0, s * 0.42));
+            p.drawLine(QPointF(s - m - 1.0, s * 0.42), QPointF(s - m - 1.0, s * 0.62));
+            p.drawLine(QPointF(s - m - 1.0, s * 0.62), QPointF(m + w * 0.64, s - m - 3.0));
+            p.setBrush(stroke_color);
+            p.drawEllipse(QPointF(m + w * 0.3, m + w * 0.3), 2.0, 2.0);
+            break;
+        }
+        case ToolIcon::Bucket: {
+            QPainterPath path;
+            path.moveTo(m + 3.0, s * 0.42);
+            path.lineTo(s - m - 3.0, s * 0.42);
+            path.lineTo(s * 0.62, s - m - 1.0);
+            path.lineTo(s * 0.42, s - m - 1.0);
+            path.closeSubpath();
+            p.drawPath(path);
+            p.drawLine(QPointF(m + 2.0, s * 0.42), QPointF(s * 0.32, s * 0.24));
+            p.drawLine(QPointF(s * 0.32, s * 0.24), QPointF(s * 0.48, s * 0.3));
+            p.setBrush(stroke_color);
+            p.drawEllipse(QPointF(s * 0.72, s * 0.72), 2.5, 3.5);
+            break;
+        }
+        case ToolIcon::StrokePen: {
+            p.drawLine(QPointF(m + 2.0, s - m - 2.0), QPointF(s * 0.62, s * 0.38));
+            p.drawLine(QPointF(s * 0.62, s * 0.38), QPointF(s * 0.72, s * 0.28));
+            p.drawLine(QPointF(s * 0.72, s * 0.28), QPointF(s - m - 1.0, m + 3.0));
+            p.drawLine(QPointF(s - m - 1.0, m + 3.0), QPointF(s * 0.58, s - m - 3.0));
+            p.drawLine(QPointF(s * 0.58, s - m - 3.0), QPointF(m + 2.0, s - m - 2.0));
+            break;
+        }
+        case ToolIcon::Ruler: {
+            p.drawRoundedRect(QRectF(m, s * 0.42, w, w * 0.28), 2.0, 2.0);
+            for (int i = 0; i < 4; ++i) {
+                const double x = m + w * (0.2 + 0.2 * i);
+                p.drawLine(QPointF(x, s * 0.42), QPointF(x, s * 0.42 + w * (i % 2 == 0 ? 0.16 : 0.1)));
+            }
+            break;
+        }
+        case ToolIcon::Droplet: {
+            QPainterPath path;
+            path.moveTo(s * 0.5, m + 1.0);
+            path.cubicTo(s * 0.66, s * 0.42, s * 0.74, s * 0.58, s * 0.74, s * 0.68);
+            path.cubicTo(s * 0.74, s * 0.84, s * 0.62, s - m - 1.0, s * 0.5, s - m - 1.0);
+            path.cubicTo(s * 0.38, s - m - 1.0, s * 0.26, s * 0.84, s * 0.26, s * 0.68);
+            path.cubicTo(s * 0.26, s * 0.58, s * 0.34, s * 0.42, s * 0.5, m + 1.0);
+            p.drawPath(path);
+            break;
+        }
+        case ToolIcon::Crosshair: {
+            p.drawEllipse(QPointF(s * 0.5, s * 0.5), w * 0.28, w * 0.28);
+            p.drawLine(QPointF(s * 0.5, m), QPointF(s * 0.5, s * 0.34));
+            p.drawLine(QPointF(s * 0.5, s * 0.66), QPointF(s * 0.5, s - m));
+            p.drawLine(QPointF(m, s * 0.5), QPointF(s * 0.34, s * 0.5));
+            p.drawLine(QPointF(s * 0.66, s * 0.5), QPointF(s - m, s * 0.5));
+            break;
+        }
+        case ToolIcon::Expand: {
+            p.drawLine(QPointF(m + 2.0, s * 0.42), QPointF(s - m - 2.0, s * 0.42));
+            p.drawLine(QPointF(s - m - 6.0, s * 0.3), QPointF(s - m - 2.0, s * 0.42));
+            p.drawLine(QPointF(s - m - 6.0, s * 0.54), QPointF(s - m - 2.0, s * 0.42));
+            p.drawLine(QPointF(m + 6.0, s * 0.3), QPointF(m + 2.0, s * 0.42));
+            p.drawLine(QPointF(m + 6.0, s * 0.54), QPointF(m + 2.0, s * 0.42));
+            p.drawLine(QPointF(s * 0.42, m + 2.0), QPointF(s * 0.42, s - m - 2.0));
+            p.drawLine(QPointF(s - m - 2.0, s * 0.42), QPointF(s - m - 2.0, s * 0.42));
+            break;
+        }
+        case ToolIcon::RotateArrow: {
+            p.drawArc(QRectF(m + 2.0, m + 2.0, w - 4.0, w - 4.0), 40 * 16, 290 * 16);
+            p.drawLine(QPointF(s - m - 2.0, m + 2.0), QPointF(s - m - 8.0, m + 2.0));
+            p.drawLine(QPointF(s - m - 2.0, m + 2.0), QPointF(s - m - 2.0, m + 8.0));
+            break;
+        }
+        case ToolIcon::Palette: {
+            p.drawEllipse(QPointF(s * 0.5, s * 0.5), w * 0.42, w * 0.36);
+            p.setBrush(stroke_color);
+            p.drawEllipse(QPointF(s * 0.36, s * 0.38), 2.2, 2.2);
+            p.drawEllipse(QPointF(s * 0.52, s * 0.32), 2.2, 2.2);
+            p.drawEllipse(QPointF(s * 0.64, s * 0.44), 2.2, 2.2);
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(QPointF(s * 0.46, s * 0.62), 3.0, 3.0);
+            break;
+        }
+        case ToolIcon::Wave: {
+            QPainterPath path;
+            path.moveTo(m, s * 0.55);
+            path.cubicTo(m + w * 0.25, s * 0.3, m + w * 0.45, s * 0.8, m + w * 0.62, s * 0.5);
+            path.cubicTo(m + w * 0.75, s * 0.3, m + w * 0.85, s * 0.45, s - m, s * 0.5);
+            p.drawPath(path);
+            break;
+        }
+        case ToolIcon::BlurDots: {
+            const double pts[5][2] = {{0.3, 0.4}, {0.5, 0.32}, {0.7, 0.42}, {0.4, 0.6}, {0.62, 0.62}};
+            p.setBrush(stroke_color);
+            for (const auto& pt : pts) {
+                p.drawEllipse(QPointF(s * pt[0], s * pt[1]), 2.4, 2.4);
+            }
+            break;
+        }
+        case ToolIcon::Speckle: {
+            p.setBrush(stroke_color);
+            p.drawEllipse(QPointF(s * 0.34, s * 0.36), 3.2, 3.2);
+            p.drawEllipse(QPointF(s * 0.62, s * 0.3), 2.2, 2.2);
+            p.drawEllipse(QPointF(s * 0.5, s * 0.58), 2.6, 2.6);
+            p.drawEllipse(QPointF(s * 0.72, s * 0.66), 1.8, 1.8);
+            p.drawEllipse(QPointF(s * 0.3, s * 0.72), 1.8, 1.8);
+            break;
+        }
+        case ToolIcon::Contrast: {
+            p.drawEllipse(QPointF(s * 0.5, s * 0.5), w * 0.34, w * 0.34);
+            p.setBrush(stroke_color);
+            p.drawPie(QRectF(s * 0.5 - w * 0.34, s * 0.5 - w * 0.34, w * 0.68, w * 0.68), 90 * 16, 180 * 16);
+            break;
+        }
+        case ToolIcon::Columns: {
+            p.drawRect(QRectF(m + 1.0, m + 2.0, w * 0.42, s - 2.0 * m - 4.0));
+            p.setBrush(stroke_color);
+            p.drawRect(QRectF(s * 0.56, m + 2.0, w * 0.42, s - 2.0 * m - 4.0));
+            break;
+        }
         case ToolIcon::Text: {
             p.drawLine(QPointF(m + 1.0, m + 2.0), QPointF(s - m - 1.0, m + 2.0));
             p.drawLine(QPointF(s * 0.5, m + 2.0), QPointF(s * 0.5, s - m));
