@@ -155,17 +155,58 @@ struct MaxErrorResult {
     std::size_t split_point{0};
 };
 
+[[nodiscard]] double distance_point_segment(Vec2 p, Vec2 a, Vec2 b) noexcept {
+    const Vec2 ab = b - a;
+    const double len_sq = dot(ab, ab);
+    if (len_sq <= 1e-12) {
+        return distance(p, a);
+    }
+    const double t = std::clamp(dot(p - a, ab) / len_sq, 0.0, 1.0);
+    return distance(p, a + ab * t);
+}
+
 [[nodiscard]] MaxErrorResult compute_max_error(const std::vector<Vec2>& pts, std::size_t first,
                                                std::size_t last, const std::array<Vec2, 4>& bez,
                                                const std::vector<double>& u) noexcept {
     MaxErrorResult res;
     res.split_point = (last - first + 1) / 2 + first;
+    // Sample points -> curve at their parameter.
     for (std::size_t i = first + 1; i < last; ++i) {
         const Vec2 p = eval_cubic(bez, u[i - first]);
         const double d_sq = distance_sq(p, pts[i]);
         if (d_sq >= res.max_err_sq) {
             res.max_err_sq = d_sq;
             res.split_point = i;
+        }
+    }
+    // Curve -> input polyline. Checking only the input points against the
+    // curve at their own parameters misses excursions BETWEEN samples: a
+    // cubic can interpolate every input vertex and still bow far outside the
+    // polyline in the gaps (observed: 3.6 px sideways bulge on a 4 px stroke
+    // ring, passing the point-only check because the bulge sat between two
+    // staircase vertices). Sample the cubic and measure against the actual
+    // polyline segments.
+    constexpr int kSamples = 32;
+    for (int s = 1; s < kSamples; ++s) {
+        const double t = static_cast<double>(s) / static_cast<double>(kSamples);
+        const Vec2 p = eval_cubic(bez, t);
+        double best_sq = std::numeric_limits<double>::infinity();
+        std::size_t nearest = first + 1;
+        for (std::size_t i = first + 1; i < last; ++i) {
+            const double d_sq = distance_sq(p, pts[i]);
+            if (d_sq < best_sq) {
+                best_sq = d_sq;
+                nearest = i;
+            }
+        }
+        double seg_best = best_sq;
+        for (std::size_t i = first; i < last; ++i) {
+            const double d = distance_point_segment(p, pts[i], pts[i + 1]);
+            seg_best = std::min(seg_best, d * d);
+        }
+        if (seg_best >= res.max_err_sq) {
+            res.max_err_sq = seg_best;
+            res.split_point = nearest;
         }
     }
     return res;

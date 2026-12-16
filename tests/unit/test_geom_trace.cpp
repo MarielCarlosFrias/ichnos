@@ -1,12 +1,16 @@
 #include "ichnos/geom/geom.hpp"
 #include "ichnos/geom/primitive_fit.hpp"
+#include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/image.hpp"
+#include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 #include "test_framework.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 #include <vector>
 
@@ -678,4 +682,157 @@ TEST_CASE("Closed circle fit has no self-intersection across budgets") {
         REQUIRE(path.has_value());
         CHECK(!path_self_intersects(*path));
     }
+}
+
+TEST_CASE("Sprite preset combined with color mode keeps sane fit tolerances") {
+    // The Sprite preset belongs to PixelArt, but the mode combo (GUI) and CLI
+    // allow pairing it with Color mode. It must not leak degenerate zero fit
+    // tolerances into that combination: budget 0 made every fit fall through
+    // to the fallback ladder and produced wild curves (Hausdorff ~38 px).
+    constexpr std::uint32_t W = 160;
+    constexpr std::uint32_t H = 120;
+    auto img_res = ImageBuffer::create(W, H, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    constexpr double cx = 80.0;
+    constexpr double cy = 60.0;
+    constexpr double rx = 60.0;
+    constexpr double ry = 40.0;
+    std::uint32_t state = 24680U;
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            const double nx = (static_cast<double>(x) - cx) / rx;
+            const double ny = (static_cast<double>(y) - cy) / ry;
+            const double d = nx * nx + ny * ny;
+            if (d > 1.25) {
+                continue;
+            }
+            if (std::abs(d - 1.0) < 0.25) {
+                // JPEG-like gray fringe straddling mid-luminance.
+                state = state * 1664525U + 1013904223U;
+                const uint8_t l = static_cast<uint8_t>(
+                    100.0 + (static_cast<double>((state >> 16U) & 0xFFU) / 255.0) * 60.0);
+                img.set_pixel(x, y, Color{l, l, l, 255});
+            } else if (d < 1.0) {
+                img.set_pixel(x, y, Color{20, 20, 20, 255});
+            }
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Sprite);
+    opts.mode = TraceMode::Color;
+    opts.auto_colors = false;
+    opts.max_colors = 8;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    auto ren_res = ichnos::render::render_document(traced->document, 0, 0, Color::white());
+    REQUIRE(ren_res.has_value());
+    const auto quality = evaluate_quality(img, *ren_res);
+    CHECK(quality.iou >= 0.8);
+    // Degenerate zero tolerances over-segment every loop instead of
+    // simplifying: measured 807 nodes with the preset fix vs 1462 with the
+    // zeroed tolerances leaking in.
+    CHECK(traced->stats.node_count <= 1200);
+}
+
+TEST_CASE("Traced thin ring keeps every curve within budget of the contour") {
+    // Thin stadium outline (outer ellipse filled, inner ellipse punched out),
+    // the geometry class of the USB-icon hole whose fit produced sideways
+    // bulges: a run spanning edge plus tight cap let a cubic interpolate the
+    // contour vertices while bowing ~3 px outside the polyline between them,
+    // and the fallback ranking compared early-exit lower bounds. With the
+    // curve-to-polyline error metric and exact fallback deviation this stays
+    // inside the Logo preset budget (1.2 px) plus quantisation slack.
+    constexpr std::uint32_t W = 240;
+    constexpr std::uint32_t H = 120;
+    constexpr double cx = 120.0;
+    constexpr double cy = 60.0;
+    constexpr double rx = 80.0;
+    constexpr double ry = 15.0;
+    constexpr double thickness = 4.0;
+
+    auto img_res = ImageBuffer::create(W, H, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            const double nx = (static_cast<double>(x) - cx) / rx;
+            const double ny = (static_cast<double>(y) - cy) / ry;
+            if (nx * nx + ny * ny > 1.0) {
+                continue;
+            }
+            const double ix = (static_cast<double>(x) - cx) / (rx - thickness);
+            const double iy = (static_cast<double>(y) - cy) / (ry - thickness);
+            img.set_pixel(x, y, ix * ix + iy * iy <= 1.0 ? Color::white()
+                                                         : Color{20, 20, 20, 255});
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    auto ren_res = ichnos::render::render_document(traced->document, 0, 0, Color::white());
+    REQUIRE(ren_res.has_value());
+    REQUIRE(ren_res->width() == W);
+    REQUIRE(ren_res->height() == H);
+
+    // Boundary pixels of the original silhouette.
+    std::vector<Point> boundary;
+    const auto is_dark = [&img](std::uint32_t x, std::uint32_t y) {
+        const auto c = img.pixel(x, y);
+        return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255.0 < 0.5;
+    };
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            if (!is_dark(x, y)) {
+                continue;
+            }
+            const bool edge = (x == 0 || !is_dark(x - 1, y)) ||
+                              (x + 1 >= W || !is_dark(x + 1, y)) ||
+                              (y == 0 || !is_dark(x, y - 1)) ||
+                              (y + 1 >= H || !is_dark(x, y + 1));
+            if (edge) {
+                boundary.push_back({static_cast<double>(x), static_cast<double>(y)});
+            }
+        }
+    }
+    REQUIRE(boundary.size() > 100);
+
+    // Every cubic of the traced document must stay close to that boundary
+    // between samples, not just at the contour vertices. Pre-fix this ring
+    // bulged 3.16 px; post-fix it measures ~1.44 px.
+    const auto dist_to_boundary = [&boundary](Point p) {
+        double best = 1e18;
+        for (const Point& b : boundary) {
+            const double dx = p.x - b.x;
+            const double dy = p.y - b.y;
+            best = std::min(best, dx * dx + dy * dy);
+        }
+        return std::sqrt(best);
+    };
+    double worst = 0.0;
+    for (const auto& path : all_document_paths(traced->document)) {
+        Point cur{0.0, 0.0};
+        for (const auto& seg : path.segments()) {
+            if (seg.command == PathCommand::MoveTo) {
+                cur = seg.p1;
+            } else if (seg.command == PathCommand::LineTo) {
+                cur = seg.p1;
+            } else if (seg.command == PathCommand::CubicTo) {
+                for (int i = 0; i <= 32; ++i) {
+                    const double t = i / 32.0;
+                    const double u = 1.0 - t;
+                    const Point q{u * u * u * cur.x + 3.0 * u * u * t * seg.p1.x +
+                                      3.0 * u * t * t * seg.p2.x + t * t * t * seg.p3.x,
+                                  u * u * u * cur.y + 3.0 * u * u * t * seg.p1.y +
+                                      3.0 * u * t * t * seg.p2.y + t * t * t * seg.p3.y};
+                    worst = std::max(worst, dist_to_boundary(q));
+                }
+                cur = seg.p3;
+            }
+        }
+    }
+    REQUIRE(worst > 0.0);
+    CHECK(worst <= 2.0);
 }

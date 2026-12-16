@@ -544,13 +544,23 @@ namespace {
             }
             continue;
         }
-        if (!found_qualified && (!have_fallback || deviation < best_deviation)) {
-            // Fallback: the most faithful candidate when none qualifies, so a
-            // hard loop is approximated instead of silently dropped.
-            best = std::move(*bez_res);
-            best_nodes = nodes;
-            best_deviation = deviation;
-            have_fallback = true;
+        if (!found_qualified) {
+            // The budget-bounded call above early-exits at the first sample
+            // over budget, so its return value is only a lower bound on the
+            // real deviation. Ranking fallback candidates by that lower bound
+            // picks the curve that blows up LAST, not the most faithful one
+            // (observed: a clean stadium ring emitted with a cubic bulging 3.6
+            // px sideways because it first exceeded the budget with 1.26).
+            // Measure the exact deviation before comparing fallbacks.
+            const double full_deviation = path_deviation(*bez_res, ring);
+            if (!have_fallback || full_deviation < best_deviation) {
+                // Fallback: the most faithful candidate when none qualifies, so a
+                // hard loop is approximated instead of silently dropped.
+                best = std::move(*bez_res);
+                best_nodes = nodes;
+                best_deviation = full_deviation;
+                have_fallback = true;
+            }
         }
     }
     if (best_nodes == 0) {
@@ -1868,10 +1878,12 @@ TraceOptions TraceOptions::from_preset(TracePreset preset) noexcept {
             opts.discard_background = true;
             break;
         case TracePreset::Sprite:
+            // Pixel art emits crisp merged rectangles and never consults
+            // rdp_epsilon / bezier_max_error, so the preset must not zero them:
+            // doing so poisoned every other mode when the user switched the mode
+            // combo away from PixelArt (budget 0.05 → fallback fits everywhere).
             opts.mode = TraceMode::PixelArt;
             opts.min_speckle_area = 0;
-            opts.rdp_epsilon = 0.0;
-            opts.bezier_max_error = 0.0;
             break;
         case TracePreset::Sketch:
             opts.min_speckle_area = 8;
