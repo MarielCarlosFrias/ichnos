@@ -520,3 +520,114 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     return ichnos::test::run_all();
 }
+
+TEST_CASE("Vectorize toggles: separate shapes and fit page") {
+    MainWindow win;
+    win.new_document();
+    win.resize(1000, 760);
+    win.show();
+    QCoreApplication::processEvents();
+    auto* panel = win.trace_panel();
+    REQUIRE(panel != nullptr);
+
+    QCheckBox* separate_cb = nullptr;
+    QCheckBox* fit_page_cb = nullptr;
+    for (QCheckBox* cb : panel->findChildren<QCheckBox*>()) {
+        if (cb->text() == QStringLiteral("Separate shapes into objects")) {
+            separate_cb = cb;
+        } else if (cb->text() == QStringLiteral("Fit page to content")) {
+            fit_page_cb = cb;
+        }
+    }
+    REQUIRE(separate_cb != nullptr);
+    REQUIRE(fit_page_cb != nullptr);
+    CHECK(separate_cb->isChecked());
+    CHECK(!fit_page_cb->isChecked());
+
+    const auto combos = panel->findChildren<QComboBox*>();
+    REQUIRE(!combos.isEmpty());
+    combos.first()->setCurrentIndex(2);  // Pixel Art
+    QCoreApplication::processEvents();
+    CHECK(!separate_cb->isEnabled());
+    CHECK(!fit_page_cb->isEnabled());
+    combos.first()->setCurrentIndex(0);  // Color
+    QCoreApplication::processEvents();
+    CHECK(separate_cb->isEnabled());
+    CHECK(fit_page_cb->isEnabled());
+
+    // Mono sheet with two separated blobs: apply yields two movable objects.
+    auto img_res = ImageBuffer::create(160, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    const auto paint = [&img](int x0, int y0) {
+        for (int x = x0; x < x0 + 30; ++x) {
+            for (int y = y0; y < y0 + 30; ++y) {
+                img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                              Color::black());
+            }
+        }
+    };
+    paint(20, 20);
+    paint(90, 20);
+    panel->set_source_image(std::move(img));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!panel->latest_document().has_value() &&
+           std::chrono::steady_clock::now() < deadline) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(panel->latest_document().has_value());
+
+    // analyze_image classifies blocky synthetic art as PixelArt and overrides
+    // the mode; force Monochrome back and wait for the retrace.
+    combos.first()->setCurrentIndex(1);
+    QCoreApplication::processEvents();
+    const auto idle_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (panel->is_running() && std::chrono::steady_clock::now() < idle_deadline) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (int i = 0; i < 20; ++i) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    auto* apply_btn = panel->findChild<QPushButton*>("primaryButton");
+    REQUIRE(apply_btn != nullptr);
+    apply_btn->click();
+    QCoreApplication::processEvents();
+
+    const auto* root = win.document().find_object(win.document().root_id());
+    REQUIRE(root != nullptr);
+    const auto& children = std::get<GroupGeometry>(root->geometry).children;
+    REQUIRE(children.size() == 2);
+    const ObjectId moved = children[0];
+    const ObjectId fixed = children[1];
+
+    auto* canvas = win.canvas();
+    REQUIRE(canvas != nullptr);
+    canvas->set_tool(ToolMode::Select);
+    canvas->set_selected_id(moved);
+    const Rect bounds = win.document().object_bounds(moved);
+    const auto scr = [canvas](double x, double y) {
+        return canvas->doc_to_screen({x, y});
+    };
+    const auto send_mouse = [canvas](QEvent::Type type, QPointF pos, Qt::MouseButtons buttons) {
+        QMouseEvent ev(type, pos, pos, Qt::LeftButton, buttons, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &ev);
+    };
+    const QPointF center = scr(bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0);
+    const double zoom = canvas->zoom();
+    send_mouse(QEvent::MouseButtonPress, center, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    send_mouse(QEvent::MouseMove, center + QPointF(6.0 * zoom, 0.0), Qt::LeftButton);
+    send_mouse(QEvent::MouseButtonRelease, center + QPointF(6.0 * zoom, 0.0), Qt::NoButton);
+    QCoreApplication::processEvents();
+
+    const auto* moved_obj = win.document().find_object(moved);
+    const auto* fixed_obj = win.document().find_object(fixed);
+    REQUIRE(moved_obj != nullptr);
+    REQUIRE(fixed_obj != nullptr);
+    CHECK(ichnos::test::approx_equal(moved_obj->transform.e, 6.0, 1.0));
+    CHECK(ichnos::test::approx_equal(fixed_obj->transform.e, 0.0, 0.01));
+}

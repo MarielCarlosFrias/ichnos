@@ -100,6 +100,8 @@ private:
     QSlider* speckle_slider_{nullptr};
     QLabel* speckle_val_{nullptr};
     QCheckBox* auto_thresh_cb_{nullptr};
+    QCheckBox* separate_shapes_cb_{nullptr};
+    QCheckBox* fit_page_cb_{nullptr};
     QSlider* thresh_slider_{nullptr};
     QCheckBox* invert_cb_{nullptr};
     QCheckBox* scale2x_cb_{nullptr};

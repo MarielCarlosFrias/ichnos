@@ -334,6 +334,18 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
                                "before merging blocks into rectangles."));
     form->addRow(QString(), scale2x_cb_);
 
+    separate_shapes_cb_ = new QCheckBox(tr("Separate shapes into objects"), this);
+    separate_shapes_cb_->setToolTip(tr("Emit one object per connected shape, so each icon or "
+                                       "element can be moved and edited on its own."));
+    separate_shapes_cb_->setChecked(true);
+    form->addRow(QString(), separate_shapes_cb_);
+
+    fit_page_cb_ = new QCheckBox(tr("Fit page to content"), this);
+    fit_page_cb_->setToolTip(tr("Crop the page to the traced shapes' bounding box with a 16 px "
+                                "margin instead of keeping the source image size."));
+    fit_page_cb_->setChecked(false);
+    form->addRow(QString(), fit_page_cb_);
+
     layout->addLayout(form);
 
     progress_bar_ = new QProgressBar(this);
@@ -520,6 +532,12 @@ void TracePanel::update_mode_controls() {
     thresh_slider_->setEnabled(is_bw);
     invert_cb_->setEnabled(is_bw);
     scale2x_cb_->setEnabled(is_sprite);
+
+    // Separation and page crop make sense only for the fill-based modes;
+    // PixelArt emits per-block rectangles and Centerline per-stroke paths.
+    const bool fill_modes = is_color || (mode == trace::TraceMode::Monochrome);
+    separate_shapes_cb_->setEnabled(fill_modes);
+    fit_page_cb_->setEnabled(fill_modes);
 }
 
 void TracePanel::set_source_image(trace::ImageBuffer image) {
@@ -579,6 +597,8 @@ trace::TraceOptions TracePanel::current_options() const noexcept {
     opts.threshold = static_cast<std::uint8_t>(thresh_slider_->value());
     opts.invert = invert_cb_->isChecked();
     opts.pixel_scale2x = scale2x_cb_->isChecked();
+    opts.separate_shapes = separate_shapes_cb_->isChecked();
+    opts.fit_page_to_content = fit_page_cb_->isChecked();
     return opts;
 }
 
