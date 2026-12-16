@@ -123,11 +123,14 @@ componente).
 
 ## Calls do builder (pode ajustar sem me perguntar)
 
-- Heurística de espessura: para o loop externo de um componente,
-  `t ≈ 2·A/P` (área encloses / perímetro); `t < 4.0 px` → componente fino →
-  `rdp_epsilon = min(rdp, 0.25)`, `bezier_max_error = min(bez, 0.4)`.
-  Refinar com teste sintético se o corte em 4 px não bastar para traços de
-  2–3 px.
+- Heurística de espessura: para componente com furo (contorno oco), largura do
+  traço `t = (A_ext − ΣA_furos) / P_ext` (área do anel / perímetro externo);
+  `t < 4.0 px` → componente fino → `rdp_epsilon = min(rdp, 0.25)`,
+  `bezier_max_error = min(bez, 0.4)`. Componente **sem** furo (forma cheia)
+  nunca aperta: mantém as tolerâncias do preset. (A forma `2A/P` foi corrigida
+  nesta revisão: para contornos ocos o loop externo cerca a área cheia do
+  ícone e superestimaria a espessura.) Refinar com teste sintético se o corte
+  em 4 px não bastar para traços de 2–3 px.
 - Margem do page-fit: constante 16 px (ou token do repo se houver).
 - Localização dos nomes: pt-BR ("Forma N"/"Traco N"), coerente com
   "Contorno"/"Preenchimento" existentes.
