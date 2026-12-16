@@ -59,6 +59,14 @@ Illustrator Image Trace).
    compartilhada (`align_complementary_loops`) exige orçamento uniforme entre
    camadas ou um agrupamento por borda compartilhada, que fica como tarefa
    futura própria. Color ganha separação, não tolerância adaptativa.
+   **Ruling (execução, Task 2): implementada e removida.** Evidência CLI na
+   imagem USB do usuário: tolerâncias apertadas (rdp 0.25 / budget 0.4) dão
+   IoU 0.855→0.870 e Hausdorff méd 0.543→0.497, mas Hausdorff MÁXIMO invariante
+   (3.83 px) e 2x nós (500→979): o desvio residual é fringe de AA/JPEG, não
+   tolerância. A mudança custa 2x nós por ~1.5pp de IoU → descarte. O teste
+   "Thin outline contours trace within budget" fica na suíte como pino de
+   regressão de fidelidade em formas finas; `estimated_stroke_thickness` fica
+   reservada à tarefa futura de tolerância por borda no Color.
 7. CLI e MCP expõem as duas opções novas (flags/params opcionais, defaults
    iguais aos do core).
 

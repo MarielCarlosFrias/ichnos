@@ -21,7 +21,9 @@ struct LoopComponent {
 
 /// Stroke width of a hollow component: ring area over outer perimeter.
 /// Components without holes are filled shapes and report infinity (never
-/// "thin").
+/// "thin"). Reserved for the deferred per-boundary Color tolerance work;
+/// monochrome adaptive tolerance was ruled out by CLI evidence (tighter
+/// tolerances cost 2x nodes for no Hausdorff-max gain).
 [[nodiscard]] double estimated_stroke_thickness(const LoopComponent& comp);
 
 /// Orders components for reading: rows top-to-bottom (band = 0.6 * median

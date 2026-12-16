@@ -3,6 +3,7 @@
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/image.hpp"
+#include "ichnos/trace/components.hpp"
 #include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
 #include "test_framework.hpp"
@@ -963,4 +964,131 @@ TEST_CASE("Reading order names components top-to-bottom, left-to-right") {
         REQUIRE(obj != nullptr);
         CHECK(obj->name == expected[i]);
     }
+}
+
+TEST_CASE("Thin outline contours trace within budget") {
+    // 3 px rectangular outline with a 3 px notch bump: the preset's rdp 0.75
+    // erases the bump before fitting, so the traced silhouette misses it by
+    // ~3 px; thin components need tighter tolerances to keep small features.
+    constexpr std::uint32_t W = 200;
+    constexpr std::uint32_t H = 120;
+    auto img_res = ImageBuffer::create(W, H, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    const auto paint = [&img](int x0, int x1, int y0, int y1) {
+        for (int x = x0; x < x1; ++x) {
+            for (int y = y0; y < y1; ++y) {
+                img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                              Color{20, 20, 20, 255});
+            }
+        }
+    };
+    paint(60, 140, 40, 80);   // outer
+    for (int x = 63; x < 137; ++x) {
+        for (int y = 43; y < 77; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::white());
+        }
+    }
+    paint(96, 101, 37, 40);   // 3 px bump sticking out of the top edge
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    auto ren_res = ichnos::render::render_document(traced->document, 0, 0, Color::white());
+    REQUIRE(ren_res.has_value());
+
+    std::vector<Point> boundary;
+    const auto is_dark = [&img](std::uint32_t x, std::uint32_t y) {
+        const auto c = img.pixel(x, y);
+        return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255.0 < 0.5;
+    };
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            if (!is_dark(x, y)) {
+                continue;
+            }
+            const bool edge = (x == 0 || !is_dark(x - 1, y)) ||
+                              (x + 1 >= W || !is_dark(x + 1, y)) ||
+                              (y == 0 || !is_dark(x, y - 1)) ||
+                              (y + 1 >= H || !is_dark(x, y + 1));
+            if (edge) {
+                boundary.push_back({static_cast<double>(x), static_cast<double>(y)});
+            }
+        }
+    }
+    REQUIRE(boundary.size() > 100);
+
+    const auto dist_to_boundary = [&boundary](Point p) {
+        double best = 1e18;
+        for (const Point& b : boundary) {
+            const double dx = p.x - b.x;
+            const double dy = p.y - b.y;
+            best = std::min(best, dx * dx + dy * dy);
+        }
+        return std::sqrt(best);
+    };
+    double worst = 0.0;
+    for (const auto& path : all_document_paths(traced->document)) {
+        Point cur{0.0, 0.0};
+        for (const auto& seg : path.segments()) {
+            if (seg.command == PathCommand::MoveTo) {
+                cur = seg.p1;
+            } else if (seg.command == PathCommand::LineTo) {
+                for (int i = 0; i <= 8; ++i) {
+                    const double t = i / 8.0;
+                    const Point q{cur.x + (seg.p1.x - cur.x) * t,
+                                  cur.y + (seg.p1.y - cur.y) * t};
+                    worst = std::max(worst, dist_to_boundary(q));
+                }
+                cur = seg.p1;
+            } else if (seg.command == PathCommand::CubicTo) {
+                for (int i = 0; i <= 32; ++i) {
+                    const double t = i / 32.0;
+                    const double u = 1.0 - t;
+                    const Point q{u * u * u * cur.x + 3.0 * u * u * t * seg.p1.x +
+                                      3.0 * u * t * t * seg.p2.x + t * t * t * seg.p3.x,
+                                  u * u * u * cur.y + 3.0 * u * u * t * seg.p1.y +
+                                      3.0 * u * t * t * seg.p2.y + t * t * t * seg.p3.y};
+                    worst = std::max(worst, dist_to_boundary(q));
+                }
+                cur = seg.p3;
+            }
+        }
+    }
+    REQUIRE(worst > 0.0);
+    std::printf("[test] thin-outline worst = %.3f nodes = %zu\n", worst,
+                traced->stats.node_count);
+    CHECK(worst <= 2.0);
+    CHECK(traced->stats.node_count < 200);
+}
+
+TEST_CASE("loop components group holes under their outer loop") {
+    const std::vector<std::vector<Point>> loops = {
+        {{0.0, 0.0}, {40.0, 0.0}, {40.0, 40.0}, {0.0, 40.0}},
+        {{10.0, 10.0}, {20.0, 10.0}, {20.0, 20.0}, {10.0, 20.0}},
+        {{60.0, 0.0}, {80.0, 0.0}, {80.0, 20.0}, {60.0, 20.0}},
+    };
+    const auto comps = split_loops_into_components(loops);
+    REQUIRE(comps.size() == 2);
+    CHECK(comps[0].loops.size() == 2);  // outer + its hole
+    CHECK(comps[1].loops.size() == 1);  // isolated square
+    CHECK(ichnos::test::approx_equal(comps[0].bounds.width, 40.0, 1e-9));
+    CHECK(ichnos::test::approx_equal(estimated_stroke_thickness(comps[0]),
+                                      (1600.0 - 100.0) / 160.0, 1e-6));
+    CHECK(std::isinf(estimated_stroke_thickness(comps[1])));
+}
+
+TEST_CASE("reading order sorts rows top-to-bottom then left-to-right") {
+    std::vector<LoopComponent> comps(3);
+    comps[0].bounds = Rect{60.0, 60.0, 20.0, 20.0};  // bottom-right
+    comps[1].bounds = Rect{60.0, 0.0, 20.0, 20.0};   // top-right
+    comps[2].bounds = Rect{0.0, 0.0, 20.0, 20.0};    // top-left
+    const auto sorted = sort_reading_order(std::move(comps));
+    REQUIRE(sorted.size() == 3);
+    CHECK(sorted[0].bounds.x == 0.0);
+    CHECK(sorted[1].bounds.x == 60.0);
+    CHECK(sorted[1].bounds.y == 0.0);
+    CHECK(sorted[2].bounds.y == 60.0);
 }
