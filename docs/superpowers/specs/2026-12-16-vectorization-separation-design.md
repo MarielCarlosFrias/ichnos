@@ -54,6 +54,11 @@ Illustrator Image Trace).
 6. Tolerância adaptativa por componente: componentes finos (traço < ~4 px)
    recebem `rdp_epsilon`/`bezier_max_error` apertados; grossos mantêm os do
    preset. Objetivo: contornos de 2–4 px saem fiéis sem quebrar logos grossos.
+   **Escopo decidido pelo usuário (builder-check r1): Monochrome apenas nesta
+   mudança.** Color mantém as tolerâncias do preset — o invariante de borda
+   compartilhada (`align_complementary_loops`) exige orçamento uniforme entre
+   camadas ou um agrupamento por borda compartilhada, que fica como tarefa
+   futura própria. Color ganha separação, não tolerância adaptativa.
 7. CLI e MCP expõem as duas opções novas (flags/params opcionais, defaults
    iguais aos do core).
 
@@ -129,6 +134,38 @@ componente).
 - Ordenação de leitura: por centro do bbox (linha ≜ ± altura mediana, depois x).
 - Wiring MCP/CLI: params opcionais `separate_shapes`/`fit_page_to_content`
   (CLI `--separate-shapes/--no-separate-shapes`, `--fit-page`), defaults do core.
+
+## Decisões do builder-check (round 1)
+
+Perguntas do revisor que não dependem do usuário; respondidas aqui como calls
+registrados (o usuário vê a lista na entrega):
+
+1. **Escopo da separação: Monochrome + Color.** O checkbox fica **desabilitado**
+   em Centerline e PixelArt (padrão `update_mode_controls()` já existente):
+   PixelArt emite um objeto por bloco (separação é no-op) e Centerline junta
+   polilinhas **abertas** encadeadas, onde contenção/furos não se aplicam e
+   split por conectividade fragmentaria um desenho único em fragmentos (o teste
+   "Centerline skeletonization on thin cross stroke" pina `path_count == 1`).
+   Separação de traços múltiplos em Centerline fica adiada (non-goal).
+2. **Page-fit = recorte por viewBox**, sem reescrever geometria:
+   `width/height = bbox + 2·margem`, `viewBox.min = bbox.min − margem`.
+   Renderer (`render.cpp:314-320`), canvas (`canvas_widget.cpp:434-438`) e
+   writer/parser SVG (`svg_writer.cpp:284-286`) já honram origem de viewBox
+   não-nula; translation de geometria produziria SVG exportado diferente sem
+   benefício.
+3. **Métricas de qualidade sob page-fit: ignoradas** quando o fit mudou as
+   dimensões do documento (MCP `trace_image`, CLI `--report/--metrics`, batch
+   trace) — coerente com o preview GUI que já pula IoU/SSIM em mismatch
+   (`trace_panel.cpp:831`). Comparar contra a source recortada na mesma bbox é
+   mais preciso mas fora do escopo desta mudança.
+4. **Nomes:** componente único mantém o nome legacy ("Contorno"/"Traco", sem
+   numeração) — preserva a saída de logo único e todos os testes pinados;
+   numeração "Forma N"/"Traco N" só quando N > 1. No Color, a numeração
+   **reinicia por pasta** de cor ("Forma 1..k" dentro de cada "Preenchimento").
+5. **Tolerância adaptativa: Monochrome apenas** (resposta do usuário à
+   pergunta de escopo do round 1). Justificativa registrada: invariante de
+   seams no Color; traços finos em Color ficam para tarefa futura com
+   agrupamento por borda compartilhada.
 
 ## O que fica para o builder
 
