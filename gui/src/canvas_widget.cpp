@@ -92,7 +92,7 @@ void CanvasWidget::set_tool(ToolMode tool) {
     switch (tool_) {
         case ToolMode::Select:
             setCursor(Qt::ArrowCursor);
-            emit status_hint(tr("Select: click to select, Shift+Click for 2nd object, drag corners to resize"));
+            emit status_hint(tr("Select: drag to move, corners/edges to resize, top circle to rotate (Shift = 15°)"));
             break;
         case ToolMode::Rect:
             setCursor(Qt::CrossCursor);
@@ -180,6 +180,36 @@ QPointF CanvasWidget::screen_to_doc(QPointF screen) const noexcept {
 
 QPointF CanvasWidget::doc_to_screen(QPointF doc_pt) const noexcept {
     return {doc_pt.x() * zoom_ + pan_.x(), doc_pt.y() * zoom_ + pan_.y()};
+}
+
+std::optional<CanvasWidget::SelectionGeom> CanvasWidget::selection_geometry(core::ObjectId id) const {
+    if (doc_ == nullptr || !id.is_valid() || doc_->find_object(id) == nullptr) {
+        return std::nullopt;
+    }
+    const core::Rect bb = doc_->object_bounds(id);
+    // Expand degenerate bounds to a minimum on-screen size: a vertical line
+    // has zero width and Rect::is_empty() used to suppress its overlay (and
+    // handles) entirely, leaving it unselectable-looking and unmovable.
+    const double min_dim = 14.0 / std::max(zoom_, 1e-6);
+    const double cx = bb.x + bb.width * 0.5;
+    const double cy = bb.y + bb.height * 0.5;
+    const double w = std::max(bb.width, min_dim);
+    const double h = std::max(bb.height, min_dim);
+    const double x = cx - w * 0.5;
+    const double y = cy - h * 0.5;
+    SelectionGeom geom;
+    const QPointF tl = doc_to_screen({x, y});
+    const QPointF br = doc_to_screen({x + w, y + h});
+    geom.rect = QRectF(tl, br).normalized();
+    const double mid_x = (geom.rect.left() + geom.rect.right()) * 0.5;
+    const double mid_y = (geom.rect.top() + geom.rect.bottom()) * 0.5;
+    geom.handles = {geom.rect.topLeft(), QPointF(mid_x, geom.rect.top()),
+                    geom.rect.topRight(), QPointF(geom.rect.right(), mid_y),
+                    geom.rect.bottomRight(), QPointF(mid_x, geom.rect.bottom()),
+                    geom.rect.bottomLeft(), QPointF(geom.rect.left(), mid_y)};
+    geom.rotate_handle = QPointF(mid_x, geom.rect.top() - 26.0);
+    geom.center = {cx, cy};
+    return geom;
 }
 
 QPointF CanvasWidget::maybe_snap(QPointF doc_pt) const noexcept {
@@ -348,37 +378,48 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
     p.setBrush(Qt::NoBrush);
     p.drawRect(artboard);
 
-    // Secondary selection highlight (for Boolean ops)
-    if (secondary_id_.is_valid() && doc_->find_object(secondary_id_) != nullptr) {
-        const core::Rect bb = doc_->object_bounds(secondary_id_);
-        if (!bb.is_empty()) {
-            const QRectF r(doc_to_screen({bb.x, bb.y}), doc_to_screen({bb.right(), bb.bottom()}));
-            p.setPen(QPen(tokens_.success, 1.5, Qt::DotLine));
+    // Hover highlight (Select tool, no drag in progress)
+    if (hover_id_.is_valid() && hover_id_ != selected_id_) {
+        if (const auto geom = selection_geometry(hover_id_)) {
+            p.setPen(QPen(tokens_.accent_hover, 1.25, Qt::DashLine));
             p.setBrush(Qt::NoBrush);
-            p.drawRect(r);
+            p.drawRect(geom->rect);
         }
     }
 
-    // Primary selection overlay
+    // Secondary selection highlight (for Boolean ops)
+    if (secondary_id_.is_valid() && doc_->find_object(secondary_id_) != nullptr) {
+        if (const auto geom = selection_geometry(secondary_id_)) {
+            p.setPen(QPen(tokens_.success, 1.5, Qt::DotLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(geom->rect);
+        }
+    }
+
+    // Primary selection overlay: dashed bounds (always drawn, degenerate
+    // bounds expanded), 8 resize handles, and a rotation handle above the
+    // top-center with its connector.
     if (selected_id_.is_valid() && doc_->find_object(selected_id_) != nullptr) {
-        const core::Rect bb = doc_->object_bounds(selected_id_);
-        if (!bb.is_empty()) {
-            const QPointF tl = doc_to_screen({bb.x, bb.y});
-            const QPointF br = doc_to_screen({bb.right(), bb.bottom()});
-            const QRectF sel_rect(tl, br);
+        if (const auto geom = selection_geometry(selected_id_)) {
             p.setPen(QPen(tokens_.accent_primary, 1.5, Qt::DashLine));
             p.setBrush(Qt::NoBrush);
-            p.drawRect(sel_rect);
+            p.drawRect(geom->rect);
 
-            // 4 interactive corner handles
             p.setPen(QPen(tokens_.accent_primary, 1.5));
             p.setBrush(tokens_.bg_surface);
             const double hs = 4.5;
-            for (const QPointF& corner :
-                 {sel_rect.topLeft(), sel_rect.topRight(), sel_rect.bottomLeft(),
-                  sel_rect.bottomRight()}) {
-                p.drawRect(QRectF(corner.x() - hs, corner.y() - hs, hs * 2.0, hs * 2.0));
+            for (const QPointF& h : geom->handles) {
+                p.drawRect(QRectF(h.x() - hs, h.y() - hs, hs * 2.0, hs * 2.0));
             }
+
+            // Rotation handle: connector + circled dot above top-center.
+            const QPointF top_center(geom->handles[1]);
+            p.setPen(QPen(tokens_.accent_primary, 1.25));
+            p.drawLine(top_center, geom->rotate_handle);
+            p.setBrush(tokens_.accent_primary);
+            p.drawEllipse(geom->rotate_handle, 7.0, 7.0);
+            p.setBrush(tokens_.bg_surface);
+            p.drawEllipse(geom->rotate_handle, 2.5, 2.5);
         }
 
         // NodeEdit overlay: anchors + cubic Bezier control handles
@@ -533,26 +574,36 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
     }
 
     if (tool_ == ToolMode::Select) {
-        // Check all 4 corner resize handles of selected object
+        // Rotation handle first, then the 8 resize handles (10 px hit radius
+        // in screen space, independent of zoom).
         if (selected_id_.is_valid()) {
-            const core::Rect bb = doc_->object_bounds(selected_id_);
-            if (!bb.is_empty()) {
-                const struct {
-                    ResizeCorner corner;
-                    QPointF pt;
-                } handles[4]{
-                    {ResizeCorner::TopLeft, doc_to_screen({bb.x, bb.y})},
-                    {ResizeCorner::TopRight, doc_to_screen({bb.right(), bb.y})},
-                    {ResizeCorner::BottomLeft, doc_to_screen({bb.x, bb.bottom()})},
-                    {ResizeCorner::BottomRight, doc_to_screen({bb.right(), bb.bottom()})},
+            if (const auto geom = selection_geometry(selected_id_)) {
+                const auto within = [&](QPointF pt, double r) {
+                    const double dx = event->position().x() - pt.x();
+                    const double dy = event->position().y() - pt.y();
+                    return dx * dx + dy * dy <= r * r;
                 };
-                for (const auto& h : handles) {
-                    const double dx = event->position().x() - h.pt.x();
-                    const double dy = event->position().y() - h.pt.y();
-                    if (dx * dx + dy * dy <= 64.0) {
+                if (within(geom->rotate_handle, 11.0)) {
+                    if (const auto* obj = doc_->find_object(selected_id_)) {
+                        rotating_ = true;
+                        rotate_center_ = geom->center;
+                        rotate_start_angle_ = std::atan2(doc_pt.y() - geom->center.y,
+                                                         doc_pt.x() - geom->center.x);
+                        move_orig_transform_ = obj->transform;
+                        drag_start_doc_ = doc_pt;
+                        emit status_hint(tr("Rotate: drag to rotate (Shift snaps to 15°)"));
+                        return;
+                    }
+                }
+                static constexpr ResizeHandle kHandles[8] = {
+                    ResizeHandle::TopLeft, ResizeHandle::Top, ResizeHandle::TopRight,
+                    ResizeHandle::Right,   ResizeHandle::BottomRight, ResizeHandle::Bottom,
+                    ResizeHandle::BottomLeft, ResizeHandle::Left};
+                for (std::size_t hi = 0; hi < geom->handles.size(); ++hi) {
+                    if (within(geom->handles[hi], 10.0)) {
                         if (const auto* obj = doc_->find_object(selected_id_)) {
-                            resize_corner_ = h.corner;
-                            resize_orig_bounds_ = bb;
+                            resize_handle_ = kHandles[hi];
+                            resize_orig_bounds_ = doc_->object_bounds(selected_id_);
                             move_orig_transform_ = obj->transform;
                             drag_start_doc_ = doc_pt;
                             return;
@@ -677,50 +728,71 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
 
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
 
-    if (resize_corner_ != ResizeCorner::None && doc_ != nullptr && selected_id_.is_valid()) {
+    if (rotating_ && doc_ != nullptr && selected_id_.is_valid()) {
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
-            const double orig_w = std::max(1.0, resize_orig_bounds_.width);
-            const double orig_h = std::max(1.0, resize_orig_bounds_.height);
-            double anchor_x = resize_orig_bounds_.x;
-            double anchor_y = resize_orig_bounds_.y;
-            double new_w = orig_w;
-            double new_h = orig_h;
-
-            switch (resize_corner_) {
-                case ResizeCorner::BottomRight:
-                    anchor_x = resize_orig_bounds_.x;
-                    anchor_y = resize_orig_bounds_.y;
-                    new_w = std::max(2.0, doc_pt.x() - anchor_x);
-                    new_h = std::max(2.0, doc_pt.y() - anchor_y);
-                    break;
-                case ResizeCorner::TopLeft:
-                    anchor_x = resize_orig_bounds_.right();
-                    anchor_y = resize_orig_bounds_.bottom();
-                    new_w = std::max(2.0, anchor_x - doc_pt.x());
-                    new_h = std::max(2.0, anchor_y - doc_pt.y());
-                    break;
-                case ResizeCorner::TopRight:
-                    anchor_x = resize_orig_bounds_.x;
-                    anchor_y = resize_orig_bounds_.bottom();
-                    new_w = std::max(2.0, doc_pt.x() - anchor_x);
-                    new_h = std::max(2.0, anchor_y - doc_pt.y());
-                    break;
-                case ResizeCorner::BottomLeft:
-                    anchor_x = resize_orig_bounds_.right();
-                    anchor_y = resize_orig_bounds_.y;
-                    new_w = std::max(2.0, anchor_x - doc_pt.x());
-                    new_h = std::max(2.0, doc_pt.y() - anchor_y);
-                    break;
-                case ResizeCorner::None:
-                    break;
+            const double cur_angle =
+                std::atan2(doc_pt.y() - rotate_center_.y, doc_pt.x() - rotate_center_.x);
+            double delta_deg = (cur_angle - rotate_start_angle_) * 180.0 / std::numbers::pi;
+            if (shift_held_) {
+                delta_deg = std::round(delta_deg / 15.0) * 15.0;
             }
-            const double sx = new_w / orig_w;
-            const double sy = new_h / orig_h;
-            const core::Transform scale_around =
+            obj->transform =
+                core::Transform::rotation_around(delta_deg, rotate_center_.x, rotate_center_.y)
+                    .multiplied(move_orig_transform_);
+            update();
+        }
+        return;
+    }
+
+    if (resize_handle_ != ResizeHandle::None && doc_ != nullptr && selected_id_.is_valid()) {
+        if (auto* obj = doc_->find_object_mut(selected_id_)) {
+            const double orig_w = resize_orig_bounds_.width;
+            const double orig_h = resize_orig_bounds_.height;
+            const bool west = resize_handle_ == ResizeHandle::TopLeft ||
+                              resize_handle_ == ResizeHandle::Left ||
+                              resize_handle_ == ResizeHandle::BottomLeft;
+            const bool east = resize_handle_ == ResizeHandle::TopRight ||
+                              resize_handle_ == ResizeHandle::Right ||
+                              resize_handle_ == ResizeHandle::BottomRight;
+            const bool north = resize_handle_ == ResizeHandle::TopLeft ||
+                               resize_handle_ == ResizeHandle::Top ||
+                               resize_handle_ == ResizeHandle::TopRight;
+            const bool south = resize_handle_ == ResizeHandle::BottomLeft ||
+                               resize_handle_ == ResizeHandle::Bottom ||
+                               resize_handle_ == ResizeHandle::BottomRight;
+            const double anchor_x = west ? resize_orig_bounds_.right() : resize_orig_bounds_.x;
+            const double anchor_y = north ? resize_orig_bounds_.bottom() : resize_orig_bounds_.y;
+            double sx = 1.0;
+            double sy = 1.0;
+            if (east && orig_w >= 1.0) {
+                sx = std::clamp((doc_pt.x() - anchor_x) / orig_w, 0.05, 50.0);
+            }
+            if (west && orig_w >= 1.0) {
+                sx = std::clamp((anchor_x - doc_pt.x()) / orig_w, 0.05, 50.0);
+            }
+            if (south && orig_h >= 1.0) {
+                sy = std::clamp((doc_pt.y() - anchor_y) / orig_h, 0.05, 50.0);
+            }
+            if (north && orig_h >= 1.0) {
+                sy = std::clamp((anchor_y - doc_pt.y()) / orig_h, 0.05, 50.0);
+            }
+            core::Transform result =
                 core::Transform::translation(anchor_x, anchor_y)
                     .multiplied(core::Transform::scaling(sx, sy))
-                    .multiplied(core::Transform::translation(-anchor_x, -anchor_y));
-            obj->transform = scale_around.multiplied(move_orig_transform_);
+                    .multiplied(core::Transform::translation(-anchor_x, -anchor_y))
+                    .multiplied(move_orig_transform_);
+            // Degenerate axis (vertical/horizontal line): dragging the handle
+            // sideways translates the object along that axis instead of
+            // scaling a zero dimension.
+            if (orig_w < 1.0 && (east || west)) {
+                result = core::Transform::translation(doc_pt.x() - drag_start_doc_.x(), 0.0)
+                             .multiplied(result);
+            }
+            if (orig_h < 1.0 && (north || south)) {
+                result = core::Transform::translation(0.0, doc_pt.y() - drag_start_doc_.y())
+                             .multiplied(result);
+            }
+            obj->transform = result;
             update();
         }
         return;
@@ -776,6 +848,49 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
     if (dragging_shape_ || (tool_ == ToolMode::Pen && !pen_nodes_.empty())) {
         drag_curr_doc_ = doc_pt;
         update();
+        return;
+    }
+
+    // Hover feedback (Select tool, no buttons held): highlight the object
+    // under the cursor and show the affordance cursor for handles/body.
+    if (tool_ == ToolMode::Select && event->buttons() == Qt::NoButton && doc_ != nullptr) {
+        const QPointF pos = event->position();
+        const auto dist_sq = [&](QPointF pt) {
+            const double dx = pos.x() - pt.x();
+            const double dy = pos.y() - pt.y();
+            return dx * dx + dy * dy;
+        };
+        Qt::CursorShape cursor = Qt::ArrowCursor;
+        core::ObjectId new_hover{};
+        if (selected_id_.is_valid()) {
+            if (const auto geom = selection_geometry(selected_id_)) {
+                if (dist_sq(geom->rotate_handle) <= 121.0) {
+                    cursor = Qt::CrossCursor;
+                } else {
+                    static constexpr Qt::CursorShape kCursors[8] = {
+                        Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor,
+                        Qt::SizeHorCursor,   Qt::SizeFDiagCursor, Qt::SizeVerCursor,
+                        Qt::SizeBDiagCursor, Qt::SizeHorCursor};
+                    for (std::size_t hi = 0; hi < geom->handles.size(); ++hi) {
+                        if (dist_sq(geom->handles[hi]) <= 100.0) {
+                            cursor = kCursors[hi];
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (cursor == Qt::ArrowCursor) {
+            new_hover = hit_test({doc_pt.x(), doc_pt.y()});
+            if (new_hover.is_valid()) {
+                cursor = Qt::SizeAllCursor;
+            }
+        }
+        setCursor(cursor);
+        if (new_hover != hover_id_) {
+            hover_id_ = new_hover;
+            update();
+        }
     }
 }
 
@@ -800,8 +915,23 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
 
     const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
 
-    if (resize_corner_ != ResizeCorner::None && selected_id_.is_valid()) {
-        resize_corner_ = ResizeCorner::None;
+    if (rotating_ && selected_id_.is_valid()) {
+        rotating_ = false;
+        if (auto* obj = doc_->find_object_mut(selected_id_)) {
+            const core::Transform final_t = obj->transform;
+            obj->transform = move_orig_transform_;
+            if (!(final_t == move_orig_transform_)) {
+                auto cmd = std::make_unique<core::ModifyTransformCommand>(selected_id_, final_t);
+                (void)history_->execute(*doc_, std::move(cmd));
+                emit document_modified();
+            }
+        }
+        update();
+        return;
+    }
+
+    if (resize_handle_ != ResizeHandle::None && selected_id_.is_valid()) {
+        resize_handle_ = ResizeHandle::None;
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
             const core::Transform final_t = obj->transform;
             obj->transform = move_orig_transform_;
@@ -861,6 +991,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
                         .children;
                 if (!children.empty()) {
                     set_selected_id(children.back());
+                    set_tool(ToolMode::Select);  // draw once, then move/resize/rotate it
                 }
                 emit document_modified();
             }
@@ -877,6 +1008,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
                         .children;
                 if (!children.empty()) {
                     set_selected_id(children.back());
+                    set_tool(ToolMode::Select);  // draw once, then move/resize/rotate it
                 }
                 emit document_modified();
             }
@@ -898,6 +1030,7 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
                         .children;
                 if (!children.empty()) {
                     set_selected_id(children.back());
+                    set_tool(ToolMode::Select);  // draw once, then move/resize/rotate it
                 }
                 emit document_modified();
             }

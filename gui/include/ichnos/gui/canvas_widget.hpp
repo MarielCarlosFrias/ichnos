@@ -2,6 +2,7 @@
 
 #include <QPointF>
 #include <QWidget>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -60,6 +61,10 @@ public:
     void set_zoom(double zoom);
     void zoom_to_fit();
 
+    // Coordinate mapping (public for tests and host embedding).
+    [[nodiscard]] QPointF screen_to_doc(QPointF screen) const noexcept;
+    [[nodiscard]] QPointF doc_to_screen(QPointF doc_pt) const noexcept;
+
 signals:
     void selection_changed(ichnos::core::ObjectId id);
     void document_modified();
@@ -79,7 +84,17 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
-    enum class ResizeCorner : std::uint8_t { None, TopLeft, TopRight, BottomLeft, BottomRight };
+    enum class ResizeHandle : std::uint8_t {
+        None,
+        TopLeft,
+        Top,
+        TopRight,
+        Right,
+        BottomRight,
+        Bottom,
+        BottomLeft,
+        Left
+    };
     enum class NodePart : std::uint8_t { Anchor, Ctrl1, Ctrl2 };
 
     struct PenNode {
@@ -113,9 +128,13 @@ private:
     QPointF drag_curr_doc_;
     bool dragging_shape_{false};
     bool moving_object_{false};
-    ResizeCorner resize_corner_{ResizeCorner::None};
+    ResizeHandle resize_handle_{ResizeHandle::None};
     core::Rect resize_orig_bounds_{};
     core::Transform move_orig_transform_{};
+    bool rotating_{false};
+    double rotate_start_angle_{0.0};
+    core::Point rotate_center_{};
+    core::ObjectId hover_id_{};
 
     // Pen tool state (click = corner, click+drag = smooth cubic handles)
     std::vector<PenNode> pen_nodes_;
@@ -126,8 +145,18 @@ private:
     NodePart active_node_part_{NodePart::Anchor};
     core::PathData node_orig_path_;
 
-    [[nodiscard]] QPointF screen_to_doc(QPointF screen) const noexcept;
-    [[nodiscard]] QPointF doc_to_screen(QPointF doc_pt) const noexcept;
+    // Screen-space selection geometry: display bounds expanded to a minimum
+    // on-screen size (zero-width/height objects such as vertical/horizontal
+    // lines still get a usable overlay), 8 handles (TL,T,TR,R,BR,B,BL,L) and
+    // a rotation handle above the top-center.
+    struct SelectionGeom {
+        QRectF rect;
+        std::array<QPointF, 8> handles{};
+        QPointF rotate_handle;
+        core::Point center{};
+    };
+    [[nodiscard]] std::optional<SelectionGeom> selection_geometry(core::ObjectId id) const;
+
     [[nodiscard]] QPointF maybe_snap(QPointF doc_pt) const noexcept;
     [[nodiscard]] QPointF constrain_drag(QPointF start, QPointF curr, bool shift) const noexcept;
     [[nodiscard]] core::ObjectId hit_test(core::Point doc_pt) const;

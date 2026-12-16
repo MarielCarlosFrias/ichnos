@@ -79,10 +79,13 @@ constexpr std::array<NamedColor, 18> kNamedColors{{
 }  // namespace
 
 Rect Rect::united(const Rect& other) const noexcept {
-    if (is_empty()) {
+    // Negative sizes mark the unset box; zero-width/height boxes (lines,
+    // points) are real geometry and participate normally. Callers that
+    // accumulate from scratch use std::optional (Document::object_bounds).
+    if (width < 0.0 || height < 0.0) {
         return other;
     }
-    if (other.is_empty()) {
+    if (other.width < 0.0 || other.height < 0.0) {
         return *this;
     }
     const double min_x = std::min(x, other.x);
@@ -108,7 +111,10 @@ Point Transform::apply(Point p) const noexcept {
 }
 
 Rect Transform::apply_bounds(const Rect& r) const noexcept {
-    if (r.is_empty()) {
+    // Degenerate-but-valid boxes (zero-width vertical lines, zero-height
+    // horizontals, points) must transform normally; only negative sizes are
+    // invalid. is_empty() conflates the two and used to erase line bounds.
+    if (r.width < 0.0 || r.height < 0.0) {
         return {};
     }
     const std::array<Point, 4> corners{{

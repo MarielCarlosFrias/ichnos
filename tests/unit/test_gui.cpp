@@ -1,6 +1,8 @@
 #include <atomic>
+#include <cmath>
 #include <filesystem>
 #include <QApplication>
+#include <QMouseEvent>
 #include <QToolButton>
 #include <QCoreApplication>
 #include <chrono>
@@ -211,6 +213,68 @@ TEST_CASE("Main flow end-to-end: open image, vectorize, apply, export and re-par
 
     fs::remove_all(out);
     fs::remove_all(png);
+}
+
+TEST_CASE("Vertical line: move by body, resize by endpoint, rotate by handle") {
+    MainWindow win;
+    win.new_document();
+    win.resize(1000, 760);
+    win.show();
+    QCoreApplication::processEvents();
+    auto* canvas = win.canvas();
+    REQUIRE(canvas != nullptr);
+
+    // Vertical line at x=100, y=100..300 (zero-width bounds).
+    PathData path;
+    path.move_to({100.0, 100.0});
+    path.line_to({100.0, 300.0});
+    SceneObject obj;
+    obj.name = "vline";
+    obj.style.fill = NoPaint{};
+    obj.style.stroke = Color{56, 189, 248, 255};
+    obj.style.stroke_width = 2.0;
+    obj.geometry = std::move(path);
+    REQUIRE(win.history().execute(win.document(), std::make_unique<AddObjectCommand>(std::move(obj)))
+                .has_value());
+    const auto& children =
+        std::get<GroupGeometry>(win.document().find_object(win.document().root_id())->geometry).children;
+    REQUIRE(!children.empty());
+    const ObjectId id = children.back();
+    canvas->set_tool(ToolMode::Select);
+    canvas->set_selected_id(id);
+    const auto scr = [canvas](double x, double y) { return canvas->doc_to_screen({x, y}); };
+    const auto send_mouse = [canvas](QEvent::Type type, QPointF pos, Qt::MouseButtons buttons) {
+        QMouseEvent ev(type, pos, pos, Qt::LeftButton, buttons, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &ev);
+    };
+    const auto* found = win.document().find_object(id);
+    REQUIRE(found != nullptr);
+
+    // 1) Drag the body: the whole line translates +60 doc px in x.
+    send_mouse(QEvent::MouseButtonPress, scr(100, 200), Qt::LeftButton);
+    send_mouse(QEvent::MouseMove, scr(160, 200), Qt::LeftButton);
+    send_mouse(QEvent::MouseButtonRelease, scr(160, 200), Qt::NoButton);
+    found = win.document().find_object(id);
+    CHECK(ichnos::test::approx_equal(found->transform.e, 60.0, 1.0));
+
+    // 2) Drag the bottom endpoint handle sideways: degenerate-axis resize
+    // translates the line along x instead of scaling a zero width.
+    const double zoom = canvas->zoom();
+    const QPointF bottom = scr(160.0 + 7.0 / zoom, 300.0);
+    send_mouse(QEvent::MouseButtonPress, bottom, Qt::LeftButton);
+    send_mouse(QEvent::MouseMove, bottom + QPointF(60.0, 0.0), Qt::LeftButton);
+    send_mouse(QEvent::MouseButtonRelease, bottom + QPointF(60.0, 0.0), Qt::NoButton);
+    found = win.document().find_object(id);
+    CHECK(found->transform.e > 100.0);
+
+    // 3) Drag the rotation handle (above top-center) sideways: transform rotates.
+    const double cx = 100.0 + found->transform.e;
+    const QPointF rot_handle = scr(cx, 100.0) + QPointF(0.0, -26.0);
+    send_mouse(QEvent::MouseButtonPress, rot_handle, Qt::LeftButton);
+    send_mouse(QEvent::MouseMove, rot_handle + QPointF(80.0, 0.0), Qt::LeftButton);
+    send_mouse(QEvent::MouseButtonRelease, rot_handle + QPointF(80.0, 0.0), Qt::NoButton);
+    found = win.document().find_object(id);
+    CHECK(std::abs(found->transform.b) > 0.01);
 }
 
 int main(int argc, char* argv[]) {

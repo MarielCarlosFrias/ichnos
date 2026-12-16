@@ -160,9 +160,12 @@ Rect Document::object_bounds(ObjectId id) const noexcept {
     }
     Rect local{};
     if (const auto* grp = std::get_if<GroupGeometry>(&obj->geometry)) {
+        std::optional<Rect> acc;
         for (const ObjectId child_id : grp->children) {
-            local = local.united(object_bounds(child_id));
+            const Rect child = object_bounds(child_id);
+            acc = acc ? acc->united(child) : child;
         }
+        local = acc.value_or(Rect{});
     } else {
         local = obj->local_bounds();
     }
