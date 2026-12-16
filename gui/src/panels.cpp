@@ -44,6 +44,15 @@ namespace {
 
 // 24 px layer thumbnail: the object's own fill/stroke rendered tiny, so a
 // color layer reads as its color swatch and shapes as their silhouette.
+void paint_swatch(QPushButton* btn, const QString& background_css, const QColor& bg_for_text) {
+    const double lum =
+        (0.2126 * bg_for_text.red() + 0.7152 * bg_for_text.green() + 0.0722 * bg_for_text.blue()) / 255.0;
+    const QString fg = lum > 0.6 ? QStringLiteral("#111827") : QStringLiteral("#F9FAFB");
+    btn->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border-radius: 6px; "
+                                      "padding: 4px 8px; }")
+                           .arg(background_css, fg));
+}
+
 [[nodiscard]] QIcon layer_thumbnail(const core::SceneObject& obj) {
     QPixmap pm(48, 48);
     pm.setDevicePixelRatio(2.0);
@@ -160,8 +169,8 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     layout->setSpacing(6);
 
     auto* desc = new QLabel(tr("Every object in the document, topmost first (drawn last = on top). "
-                               "Click to select, double-click a name to rename, checkbox toggles "
-                               "visibility, right-click for lock, duplicate or delete."),
+                               "Click to select, double-click a name to rename, eye toggles "
+                               "visibility, lock prevents canvas selection, right-click for more."),
                             this);
     desc->setWordWrap(true);
     desc->setStyleSheet("color:#6B7280;font-size:11px;");
@@ -173,13 +182,6 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     tree_->setRootIsDecorated(true);
     tree_->setUniformRowHeights(true);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
-    tree_->setColumnCount(3);
-    tree_->setColumnWidth(1, 32);
-    tree_->setColumnWidth(2, 32);
-    tree_->header()->setStretchLastSection(false);
-    tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    tree_->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-    tree_->header()->setSectionResizeMode(2, QHeaderView::Fixed);
     tree_->setToolTip(tr("Document tree, topmost layer first. Click a row to select it on the canvas; "
                         "eye toggles visibility, lock prevents canvas selection."));
     layout->addWidget(tree_);
@@ -198,7 +200,6 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
                 emit object_selected(core::ObjectId{raw_id});
             });
 
-
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int column) {
         if (item == nullptr || column != 0) {
             return;
@@ -216,7 +217,7 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
             return;
         }
         if (history_->execute(*doc_, std::make_unique<core::RenameObjectCommand>(
-                                         id, name.toStdString()))) {
+                                        id, name.toStdString()))) {
             emit document_modified();
         }
     });
@@ -254,28 +255,37 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
     }
     auto* item = new QTreeWidgetItem();
     const QString label = obj->name.empty() ? kind_label(obj->kind()) : QString::fromStdString(obj->name);
-    item->setText(0, label);
     item->setToolTip(0, tr("%1 — %2").arg(label, kind_label(obj->kind())));
-    item->setIcon(0, obj->is_group() ? make_tool_icon(ToolIcon::Layers, QColor("#9CA3AF"), 18)
-                                     : layer_thumbnail(*obj));
     item->setData(0, Qt::UserRole, static_cast<qulonglong>(obj->id.value));
-    item->setSizeHint(0, QSize(0, 30));
-    if (obj->is_group()) {
-        QFont font = item->font(0);
-        font.setBold(true);
-        item->setFont(0, font);
-    }
-    if (!obj->visible) {
-        item->setForeground(0, QBrush(QColor("#6B7280")));
-    }
+    item->setSizeHint(0, QSize(0, 32));
     if (parent_item != nullptr) {
         parent_item->addChild(item);
     } else {
         tree_->addTopLevelItem(item);
     }
 
-    // Eye toggle (visibility)
-    auto* eye_btn = new QPushButton(eye_icon(obj->visible), QString(), tree_);
+    // One cell widget holds thumbnail, name and the eye/lock toggles, so the
+    // buttons always stay inside the row at any panel width.
+    auto* row = new QWidget(tree_);
+    auto* lay = new QHBoxLayout(row);
+    lay->setContentsMargins(4, 2, 4, 2);
+    lay->setSpacing(6);
+    auto* thumb = new QLabel(row);
+    thumb->setPixmap(obj->is_group() ? make_tool_icon(ToolIcon::Layers, QColor("#9CA3AF"), 18).pixmap(24, 24)
+                                     : layer_thumbnail(*obj).pixmap(24, 24));
+    lay->addWidget(thumb);
+    auto* name_label = new QLabel(label, row);
+    if (obj->is_group()) {
+        QFont font = name_label->font();
+        font.setBold(true);
+        name_label->setFont(font);
+    }
+    if (!obj->visible) {
+        name_label->setStyleSheet(QStringLiteral("color: #6B7280;"));
+    }
+    lay->addWidget(name_label, 1);
+
+    auto* eye_btn = new QPushButton(eye_icon(obj->visible), QString(), row);
     eye_btn->setFlat(true);
     eye_btn->setFixedSize(28, 28);
     eye_btn->setToolTip(obj->visible ? tr("Hide this object") : tr("Show this object"));
@@ -290,10 +300,9 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
             emit document_modified();
         }
     });
-    tree_->setItemWidget(item, 1, eye_btn);
+    lay->addWidget(eye_btn);
 
-    // Lock toggle
-    auto* lock_btn = new QPushButton(lock_icon(obj->locked), QString(), tree_);
+    auto* lock_btn = new QPushButton(lock_icon(obj->locked), QString(), row);
     lock_btn->setFlat(true);
     lock_btn->setFixedSize(28, 28);
     lock_btn->setToolTip(obj->locked ? tr("Unlock (allow selecting on the canvas)")
@@ -309,7 +318,8 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
             emit document_modified();
         }
     });
-    tree_->setItemWidget(item, 2, lock_btn);
+    lay->addWidget(lock_btn);
+    tree_->setItemWidget(item, 0, row);
 
     if (const auto* grp = std::get_if<core::GroupGeometry>(&obj->geometry)) {
         for (auto it = grp->children.rbegin(); it != grp->children.rend(); ++it) {
@@ -347,7 +357,7 @@ void LayersPanel::show_context_menu(const QPoint& pos) {
                                                    QString::fromStdString(obj->name), &ok);
         if (ok && !name.isEmpty() &&
             history_->execute(*doc_, std::make_unique<core::RenameObjectCommand>(
-                                         id, name.toStdString()))) {
+                                        id, name.toStdString()))) {
             emit document_modified();
         }
     } else if (chosen == duplicate) {
@@ -362,7 +372,7 @@ void LayersPanel::show_context_menu(const QPoint& pos) {
         const bool new_visible = (chosen == visibility) ? !obj->visible : obj->visible;
         const bool new_locked = (chosen == lock) ? !obj->locked : obj->locked;
         if (history_->execute(*doc_, std::make_unique<core::SetFlagsCommand>(id, new_visible,
-                                                                             new_locked))) {
+                                                                              new_locked))) {
             emit document_modified();
         }
     } else if (chosen == remove) {
@@ -379,12 +389,13 @@ void LayersPanel::select_object(core::ObjectId id) {
         updating_ = false;
         return;
     }
-    QList<QTreeWidgetItem*> items = tree_->findItems("*", Qt::MatchWildcard | Qt::MatchRecursive, 0);
-    for (auto* item : items) {
-        if (item->data(0, Qt::UserRole).toULongLong() == id.value) {
-            tree_->setCurrentItem(item);
+    QTreeWidgetItemIterator it(tree_);
+    while (*it != nullptr) {
+        if ((*it)->data(0, Qt::UserRole).toULongLong() == id.value) {
+            tree_->setCurrentItem(*it);
             break;
         }
+        ++it;
     }
     updating_ = false;
 }
@@ -421,20 +432,58 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     };
     section("Appearance");
 
+    auto* name_row = new QHBoxLayout();
     name_edit_ = new QLineEdit(form_widget_);
     name_edit_->setAccessibleName(tr("Object Name"));
     name_edit_->setToolTip(tr("Layer name, as shown in the Layers tab."));
-    form->addRow(tr("Name:"), name_edit_);
+    eye_btn_ = new QPushButton(form_widget_);
+    eye_btn_->setFlat(true);
+    eye_btn_->setFixedSize(28, 28);
+    eye_btn_->setStyleSheet("QPushButton { border: none; background: transparent; } "
+                            "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    lock_btn_ = new QPushButton(form_widget_);
+    lock_btn_->setFlat(true);
+    lock_btn_->setFixedSize(28, 28);
+    lock_btn_->setStyleSheet("QPushButton { border: none; background: transparent; } "
+                             "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    name_row->addWidget(name_edit_);
+    name_row->addWidget(eye_btn_);
+    name_row->addWidget(lock_btn_);
+    form->addRow(tr("Name:"), name_row);
 
-    auto* fill_row = new QHBoxLayout();
+    fill_type_combo_ = new QComboBox(form_widget_);
+    fill_type_combo_->addItem(tr("Solid"));
+    fill_type_combo_->addItem(tr("None"));
+    fill_type_combo_->addItem(tr("Linear gradient"));
+    fill_type_combo_->addItem(tr("Radial gradient"));
+    fill_type_combo_->setToolTip(tr("Fill paint type: solid color, no fill, or a gradient "
+                                    "(object bounding-box coordinates)."));
     fill_btn_ = new QPushButton(tr("Choose..."), form_widget_);
     fill_btn_->setAccessibleName(tr("Fill Color"));
-    fill_btn_->setToolTip(tr("Interior fill color. Click to pick a color (alpha included)."));
-    no_fill_btn_ = new QPushButton(tr("None"), form_widget_);
-    no_fill_btn_->setToolTip(tr("Remove the fill (interior becomes transparent)."));
+    fill_btn_->setToolTip(tr("Pick the solid fill color (alpha included). For gradients, edit the "
+                             "start/end colors below."));
+    auto* fill_row = new QHBoxLayout();
+    fill_row->addWidget(fill_type_combo_);
     fill_row->addWidget(fill_btn_);
-    fill_row->addWidget(no_fill_btn_);
     form->addRow(tr("Fill:"), fill_row);
+
+    grad_row_ = new QWidget(form_widget_);
+    auto* grad_lay = new QHBoxLayout(grad_row_);
+    grad_lay->setContentsMargins(0, 0, 0, 0);
+    grad_start_btn_ = new QPushButton(tr("Start"), grad_row_);
+    grad_start_btn_->setToolTip(tr("Gradient start color (stop at 0%)."));
+    grad_end_btn_ = new QPushButton(tr("End"), grad_row_);
+    grad_end_btn_->setToolTip(tr("Gradient end color (stop at 100%)."));
+    grad_angle_spin_ = new QDoubleSpinBox(grad_row_);
+    grad_angle_spin_->setRange(0.0, 360.0);
+    grad_angle_spin_->setSingleStep(5.0);
+    grad_angle_spin_->setSuffix(QStringLiteral(" \u00B0"));
+    grad_angle_spin_->setToolTip(tr("Linear gradient direction in degrees (0 = left to right)."));
+    grad_lay->addWidget(grad_start_btn_);
+    grad_lay->addWidget(grad_end_btn_);
+    grad_lay->addWidget(grad_angle_spin_);
+    grad_row_index_ = form->rowCount();
+    form->addRow(tr("Gradient:"), grad_row_);
 
     auto* stroke_row = new QHBoxLayout();
     stroke_btn_ = new QPushButton(tr("Choose..."), form_widget_);
@@ -452,11 +501,43 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     stroke_width_spin_->setToolTip(tr("Outline thickness in document units (px)."));
     form->addRow(tr("Stroke Width:"), stroke_width_spin_);
 
+    linecap_combo_ = new QComboBox(form_widget_);
+    linecap_combo_->addItem(tr("Butt"));
+    linecap_combo_->addItem(tr("Round"));
+    linecap_combo_->addItem(tr("Square"));
+    linecap_combo_->setToolTip(tr("How open stroke ends are capped."));
+    form->addRow(tr("Line Cap:"), linecap_combo_);
+
+    linejoin_combo_ = new QComboBox(form_widget_);
+    linejoin_combo_->addItem(tr("Miter"));
+    linejoin_combo_->addItem(tr("Round"));
+    linejoin_combo_->addItem(tr("Bevel"));
+    linejoin_combo_->setToolTip(tr("How stroke corners are joined."));
+    form->addRow(tr("Line Join:"), linejoin_combo_);
+
     opacity_spin_ = new QDoubleSpinBox(form_widget_);
     opacity_spin_->setRange(0.0, 1.0);
     opacity_spin_->setSingleStep(0.05);
-    opacity_spin_->setToolTip(tr("0 = fully transparent, 1 = fully opaque."));
-    form->addRow(tr("Opacity:"), opacity_spin_);
+    opacity_spin_->setToolTip(tr("Whole-object opacity: 0 = fully transparent, 1 = fully opaque."));
+    opacity_slider_ = new QSlider(Qt::Horizontal, form_widget_);
+    opacity_slider_->setRange(0, 100);
+    opacity_slider_->setToolTip(tr("Whole-object opacity (drag, or type the exact value)."));
+    auto* opacity_row = new QHBoxLayout();
+    opacity_row->addWidget(opacity_slider_);
+    opacity_row->addWidget(opacity_spin_);
+    form->addRow(tr("Opacity:"), opacity_row);
+
+    fill_opacity_spin_ = new QDoubleSpinBox(form_widget_);
+    fill_opacity_spin_->setRange(0.0, 1.0);
+    fill_opacity_spin_->setSingleStep(0.05);
+    fill_opacity_spin_->setToolTip(tr("Opacity of the fill only, independent of the stroke."));
+    form->addRow(tr("Fill Opacity:"), fill_opacity_spin_);
+
+    stroke_opacity_spin_ = new QDoubleSpinBox(form_widget_);
+    stroke_opacity_spin_->setRange(0.0, 1.0);
+    stroke_opacity_spin_->setSingleStep(0.05);
+    stroke_opacity_spin_->setToolTip(tr("Opacity of the stroke only, independent of the fill."));
+    form->addRow(tr("Stroke Opacity:"), stroke_opacity_spin_);
 
     section("Geometry (bounding box)");
 
@@ -477,13 +558,19 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     size_w_spin_->setSuffix(tr(" px"));
     size_w_spin_->setToolTip(tr("Bounding-box width. Zero-width objects (vertical lines) cannot be "
                                  "scaled on this axis — drag them sideways instead."));
-    form->addRow(tr("Size W:"), size_w_spin_);
-
     size_h_spin_ = new QDoubleSpinBox(form_widget_);
     size_h_spin_->setRange(0.0, 100000.0);
     size_h_spin_->setSuffix(tr(" px"));
     size_h_spin_->setToolTip(tr("Bounding-box height. Zero-height objects (horizontal lines) cannot be "
                                  "scaled on this axis — drag them vertically instead."));
+    aspect_btn_ = new QPushButton(tr("Link"), form_widget_);
+    aspect_btn_->setCheckable(true);
+    aspect_btn_->setFixedWidth(48);
+    aspect_btn_->setToolTip(tr("Keep the width/height ratio when resizing (chain-link)."));
+    auto* sizew_row = new QHBoxLayout();
+    sizew_row->addWidget(size_w_spin_);
+    sizew_row->addWidget(aspect_btn_);
+    form->addRow(tr("Size W:"), sizew_row);
     form->addRow(tr("Size H:"), size_h_spin_);
 
     rot_spin_ = new QDoubleSpinBox(form_widget_);
@@ -492,7 +579,37 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     rot_spin_->setSuffix(QStringLiteral(" \u00B0"));
     rot_spin_->setToolTip(tr("Rotation around the object's center, in degrees (clockwise). "
                              "Or drag the circle handle above the selection on the canvas (Shift = 15° steps)."));
-    form->addRow(tr("Rotation:"), rot_spin_);
+    rot_slider_ = new QSlider(Qt::Horizontal, form_widget_);
+    rot_slider_->setRange(0, 359);
+    rot_slider_->setToolTip(tr("Rotation in degrees (drag, or type the exact value)."));
+    auto* rot_row = new QHBoxLayout();
+    rot_row->addWidget(rot_slider_);
+    rot_row->addWidget(rot_spin_);
+    form->addRow(tr("Rotation:"), rot_row);
+
+    section("Quick actions");
+    auto* actions_row = new QHBoxLayout();
+    auto* dup_btn = new QPushButton(tr("Duplicate"), form_widget_);
+    dup_btn->setToolTip(tr("Duplicate this object, offset by 16 px."));
+    auto* del_btn = new QPushButton(tr("Delete"), form_widget_);
+    del_btn->setToolTip(tr("Delete this object (undoable)."));
+    auto* front_btn = new QPushButton(tr("To Front"), form_widget_);
+    front_btn->setToolTip(tr("Draw this object above all others."));
+    auto* back_btn = new QPushButton(tr("To Back"), form_widget_);
+    back_btn->setToolTip(tr("Draw this object below all others."));
+    auto* center_btn = new QPushButton(tr("Center"), form_widget_);
+    center_btn->setToolTip(tr("Center this object on the artboard."));
+    actions_row->addWidget(dup_btn);
+    actions_row->addWidget(del_btn);
+    actions_row->addWidget(front_btn);
+    actions_row->addWidget(back_btn);
+    actions_row->addWidget(center_btn);
+    form->addRow(actions_row);
+    quick_dup_btn_ = dup_btn;
+    quick_del_btn_ = del_btn;
+    quick_front_btn_ = front_btn;
+    quick_back_btn_ = back_btn;
+    quick_center_btn_ = center_btn;
 
     root_layout->addWidget(form_widget_);
     root_layout->addStretch();
@@ -539,21 +656,99 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    connect(no_fill_btn_, &QPushButton::clicked, this, [this]() {
-        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
-            return;
+    auto register_gradient = [this](bool radial) {
+        const QString id = QStringLiteral("panel-gradient");
+        const std::vector<core::GradientStop> stops{
+            {0.0, grad_start_color_, 1.0},
+            {1.0, grad_end_color_, 1.0}};
+        if (radial) {
+            doc_->set_gradient(core::RadialGradient{id.toStdString(), 0.5, 0.5, 0.5, 0.5, 0.5, false, stops});
+        } else {
+            const double a = grad_angle_spin_->value() * std::numbers::pi / 180.0;
+            const double dx = std::cos(a) * 0.5;
+            const double dy = std::sin(a) * 0.5;
+            doc_->set_gradient(core::LinearGradient{id.toStdString(), 0.5 - dx, 0.5 - dy, 0.5 + dx,
+                                                    0.5 + dy, false, stops});
         }
+        return id;
+    };
+    auto apply_paint = [this](const core::Paint& fill) {
         const auto* obj = doc_->find_object(selected_id_);
         if (obj == nullptr) {
             return;
         }
         core::Style st = obj->style;
-        st.fill = core::NoPaint{};
+        st.fill = fill;
         if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
             emit document_modified();
             refresh();
         }
-    });
+    };
+    connect(fill_type_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this, apply_paint, register_gradient](int idx) {
+                if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+                    return;
+                }
+                if (idx == 0) {
+                    apply_paint(grad_start_color_);
+                } else if (idx == 1) {
+                    apply_paint(core::NoPaint{});
+                } else {
+                    const QString id = register_gradient(idx == 3);
+                    apply_paint(core::GradientRef{id.toStdString()});
+                }
+            });
+    auto pick_grad_color = [this, register_gradient](bool start_stop) {
+        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+            return;
+        }
+        const core::Color& cur = start_stop ? grad_start_color_ : grad_end_color_;
+        const QColor chosen = QColorDialog::getColor(QColor(cur.r, cur.g, cur.b, cur.a), this,
+                                                     start_stop ? tr("Gradient Start Color")
+                                                                : tr("Gradient End Color"),
+                                                     QColorDialog::ShowAlphaChannel);
+        if (!chosen.isValid()) {
+            return;
+        }
+        const core::Color col{static_cast<std::uint8_t>(chosen.red()),
+                              static_cast<std::uint8_t>(chosen.green()),
+                              static_cast<std::uint8_t>(chosen.blue()),
+                              static_cast<std::uint8_t>(chosen.alpha())};
+        if (start_stop) {
+            grad_start_color_ = col;
+        } else {
+            grad_end_color_ = col;
+        }
+        const bool radial = fill_type_combo_->currentIndex() == 3;
+        const QString id = register_gradient(radial);
+        if (const auto* obj = doc_->find_object(selected_id_)) {
+            core::Style st = obj->style;
+            st.fill = core::GradientRef{id.toStdString()};
+            if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                emit document_modified();
+                refresh();
+            }
+        }
+    };
+    connect(grad_start_btn_, &QPushButton::clicked, this, [pick_grad_color]() { pick_grad_color(true); });
+    connect(grad_end_btn_, &QPushButton::clicked, this, [pick_grad_color]() { pick_grad_color(false); });
+    connect(grad_angle_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+            [this, register_gradient](double) {
+                if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid() ||
+                    fill_type_combo_->currentIndex() != 2) {
+                    return;
+                }
+                const QString id = register_gradient(false);
+                if (const auto* obj = doc_->find_object(selected_id_)) {
+                    core::Style st = obj->style;
+                    st.fill = core::GradientRef{id.toStdString()};
+                    if (history_->execute(*doc_,
+                                          std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                        emit document_modified();
+                        refresh();
+                    }
+                }
+            });
 
     connect(stroke_btn_, &QPushButton::clicked, this, [this]() {
         if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
@@ -638,6 +833,138 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 }
             });
 
+    connect(linecap_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int idx) {
+                if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+                    return;
+                }
+                const auto* obj = doc_->find_object(selected_id_);
+                if (obj == nullptr) return;
+                core::Style st = obj->style;
+                st.stroke_linecap = static_cast<core::LineCap>(idx);
+                if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                    emit document_modified();
+                }
+            });
+    connect(linejoin_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int idx) {
+                if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+                    return;
+                }
+                const auto* obj = doc_->find_object(selected_id_);
+                if (obj == nullptr) return;
+                core::Style st = obj->style;
+                st.stroke_linejoin = static_cast<core::LineJoin>(idx);
+                if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                    emit document_modified();
+                }
+            });
+    connect(opacity_slider_, &QSlider::valueChanged, this, [this](int v) {
+        if (!updating_) {
+            opacity_spin_->setValue(static_cast<double>(v) / 100.0);
+        }
+    });
+    connect(fill_opacity_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+            [this](double val) {
+                if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+                    return;
+                }
+                const auto* obj = doc_->find_object(selected_id_);
+                if (obj == nullptr) return;
+                core::Style st = obj->style;
+                st.fill_opacity = val;
+                if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                    emit document_modified();
+                }
+            });
+    connect(stroke_opacity_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+            [this](double val) {
+                if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
+                    return;
+                }
+                const auto* obj = doc_->find_object(selected_id_);
+                if (obj == nullptr) return;
+                core::Style st = obj->style;
+                st.stroke_opacity = val;
+                if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                    emit document_modified();
+                }
+            });
+    connect(aspect_btn_, &QPushButton::toggled, this, [this](bool on) { aspect_linked_ = on; });
+    connect(rot_slider_, &QSlider::valueChanged, this, [this](int v) {
+        if (!updating_) {
+            rot_spin_->setValue(static_cast<double>(v));
+        }
+    });
+    connect(eye_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) return;
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) return;
+        if (history_->execute(*doc_, std::make_unique<core::SetFlagsCommand>(
+                                        selected_id_, !obj->visible, obj->locked))) {
+            emit document_modified();
+            refresh();
+        }
+    });
+    connect(lock_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) return;
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) return;
+        if (history_->execute(*doc_, std::make_unique<core::SetFlagsCommand>(
+                                         selected_id_, obj->visible, !obj->locked))) {
+            emit document_modified();
+            refresh();
+        }
+    });
+    connect(quick_dup_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) return;
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) return;
+        core::SceneObject copy = *obj;
+        copy.id = {};
+        copy.name += "_copy";
+        copy.transform = core::Transform::translation(16.0, 16.0).multiplied(copy.transform);
+        if (history_->execute(*doc_, std::make_unique<core::AddObjectCommand>(std::move(copy)))) {
+            emit document_modified();
+            refresh();
+        }
+    });
+    connect(quick_del_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) return;
+        if (history_->execute(*doc_, std::make_unique<core::DeleteObjectCommand>(selected_id_))) {
+            emit document_modified();
+            refresh();
+        }
+    });
+    connect(quick_front_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || !selected_id_.is_valid()) return;
+        if (doc_->reorder_object(selected_id_, true).has_value()) {
+            emit document_modified();
+            refresh();
+        }
+    });
+    connect(quick_back_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || !selected_id_.is_valid()) return;
+        if (doc_->reorder_object(selected_id_, false).has_value()) {
+            emit document_modified();
+            refresh();
+        }
+    });
+    connect(quick_center_btn_, &QPushButton::clicked, this, [this]() {
+        if (doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) return;
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) return;
+        const core::Rect bb = doc_->object_bounds(selected_id_);
+        const double dx = doc_->width() * 0.5 - (bb.x + bb.width * 0.5);
+        const double dy = doc_->height() * 0.5 - (bb.y + bb.height * 0.5);
+        const core::Transform t =
+            core::Transform::translation(dx, dy).multiplied(obj->transform);
+        if (history_->execute(*doc_, std::make_unique<core::ModifyTransformCommand>(selected_id_, t))) {
+            emit document_modified();
+            refresh();
+        }
+    });
+
     // Geometry edits act on the bounding box (what the user sees on the
     // canvas), not on raw transform components: position moves by delta,
     // size scales around the box's top-left, rotation turns around its center.
@@ -663,7 +990,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
         }
         apply_transform(core::Transform::translation(dx, dy).multiplied(obj->transform));
     };
-    auto apply_size = [this, apply_transform]() {
+    connect(pos_x_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
+    connect(pos_y_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
+    auto apply_size_axis = [this, apply_transform](bool width_axis) {
         if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
             return;
         }
@@ -672,8 +1001,21 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
             return;
         }
         const core::Rect bb = doc_->object_bounds(selected_id_);
-        const double sx = bb.width >= 1.0 ? size_w_spin_->value() / bb.width : 1.0;
-        const double sy = bb.height >= 1.0 ? size_h_spin_->value() / bb.height : 1.0;
+        double sx = 1.0;
+        double sy = 1.0;
+        if (width_axis && bb.width >= 1.0) {
+            sx = size_w_spin_->value() / bb.width;
+            if (aspect_linked_) {
+                sy = sx;
+            }
+        } else if (!width_axis && bb.height >= 1.0) {
+            sy = size_h_spin_->value() / bb.height;
+            if (aspect_linked_) {
+                sx = sy;
+            }
+        } else {
+            return;
+        }
         if (std::abs(sx - 1.0) < 1e-9 && std::abs(sy - 1.0) < 1e-9) {
             return;
         }
@@ -682,7 +1024,12 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 .multiplied(core::Transform::scaling(sx, sy))
                 .multiplied(core::Transform::translation(-bb.x, -bb.y));
         apply_transform(scale_around.multiplied(obj->transform));
+        refresh();
     };
+    connect(size_w_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+            [this, apply_size_axis]() { apply_size_axis(true); });
+    connect(size_h_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+            [this, apply_size_axis]() { apply_size_axis(false); });
     auto apply_rotation = [this, apply_transform]() {
         if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
             return;
@@ -704,11 +1051,8 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
         const double cy = bb.y + bb.height * 0.5;
         apply_transform(core::Transform::rotation_around(delta, cx, cy)
                             .multiplied(obj->transform));
+        refresh();
     };
-    connect(pos_x_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
-    connect(pos_y_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
-    connect(size_w_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_size);
-    connect(size_h_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_size);
     connect(rot_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_rotation);
 }
 
@@ -739,20 +1083,86 @@ void PropertiesPanel::refresh() {
     form_widget_->show();
     name_edit_->setText(QString::fromStdString(obj->name));
 
+    eye_btn_->setIcon(eye_icon(obj->visible));
+    eye_btn_->setToolTip(obj->visible ? tr("Hide this object") : tr("Show this object"));
+    lock_btn_->setIcon(lock_icon(obj->locked));
+    lock_btn_->setToolTip(obj->locked ? tr("Unlock (allow selecting on the canvas)")
+                                      : tr("Lock (prevent selecting on the canvas)"));
+
+    int fill_type = 1;
+    QString fill_bg = QStringLiteral("transparent");
+    QColor fill_text_base(0, 0, 0);
     if (const auto* c = std::get_if<core::Color>(&obj->style.fill)) {
-        fill_btn_->setText(QString::fromStdString(c->to_hex()));
+        fill_type = 0;
+        const QString hex = QString::fromStdString(c->to_hex());
+        fill_btn_->setText(hex);
+        fill_bg = hex;
+        fill_text_base = QColor(c->r, c->g, c->b);
+        grad_start_color_ = *c;
+    } else if (const auto* gref = std::get_if<core::GradientRef>(&obj->style.fill)) {
+        const core::GradientVariant* grad = doc_->find_gradient(gref->gradient_id);
+        const auto* lin = grad != nullptr ? std::get_if<core::LinearGradient>(grad) : nullptr;
+        const auto* rad = grad != nullptr ? std::get_if<core::RadialGradient>(grad) : nullptr;
+        fill_type = rad != nullptr ? 3 : 2;
+        const std::vector<core::GradientStop>* stops =
+            lin != nullptr ? &lin->stops : (rad != nullptr ? &rad->stops : nullptr);
+        if (stops != nullptr && !stops->empty()) {
+            grad_start_color_ = stops->front().color;
+            grad_end_color_ = stops->back().color;
+            const QColor sc(grad_start_color_.r, grad_start_color_.g, grad_start_color_.b);
+            const QColor ec(grad_end_color_.r, grad_end_color_.g, grad_end_color_.b);
+            fill_bg = rad != nullptr
+                ? QStringLiteral("qradialgradient(cx:0.5, cy:0.5, radius:0.5, stop:0 %1, stop:1 %2)")
+                      .arg(sc.name(), ec.name())
+                : QStringLiteral("qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 %1, stop:1 %2)")
+                      .arg(sc.name(), ec.name());
+            fill_text_base = sc;
+            fill_btn_->setText(tr("Gradient"));
+            if (lin != nullptr) {
+                double ang = std::atan2(lin->y2 - lin->y1, lin->x2 - lin->x1) * 180.0 / std::numbers::pi;
+                if (ang < 0.0) ang += 360.0;
+                grad_angle_spin_->setValue(ang);
+            }
+        } else {
+            fill_btn_->setText(tr("Gradient (missing)"));
+        }
     } else {
-        fill_btn_->setText(tr("None / Gradient"));
+        fill_btn_->setText(tr("None"));
+        fill_text_base = QColor(255, 255, 255);
+    }
+    fill_type_combo_->setCurrentIndex(fill_type);
+    paint_swatch(fill_btn_, fill_bg, fill_text_base);
+    fill_btn_->setEnabled(fill_type == 0);
+    grad_row_->setVisible(fill_type >= 2);
+    if (auto* fl = qobject_cast<QFormLayout*>(form_widget_->layout())) {
+        fl->setRowVisible(grad_row_index_, fill_type >= 2);
+    }
+    grad_angle_spin_->setEnabled(fill_type == 2);
+    {
+        const QColor sc(grad_start_color_.r, grad_start_color_.g, grad_start_color_.b);
+        const QColor ec(grad_end_color_.r, grad_end_color_.g, grad_end_color_.b);
+        paint_swatch(grad_start_btn_, sc.name(), sc);
+        paint_swatch(grad_end_btn_, ec.name(), ec);
+        grad_start_btn_->setText(QString::fromStdString(grad_start_color_.to_hex()));
+        grad_end_btn_->setText(QString::fromStdString(grad_end_color_.to_hex()));
     }
 
     if (const auto* c = std::get_if<core::Color>(&obj->style.stroke)) {
-        stroke_btn_->setText(QString::fromStdString(c->to_hex()));
+        const QString hex = QString::fromStdString(c->to_hex());
+        stroke_btn_->setText(hex);
+        paint_swatch(stroke_btn_, hex, QColor(c->r, c->g, c->b));
     } else {
         stroke_btn_->setText(tr("None"));
+        paint_swatch(stroke_btn_, QStringLiteral("transparent"), QColor(255, 255, 255));
     }
 
+    linecap_combo_->setCurrentIndex(static_cast<int>(obj->style.stroke_linecap));
+    linejoin_combo_->setCurrentIndex(static_cast<int>(obj->style.stroke_linejoin));
     stroke_width_spin_->setValue(obj->style.stroke_width);
     opacity_spin_->setValue(obj->style.opacity);
+    opacity_slider_->setValue(static_cast<int>(std::round(obj->style.opacity * 100.0)));
+    fill_opacity_spin_->setValue(obj->style.fill_opacity);
+    stroke_opacity_spin_->setValue(obj->style.stroke_opacity);
     const core::Rect bb = doc_->object_bounds(selected_id_);
     pos_x_spin_->setValue(bb.x);
     pos_y_spin_->setValue(bb.y);
@@ -763,6 +1173,7 @@ void PropertiesPanel::refresh() {
     double angle = std::atan2(obj->transform.b, obj->transform.a) * 180.0 / std::numbers::pi;
     if (angle < 0.0) angle += 360.0;
     rot_spin_->setValue(angle);
+    rot_slider_->setValue(static_cast<int>(std::round(angle)) % 360);
     updating_ = false;
 }
 

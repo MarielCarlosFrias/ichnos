@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QAction>
+#include <QComboBox>
+#include <QSlider>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -78,6 +80,29 @@ private:
     QDoubleSpinBox* size_h_spin_{nullptr};
     QDoubleSpinBox* rot_spin_{nullptr};
     QPushButton* no_fill_btn_{nullptr};
+    QComboBox* fill_type_combo_{nullptr};
+    QPushButton* grad_start_btn_{nullptr};
+    QPushButton* grad_end_btn_{nullptr};
+    QDoubleSpinBox* grad_angle_spin_{nullptr};
+    QWidget* grad_row_{nullptr};
+    int grad_row_index_{-1};
+    QComboBox* linecap_combo_{nullptr};
+    QComboBox* linejoin_combo_{nullptr};
+    QSlider* opacity_slider_{nullptr};
+    QDoubleSpinBox* fill_opacity_spin_{nullptr};
+    QDoubleSpinBox* stroke_opacity_spin_{nullptr};
+    QSlider* rot_slider_{nullptr};
+    QPushButton* aspect_btn_{nullptr};
+    QPushButton* eye_btn_{nullptr};
+    QPushButton* lock_btn_{nullptr};
+    core::Color grad_start_color_{0, 0, 0, 255};
+    core::Color grad_end_color_{255, 255, 255, 255};
+    bool aspect_linked_{false};
+    QPushButton* quick_dup_btn_{nullptr};
+    QPushButton* quick_del_btn_{nullptr};
+    QPushButton* quick_front_btn_{nullptr};
+    QPushButton* quick_back_btn_{nullptr};
+    QPushButton* quick_center_btn_{nullptr};
 };
 
 /// Welcoming start screen with drag-and-drop prompt and quick actions.
