@@ -46,6 +46,7 @@ struct TraceOptions {
     bool stack_gapless{true};      ///< Sort color layers largest-first for gapless stacking.
     bool ignore_white_bg{false};   ///< Skip near-white background layers in Color mode.
     bool discard_background{true}; ///< Detect and drop the border background (color mode, ADR 0006).
+    bool separate_shapes{true};    ///< Emit one object per connected component (mono/color).
 
     bool preserve_strokes{false};         ///< Emit centerline strokes for constant-width bands (D1 item 10).
     double stroke_width_variation{0.05};  ///< Max width CV for stroke preservation (D1 item 10).

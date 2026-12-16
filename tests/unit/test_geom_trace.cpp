@@ -836,3 +836,131 @@ TEST_CASE("Traced thin ring keeps every curve within budget of the contour") {
     REQUIRE(worst > 0.0);
     CHECK(worst <= 2.0);
 }
+
+TEST_CASE("Monochrome sheet separates connected components into objects") {
+    auto img_res = ImageBuffer::create(160, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (int x = 20; x < 50; ++x) {
+        for (int y = 20; y < 50; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::black());
+        }
+    }
+    for (int x = 90; x < 120; ++x) {
+        for (int y = 20; y < 50; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::black());
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto* root = traced->document.find_object(traced->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto& children = std::get<GroupGeometry>(root->geometry).children;
+    REQUIRE(children.size() == 2);
+    const auto* first = traced->document.find_object(children[0]);
+    const auto* second = traced->document.find_object(children[1]);
+    REQUIRE(first != nullptr);
+    REQUIRE(second != nullptr);
+    CHECK(first->name == "Forma 1");
+    CHECK(second->name == "Forma 2");
+    CHECK(std::holds_alternative<Color>(first->style.fill));
+    CHECK(std::get<Color>(first->style.fill) == Color::black());
+    CHECK(first->style.fill_rule == FillRule::EvenOdd);
+}
+
+TEST_CASE("Touching blobs merge into one object (raster connectivity)") {
+    // Adjacent pixel columns form a single connected region: like potrace,
+    // shapes that touch are one shape, not two objects.
+    auto img_res = ImageBuffer::create(160, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (int x = 50; x < 110; ++x) {
+        for (int y = 20; y < 50; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::black());
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto* root = traced->document.find_object(traced->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto& children = std::get<GroupGeometry>(root->geometry).children;
+    REQUIRE(children.size() == 1);
+    const auto* only = traced->document.find_object(children[0]);
+    REQUIRE(only != nullptr);
+    CHECK(only->name == "Contorno");
+}
+
+TEST_CASE("Hole loop never becomes its own object") {
+    auto img_res = ImageBuffer::create(140, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    for (int x = 40; x < 100; ++x) {
+        for (int y = 20; y < 60; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::black());
+        }
+    }
+    for (int x = 55; x < 85; ++x) {
+        for (int y = 32; y < 48; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::white());
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto* root = traced->document.find_object(traced->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto& children = std::get<GroupGeometry>(root->geometry).children;
+    REQUIRE(children.size() == 1);
+    const auto* obj = traced->document.find_object(children[0]);
+    REQUIRE(obj != nullptr);
+    const auto& path = std::get<PathData>(obj->geometry);
+    std::size_t moves = 0;
+    for (const auto& seg : path.segments()) {
+        if (seg.command == PathCommand::MoveTo) {
+            ++moves;
+        }
+    }
+    CHECK(moves == 2);
+}
+
+TEST_CASE("Reading order names components top-to-bottom, left-to-right") {
+    auto img_res = ImageBuffer::create(160, 110, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer img = std::move(*img_res);
+    const auto paint = [&img](int x0, int y0) {
+        for (int x = x0; x < x0 + 30; ++x) {
+            for (int y = y0; y < y0 + 30; ++y) {
+                img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                              Color::black());
+            }
+        }
+    };
+    paint(20, 15);   // top-left    -> Forma 1
+    paint(90, 15);   // top-right   -> Forma 2
+    paint(20, 70);   // bottom-left -> Forma 3
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    const auto* root = traced->document.find_object(traced->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto& children = std::get<GroupGeometry>(root->geometry).children;
+    REQUIRE(children.size() == 3);
+    const char* expected[] = {"Forma 1", "Forma 2", "Forma 3"};
+    for (std::size_t i = 0; i < children.size(); ++i) {
+        const auto* obj = traced->document.find_object(children[i]);
+        REQUIRE(obj != nullptr);
+        CHECK(obj->name == expected[i]);
+    }
+}

@@ -6,11 +6,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "centerline.hpp"
 #include "contour.hpp"
 #include "coverage.hpp"
+#include "ichnos/trace/components.hpp"
 #include "lab.hpp"
 #include "ichnos/geom/geom.hpp"
 #include "ichnos/geom/primitive_fit.hpp"
@@ -1265,13 +1267,66 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
             emitted_stroke = true;
         }
     }
-    if (!emitted_stroke) {
+    struct EmittedShape {
+        std::string name;
+        core::PathData geometry;
+        bool stroke{false};
+    };
+    std::vector<EmittedShape> pending;
+    if (emitted_stroke) {
+        if (!combined.empty()) {
+            pending.push_back({"Traco", std::move(combined), true});
+        }
+    } else if (options.separate_shapes) {
+        StageTimer timer(stage_ms, "geometry");
+        const auto comps = sort_reading_order(split_loops_into_components(loops));
+        for (const auto& comp : comps) {
+            if (nodes >= options.max_nodes) {
+                break;
+            }
+            core::PathData comp_path;
+            std::size_t comp_nodes = 0;
+            for (const auto& loop : comp.loops) {
+                if (nodes + comp_nodes >= options.max_nodes) {
+                    break;
+                }
+                std::size_t loop_nodes = 0;
+                bool dropped = false;
+                auto fit_res = fit_loop_with_search(loop, options, min_area, loop_nodes, dropped);
+                if (!fit_res) {
+                    return core::Unexpected(fit_res.error());
+                }
+                if (dropped || fit_res->empty()) {
+                    ++removed;
+                    continue;
+                }
+                comp_nodes += loop_nodes;
+                for (const auto& seg : fit_res->segments()) {
+                    comp_path.add_segment(seg);
+                }
+            }
+            if (comp_path.empty()) {
+                continue;
+            }
+            nodes += comp_nodes;
+            pending.push_back({"", std::move(comp_path), false});
+        }
+        if (pending.size() == 1) {
+            pending[0].name = "Contorno";
+        } else {
+            for (std::size_t i = 0; i < pending.size(); ++i) {
+                pending[i].name = "Forma " + std::to_string(i + 1);
+            }
+        }
+    } else {
         StageTimer timer(stage_ms, "geometry");
         auto fit_res = fit_loops(loops, options, nodes, removed, min_area);
         if (!fit_res) {
             return core::Unexpected(fit_res.error());
         }
-        combined = std::move(*fit_res);
+        if (!fit_res->empty()) {
+            pending.push_back({"Contorno", std::move(*fit_res), false});
+        }
     }
 
     TraceResult result;
@@ -1279,10 +1334,10 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
     const double h = static_cast<double>(image.height());
     result.document.set_dimensions(w, h, {0.0, 0.0, w, h});
 
-    if (!combined.empty()) {
+    for (auto& shape : pending) {
         core::SceneObject obj;
-        obj.name = emitted_stroke ? "Traco" : "Contorno";
-        if (emitted_stroke) {
+        obj.name = shape.name;
+        if (shape.stroke) {
             obj.style.fill = core::NoPaint{};
             obj.style.stroke = options.foreground_color;
             obj.style.stroke_width = stroke.width_px;
@@ -1293,12 +1348,14 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
             obj.style.stroke = core::NoPaint{};
             obj.style.fill_rule = core::FillRule::EvenOdd;
         }
-        obj.geometry = std::move(combined);
+        obj.geometry = std::move(shape.geometry);
         auto add_res = result.document.add_object(std::move(obj));
         if (!add_res) {
             return core::Unexpected(add_res.error());
         }
-        result.stats.path_count = 1;
+    }
+    if (!pending.empty()) {
+        result.stats.path_count = pending.size();
         result.stats.color_count = 1;
     }
 

@@ -9,6 +9,7 @@ add_library(ichnos-trace STATIC
     src/lab.cpp
     src/analyze.cpp
     src/coverage.cpp
+    src/components.cpp
 )
 
 add_library(Ichnos::Trace ALIAS ichnos-trace)
