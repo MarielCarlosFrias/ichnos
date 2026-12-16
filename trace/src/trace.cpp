@@ -1288,9 +1288,6 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
             core::PathData comp_path;
             std::size_t comp_nodes = 0;
             for (const auto& loop : comp.loops) {
-                if (nodes + comp_nodes >= options.max_nodes) {
-                    break;
-                }
                 std::size_t loop_nodes = 0;
                 bool dropped = false;
                 auto fit_res = fit_loop_with_search(loop, options, min_area, loop_nodes, dropped);
@@ -1307,6 +1304,12 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
                 }
             }
             if (comp_path.empty()) {
+                continue;
+            }
+            // Whole-or-nothing per component (color semantics): a component
+            // that does not fit is dropped instead of emitted partially —
+            // skipping only its hole loop would turn a ring into a disk.
+            if (nodes + comp_nodes > options.max_nodes) {
                 continue;
             }
             nodes += comp_nodes;

@@ -1153,17 +1153,13 @@ TEST_CASE("Color mode separates components inside color folders") {
     REQUIRE(blue_a != nullptr);
     CHECK(blue_a->name.starts_with("camada "));
 
-    // Review Focus 4: the node budget still stops emission; overshoot is
-    // bounded by one component's fit, measured from the unlimited run.
-    std::size_t max_comp_nodes = 0;
-    for (const auto& path : all_document_paths(traced->document)) {
-        max_comp_nodes = std::max(max_comp_nodes, path.node_count());
-    }
+    // Review Focus 4: the node budget is strict in both modes — a component
+    // that does not fit is dropped whole, so the total never exceeds it.
     TraceOptions tight = opts;
     tight.max_nodes = 12;
     const auto bounded = trace_image(img, tight);
     REQUIRE(bounded.has_value());
-    CHECK(bounded->stats.node_count <= 12 + max_comp_nodes);
+    CHECK(bounded->stats.node_count <= static_cast<std::size_t>(tight.max_nodes));
 }
 
 TEST_CASE("fit_page_to_content crops the viewBox to content with 16px margin") {
@@ -1216,4 +1212,59 @@ TEST_CASE("fit_page_to_content crops the viewBox to content with 16px margin") {
     REQUIRE(s1.has_value());
     REQUIRE(s2.has_value());
     CHECK(*s1 == *s2);  // determinism under crop
+}
+
+TEST_CASE("monochrome budget emits components whole or not at all") {
+    // A ring whose hole loop cannot fit the budget must not be emitted with
+    // the hole skipped (silent filled disk): the component is all-or-nothing,
+    // like the color path.
+    auto img_res = ImageBuffer::create(140, 80, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    for (int x = 40; x < 100; ++x) {
+        for (int y = 20; y < 60; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::black());
+        }
+    }
+    for (int x = 55; x < 85; ++x) {
+        for (int y = 32; y < 48; ++y) {
+            img.set_pixel(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                          Color::white());
+        }
+    }
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    opts.max_nodes = 4;
+    const auto tight = trace_image(img, opts);
+    REQUIRE(tight.has_value());
+    const auto* root = tight->document.find_object(tight->document.root_id());
+    REQUIRE(root != nullptr);
+    CHECK(std::get<GroupGeometry>(root->geometry).children.size() == 0);
+    CHECK(tight->stats.node_count <= 4);
+
+    // Two blobs at a budget that fits one component: the second is dropped
+    // whole, never partially emitted.
+    auto img2_res = ImageBuffer::create(160, 80, Color::white());
+    REQUIRE(img2_res.has_value());
+    ImageBuffer& img2 = *img2_res;
+    const auto paint = [&img2](int x0, int y0) {
+        for (int x = x0; x < x0 + 30; ++x) {
+            for (int y = y0; y < y0 + 30; ++y) {
+                img2.set_pixel(static_cast<std::uint32_t>(x),
+                               static_cast<std::uint32_t>(y), Color::black());
+            }
+        }
+    };
+    paint(20, 20);
+    paint(90, 20);
+    TraceOptions opts2 = TraceOptions::from_preset(TracePreset::Logo);
+    opts2.mode = TraceMode::Monochrome;
+    opts2.max_nodes = 6;
+    const auto bounded = trace_image(img2, opts2);
+    REQUIRE(bounded.has_value());
+    const auto* root2 = bounded->document.find_object(bounded->document.root_id());
+    REQUIRE(root2 != nullptr);
+    CHECK(std::get<GroupGeometry>(root2->geometry).children.size() == 1);
+    CHECK(bounded->stats.node_count <= 6);
 }
