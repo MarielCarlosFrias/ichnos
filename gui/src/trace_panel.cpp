@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QColorDialog>
 #include <QMenu>
+#include <QScrollArea>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -347,12 +348,26 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
                                   "the traced render against the original (1.000 = identical)."));
     layout->addWidget(metrics_label_);
 
+    // Palette chips live in a horizontal scroll strip: a trace can emit hundreds
+    // of colour groups (pixel art on a noisy image produced 252), and letting
+    // that many fixed-size chips drive the panel width used to blow the whole
+    // Inspector dock — and the window — far past the screen edge.
     chips_row_ = new QHBoxLayout();
     chips_row_->setContentsMargins(0, 0, 0, 0);
     chips_row_->setSpacing(4);
     chips_row_->addWidget(new QLabel(tr("Palette:"), this));
     chips_row_->addStretch();
-    layout->addLayout(chips_row_);
+    auto* chips_host = new QWidget(this);
+    chips_host->setLayout(chips_row_);
+    auto* chips_scroll = new QScrollArea(this);
+    chips_scroll->setWidget(chips_host);
+    chips_scroll->setWidgetResizable(false);
+    chips_scroll->setFrameShape(QFrame::NoFrame);
+    chips_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    chips_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    chips_scroll->setMinimumHeight(26);
+    chips_scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+    layout->addWidget(chips_scroll);
 
     diff_check_ = new QCheckBox(tr("Show difference (x4)"), this);
     diff_check_->setToolTip(tr("Preview shows the difference between original and traced result "
@@ -613,12 +628,15 @@ struct PaletteEntry {
 }  // namespace
 
 void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& palette) {
-    while (chips_row_->count() > 2) {
-        auto* item = chips_row_->takeAt(2);
-        if (item->widget() != nullptr) {
+    // Drop only the chips, keeping the leading label and the trailing stretch.
+    // (The old loop removed from index 2 upwards, which never removed the chip
+    // at index 1 and eventually ate the stretch, leaving stale swatches.)
+    for (int i = chips_row_->count() - 1; i >= 1; --i) {
+        QLayoutItem* item = chips_row_->itemAt(i);
+        if (item != nullptr && item->widget() != nullptr) {
+            chips_row_->takeAt(i);
             item->widget()->deleteLater();
         }
-        delete item;
     }
     if (palette.isEmpty()) {
         return;

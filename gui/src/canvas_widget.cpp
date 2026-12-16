@@ -233,12 +233,57 @@ std::optional<CanvasWidget::SelectionGeom> CanvasWidget::selection_geometry(core
     return geom;
 }
 
+// Magnetic snap radius: about 6 screen pixels, converted to document units,
+// capped at 45% of the grid step so a free-movement zone always remains.
+double CanvasWidget::snap_threshold_doc() const noexcept {
+    return std::min(6.0 / std::max(zoom_, 1e-6), grid_step_ * 0.45);
+}
+
 QPointF CanvasWidget::maybe_snap(QPointF doc_pt) const noexcept {
     if (!snap_to_grid_) {
         return doc_pt;
     }
-    return {std::round(doc_pt.x() / grid_step_) * grid_step_,
-            std::round(doc_pt.y() / grid_step_) * grid_step_};
+    // When the grid is too dense on screen to hit lines reliably, disable
+    // snapping instead of trapping the cursor on every pixel.
+    if (grid_step_ * zoom_ < 6.0) {
+        return doc_pt;
+    }
+    const double threshold = snap_threshold_doc();
+    const double snapped_x = std::round(doc_pt.x() / grid_step_) * grid_step_;
+    const double snapped_y = std::round(doc_pt.y() / grid_step_) * grid_step_;
+    return {std::abs(snapped_x - doc_pt.x()) <= threshold ? snapped_x : doc_pt.x(),
+            std::abs(snapped_y - doc_pt.y()) <= threshold ? snapped_y : doc_pt.y()};
+}
+
+QPointF CanvasWidget::snap_move_delta(double dx, double dy) const noexcept {
+    if (!snap_to_grid_ || grid_step_ * zoom_ < 6.0) {
+        return {dx, dy};
+    }
+    // Photoshop-style object snap: magnetically align the object's snapped
+    // bounding-box lines (left/center/right, top/middle/bottom) to grid
+    // lines, keeping the smallest correction per axis. Free movement
+    // everywhere else.
+    const double threshold = snap_threshold_doc();
+    const double left = move_orig_bounds_.x + dx;
+    const double center_x = left + move_orig_bounds_.width * 0.5;
+    const double right = left + move_orig_bounds_.width;
+    const double top = move_orig_bounds_.y + dy;
+    const double center_y = top + move_orig_bounds_.height * 0.5;
+    const double bottom = top + move_orig_bounds_.height;
+    const auto axis_adjust = [this, threshold](double a, double b, double c) {
+        double best = 0.0;
+        double best_abs = threshold + 1.0;
+        for (const double line : {a, b, c}) {
+            const double adjust = std::round(line / grid_step_) * grid_step_ - line;
+            if (std::abs(adjust) < best_abs) {
+                best_abs = std::abs(adjust);
+                best = adjust;
+            }
+        }
+        return best_abs <= threshold ? best : 0.0;
+    };
+    return {dx + axis_adjust(left, center_x, right),
+            dy + axis_adjust(top, center_y, bottom)};
 }
 
 QPointF CanvasWidget::constrain_drag(QPointF start, QPointF curr, bool shift) const noexcept {
@@ -589,7 +634,8 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
         return;
     }
 
-    const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
+    const QPointF raw_doc_pt = screen_to_doc(event->position());
+    const QPointF doc_pt = maybe_snap(raw_doc_pt);
 
     if (tool_ == ToolMode::Zoom) {
         const bool zoom_out = (event->modifiers() & Qt::AltModifier) != 0 ||
@@ -650,10 +696,10 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
                     if (const auto* obj = doc_->find_object(selected_id_)) {
                         rotating_ = true;
                         rotate_center_ = geom->center;
-                        rotate_start_angle_ = std::atan2(doc_pt.y() - geom->center.y,
-                                                         doc_pt.x() - geom->center.x);
+                        rotate_start_angle_ = std::atan2(raw_doc_pt.y() - geom->center.y,
+                                                         raw_doc_pt.x() - geom->center.x);
                         move_orig_transform_ = obj->transform;
-                        drag_start_doc_ = doc_pt;
+                        drag_start_doc_ = raw_doc_pt;
                         emit status_hint(tr("Rotate: drag to rotate (Shift snaps to 15°)"));
                         return;
                     }
@@ -668,7 +714,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
                             resize_handle_ = kHandles[hi];
                             resize_orig_bounds_ = doc_->object_bounds(selected_id_);
                             move_orig_transform_ = obj->transform;
-                            drag_start_doc_ = doc_pt;
+                            drag_start_doc_ = raw_doc_pt;
                             return;
                         }
                     }
@@ -676,7 +722,7 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
             }
         }
 
-        const auto hit = hit_test({doc_pt.x(), doc_pt.y()});
+        const auto hit = hit_test({raw_doc_pt.x(), raw_doc_pt.y()});
         if (shift_held_ && hit.is_valid() && selected_id_.is_valid() && hit != selected_id_) {
             secondary_id_ = hit;
             emit status_hint(tr("2 objects selected — ready for Boolean or Group operation"));
@@ -687,8 +733,9 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
         if (hit.is_valid()) {
             if (const auto* obj = doc_->find_object(hit)) {
                 moving_object_ = true;
-                drag_start_doc_ = doc_pt;
+                drag_start_doc_ = raw_doc_pt;
                 move_orig_transform_ = obj->transform;
+                move_orig_bounds_ = doc_->object_bounds(hit);
             }
         }
         return;
@@ -790,12 +837,13 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
 
-    const QPointF doc_pt = maybe_snap(screen_to_doc(event->position()));
+    const QPointF raw_doc_pt = screen_to_doc(event->position());
+    const QPointF doc_pt = maybe_snap(raw_doc_pt);
 
     if (rotating_ && doc_ != nullptr && selected_id_.is_valid()) {
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
             const double cur_angle =
-                std::atan2(doc_pt.y() - rotate_center_.y, doc_pt.x() - rotate_center_.x);
+                std::atan2(raw_doc_pt.y() - rotate_center_.y, raw_doc_pt.x() - rotate_center_.x);
             double delta_deg = (cur_angle - rotate_start_angle_) * 180.0 / std::numbers::pi;
             if (shift_held_) {
                 delta_deg = std::round(delta_deg / 15.0) * 15.0;
@@ -849,11 +897,11 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
             // sideways translates the object along that axis instead of
             // scaling a zero dimension.
             if (orig_w < 1.0 && (east || west)) {
-                result = core::Transform::translation(doc_pt.x() - drag_start_doc_.x(), 0.0)
+                result = core::Transform::translation(raw_doc_pt.x() - drag_start_doc_.x(), 0.0)
                              .multiplied(result);
             }
             if (orig_h < 1.0 && (north || south)) {
-                result = core::Transform::translation(0.0, doc_pt.y() - drag_start_doc_.y())
+                result = core::Transform::translation(0.0, raw_doc_pt.y() - drag_start_doc_.y())
                              .multiplied(result);
             }
             obj->transform = result;
@@ -864,9 +912,11 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
 
     if (moving_object_ && doc_ != nullptr && selected_id_.is_valid()) {
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
-            const double dx = doc_pt.x() - drag_start_doc_.x();
-            const double dy = doc_pt.y() - drag_start_doc_.y();
-            obj->transform = core::Transform::translation(dx, dy).multiplied(move_orig_transform_);
+            const double dx = raw_doc_pt.x() - drag_start_doc_.x();
+            const double dy = raw_doc_pt.y() - drag_start_doc_.y();
+            const QPointF snapped = snap_move_delta(dx, dy);
+            obj->transform =
+                core::Transform::translation(snapped.x(), snapped.y()).multiplied(move_orig_transform_);
             update();
         }
         return;
@@ -956,7 +1006,7 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
             }
         }
         if (cursor == Qt::ArrowCursor) {
-            new_hover = hit_test({doc_pt.x(), doc_pt.y()});
+            new_hover = hit_test({raw_doc_pt.x(), raw_doc_pt.y()});
             if (new_hover.is_valid()) {
                 cursor = Qt::SizeAllCursor;
             }

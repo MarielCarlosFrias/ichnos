@@ -2,10 +2,17 @@
 #include <cmath>
 #include <filesystem>
 #include <QApplication>
+#include <QComboBox>
+#include <QColor>
+#include <QDockWidget>
+#include <QLabel>
 #include <QMouseEvent>
 #include <QToolButton>
 #include <QCoreApplication>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <thread>
 
 #include "ichnos/gui/batch_trace.hpp"
@@ -278,6 +285,59 @@ TEST_CASE("Vertical line: move by body, resize by endpoint, rotate by handle") {
     CHECK(std::abs(found->transform.b) > 0.01);
 }
 
+TEST_CASE("Snap-to-grid magnetically aligns an object instead of locking it to cells") {
+    MainWindow win;
+    win.new_document();
+    win.resize(1000, 760);
+    win.show();
+    QCoreApplication::processEvents();
+    auto* canvas = win.canvas();
+    REQUIRE(canvas != nullptr);
+
+    // Rect at (200, 200), 48x48 — bounding-box lines at 200/224/248, none of
+    // them on a 16 px grid line.
+    SceneObject obj;
+    obj.name = "snap_rect";
+    obj.style.fill = Color{56, 189, 248, 255};
+    obj.geometry = RectGeometry{200.0, 200.0, 48.0, 48.0, 0.0, 0.0};
+    REQUIRE(win.history().execute(win.document(), std::make_unique<AddObjectCommand>(std::move(obj)))
+                .has_value());
+    const auto& children =
+        std::get<GroupGeometry>(win.document().find_object(win.document().root_id())->geometry)
+            .children;
+    REQUIRE(!children.empty());
+    const ObjectId id = children.back();
+    canvas->set_tool(ToolMode::Select);
+    canvas->set_snap_to_grid(true);
+    canvas->set_selected_id(id);
+    const auto scr = [canvas](double x, double y) { return canvas->doc_to_screen({x, y}); };
+    const auto send_mouse = [canvas](QEvent::Type type, QPointF pos, Qt::MouseButtons buttons) {
+        QMouseEvent ev(type, pos, pos, Qt::LeftButton, buttons, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &ev);
+    };
+    const auto* found = win.document().find_object(id);
+    REQUIRE(found != nullptr);
+
+    // Drag by +6 doc px in x. Raw delta would put the left edge at 206; the
+    // magnetic snap should pull it to 208 (the nearest grid line), so the
+    // object lands exactly on the grid instead of jumping a whole 16 px cell
+    // (old behaviour produced e == 16 or 0) and instead of refusing to move.
+    send_mouse(QEvent::MouseButtonPress, scr(224, 224), Qt::LeftButton);
+    send_mouse(QEvent::MouseMove, scr(230, 224), Qt::LeftButton);
+    send_mouse(QEvent::MouseButtonRelease, scr(230, 224), Qt::NoButton);
+    found = win.document().find_object(id);
+    CHECK(ichnos::test::approx_equal(found->transform.e, 8.0, 0.5));
+    CHECK(ichnos::test::approx_equal(found->transform.f, 0.0, 0.5));
+
+    // With snap disabled the same drag moves the object freely by exactly 6 px.
+    canvas->set_snap_to_grid(false);
+    send_mouse(QEvent::MouseButtonPress, scr(232, 224), Qt::LeftButton);
+    send_mouse(QEvent::MouseMove, scr(238, 224), Qt::LeftButton);
+    send_mouse(QEvent::MouseButtonRelease, scr(238, 224), Qt::NoButton);
+    found = win.document().find_object(id);
+    CHECK(ichnos::test::approx_equal(found->transform.e, 14.0, 0.5));
+}
+
 TEST_CASE("Properties panel geometry fields edit position and rotation") {
     MainWindow win;
     win.new_document();
@@ -329,6 +389,131 @@ TEST_CASE("Properties panel geometry fields edit position and rotation") {
     const auto* after_rot = win.document().find_object(id);
     REQUIRE(after_rot != nullptr);
     CHECK(std::abs(after_rot->transform.b) > 0.9);
+}
+
+namespace {
+
+// Wait until the async trace worker goes idle (plus a few event-loop turns so
+// queued worker_done signals are delivered).
+void diag_wait_idle(TracePanel* panel) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (panel->is_running() && std::chrono::steady_clock::now() < deadline) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (int i = 0; i < 20; ++i) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+[[nodiscard]] int count_chips(TracePanel* panel) {
+    int chips = 0;
+    for (QToolButton* b : panel->findChildren<QToolButton*>()) {
+        if (!b->property("paletteHex").toString().isEmpty()) {
+            ++chips;
+        }
+    }
+    return chips;
+}
+
+// Colour groups of a traced document, mirroring the panel's palette source.
+[[nodiscard]] std::size_t emitted_group_count(const Document& doc) {
+    std::size_t count = 0;
+    const auto* root = doc.find_object(doc.root_id());
+    if (root == nullptr) {
+        return 0;
+    }
+    const auto* grp = std::get_if<GroupGeometry>(&root->geometry);
+    if (grp == nullptr) {
+        return 0;
+    }
+    for (const ObjectId gid : grp->children) {
+        const auto* group = doc.find_object(gid);
+        if (group == nullptr || !group->is_group()) {
+            continue;
+        }
+        const auto& children = std::get<GroupGeometry>(group->geometry).children;
+        if (children.empty()) {
+            continue;
+        }
+        const auto* child = doc.find_object(children.front());
+        if (child != nullptr && std::holds_alternative<Color>(child->style.fill)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+// 32 vertical stripes of distinct colours: pixel-art tracing keeps every stripe
+// as its own colour group, mimicking the many-group outputs that used to blow
+// the Inspector width up.
+[[nodiscard]] ImageBuffer make_stripes_image(std::uint32_t stripes) {
+    auto img_res = ImageBuffer::create(stripes * 4, 32, Color::white());
+    for (std::uint32_t s = 0; s < stripes; ++s) {
+        const auto hue = static_cast<int>(s * 360 / stripes);
+        const QColor c = QColor::fromHsv(hue, 220, 220);
+        for (std::uint32_t x = s * 4; x < s * 4 + 4; ++x) {
+            for (std::uint32_t y = 0; y < 32; ++y) {
+                img_res->set_pixel(x, y, Color{static_cast<std::uint8_t>(c.red()),
+                                               static_cast<std::uint8_t>(c.green()),
+                                               static_cast<std::uint8_t>(c.blue()), 255});
+            }
+        }
+    }
+    return *img_res;
+}
+
+}  // namespace
+
+TEST_CASE("Vectorize palette chips never blow up the Inspector width") {
+    MainWindow win;
+    win.new_document();
+    win.resize(1280, 800);
+    win.show();
+    QCoreApplication::processEvents();
+    auto* panel = win.trace_panel();
+    REQUIRE(panel != nullptr);
+
+    const auto combos = panel->findChildren<QComboBox*>();
+    REQUIRE(combos.size() >= 1);
+    combos.first()->setCurrentIndex(2);  // Pixel Art: one group per stripe colour.
+    QCoreApplication::processEvents();
+
+    panel->set_source_image(make_stripes_image(32));
+    diag_wait_idle(panel);
+
+    // 32 colour groups used to insert 32 fixed 24 px chips into the panel's
+    // horizontal layout, driving minimumSizeHint past 900 px and forcing the
+    // dock (and with it the whole window) far beyond the screen. The chips must
+    // stay inside a scroll strip instead.
+    CHECK(count_chips(panel) >= 16);
+    CHECK(panel->minimumSizeHint().width() <= 600);
+}
+
+TEST_CASE("Vectorize palette chips are replaced, not accumulated, on retrace") {
+    MainWindow win;
+    win.new_document();
+    win.resize(1280, 800);
+    win.show();
+    QCoreApplication::processEvents();
+    auto* panel = win.trace_panel();
+    REQUIRE(panel != nullptr);
+
+    panel->set_source_image(make_stripes_image(16));
+    diag_wait_idle(panel);
+    // One chip per emitted colour group, no more.
+    CHECK(static_cast<std::size_t>(count_chips(panel)) ==
+          emitted_group_count(*panel->latest_document()));
+
+    // Retrace with a smaller palette: the old swatches must be fully replaced.
+    // (An off-by-one clear loop used to keep one stale swatch forever.)
+    panel->set_source_image(make_stripes_image(4));
+    diag_wait_idle(panel);
+    const int second_chips = count_chips(panel);
+    CHECK(static_cast<std::size_t>(second_chips) ==
+          emitted_group_count(*panel->latest_document()));
+    CHECK(second_chips < 16);
 }
 
 int main(int argc, char* argv[]) {

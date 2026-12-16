@@ -435,7 +435,7 @@ void MainWindow::setup_actions() {
     auto* act_snap = register_action(with_icon(
         view_menu->addAction(tr("Snap to &Grid"), QKeySequence(Qt::CTRL | Qt::Key_G)),
         ToolIcon::Grid,
-        tr("Snap drawing and dragging to a 16 px grid.")));
+        tr("Snap drawing and dragging to the grid (within a few pixels).")));
     act_snap->setCheckable(true);
     connect(act_snap, &QAction::toggled, canvas_, &CanvasWidget::set_snap_to_grid);
 

@@ -142,6 +142,7 @@ private:
     bool rotating_{false};
     double rotate_start_angle_{0.0};
     core::Point rotate_center_{};
+    core::Rect move_orig_bounds_{};
     core::ObjectId hover_id_{};
 
     // Freehand tool state
@@ -169,7 +170,9 @@ private:
     };
     [[nodiscard]] std::optional<SelectionGeom> selection_geometry(core::ObjectId id) const;
 
+    [[nodiscard]] double snap_threshold_doc() const noexcept;
     [[nodiscard]] QPointF maybe_snap(QPointF doc_pt) const noexcept;
+    [[nodiscard]] QPointF snap_move_delta(double dx, double dy) const noexcept;
     [[nodiscard]] QPointF constrain_drag(QPointF start, QPointF curr, bool shift) const noexcept;
     [[nodiscard]] core::ObjectId hit_test(core::Point doc_pt) const;
     [[nodiscard]] core::ObjectId hit_test_recursive(core::ObjectId id, core::Point doc_pt) const;
