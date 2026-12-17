@@ -86,9 +86,20 @@ if(QT_LRELEASE_EXECUTABLE)
     )
     install(FILES ${ICHNOS_QM_FILES} DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos/i18n)
 else()
-    message(STATUS "lrelease not found: GUI translations will not be compiled (resources/i18n/*.ts kept). "
-                   "Install Qt Linguist tools (e.g. 'apt install qt6-tools-dev-tools') or "
-                   "'pip install PySide6-Essentials' for pyside6-lrelease to enable them.")
+    # Fall back to the checked-in .qm files so language switching works on
+    # machines without Qt Linguist tools. These are refreshed on every build
+    # that has lrelease; regenerate manually after editing a .ts otherwise
+    # (pyside6-lrelease resources/i18n/ichnos_pt_BR.ts -qm resources/i18n/ichnos_pt_BR.qm).
+    message(STATUS "lrelease not found: using checked-in .qm files from resources/i18n")
+    set(ICHNOS_QM_FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/../resources/i18n/ichnos_en.qm
+        ${CMAKE_CURRENT_SOURCE_DIR}/../resources/i18n/ichnos_pt_BR.qm)
+    add_custom_command(TARGET ichnos-gui POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:ichnos-gui>/i18n
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICHNOS_QM_FILES} $<TARGET_FILE_DIR:ichnos-gui>/i18n
+        COMMENT "Installing checked-in translations next to the GUI binary"
+    )
+    install(FILES ${ICHNOS_QM_FILES} DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos/i18n)
 endif()
 
 # Generated UI icon set (vector-style glyphs, white on transparent): the app
