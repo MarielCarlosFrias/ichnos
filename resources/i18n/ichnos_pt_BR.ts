@@ -24,6 +24,9 @@
     <message><source>Properties</source><translation>Propriedades</translation></message>
     <message><source>Vectorize</source><translation>Vetorizar</translation></message>
     <message><source>Ready</source><translation>Pronto</translation></message>
+    <message><source>Snap to &amp;Objects</source><translation>Alinhar a &amp;Objetos</translation></message>
+    <message><source>While dragging an object, snap its edges and center to other objects and show smart guides.</source><translation>Ao arrastar um objeto, alinhe suas bordas e centro a outros objetos e mostre guias inteligentes.</translation></message>
+    <message><source>&amp;Preferences...</source><translation>&amp;Preferências...</translation></message>
 </context>
 <context>
     <name>ichnos::gui::WelcomeWidget</name>
@@ -37,4 +40,26 @@
     <message><source>Apply to Editor</source><translation>Aplicar no Editor</translation></message>
     <message><source>Auto-detect colors</source><translation>Detectar cores automaticamente</translation></message>
 </context>
+<context>
+    <name>ichnos::gui::PreferencesDialog</name>
+    <message><source>Preferences</source><translation>Preferências</translation></message>
+    <message><source>Snap</source><translation>Snap</translation></message>
+    <message><source>Snap to grid</source><translation>Alinhar à grade</translation></message>
+    <message><source>Draw and drag in steps of the grid size (Ctrl+G in the View menu).</source><translation>Desenhe e arraste em passos do tamanho da grade (Ctrl+G no menu Exibir).</translation></message>
+    <message><source>Grid size:</source><translation>Tamanho da grade:</translation></message>
+    <message><source>Grid spacing in document units.</source><translation>Espaçamento da grade em unidades do documento.</translation></message>
+    <message><source>Snap to objects</source><translation>Alinhar a objetos</translation></message>
+    <message><source>While dragging an object, snap its edges and center to the edges and centers of other objects and show smart guides.</source><translation>Ao arrastar um objeto, alinhe suas bordas e centro às bordas e centros de outros objetos e mostre guias inteligentes.</translation></message>
+    <message><source>Snap tolerance:</source><translation>Tolerância:</translation></message>
+    <message><source>Magnet radius for object snapping, in screen pixels.</source><translation>Raio magnético para alinhar a objetos, em pixels de tela.</translation></message>
+    <message><source>Appearance</source><translation>Aparência</translation></message>
+    <message><source>Theme:</source><translation>Tema:</translation></message>
+    <message><source>Dark</source><translation>Escuro</translation></message>
+    <message><source>Light</source><translation>Claro</translation></message>
+    <message><source>Language</source><translation>Idioma</translation></message>
+    <message><source>Interface language:</source><translation>Idioma da interface:</translation></message>
+    <message><source>System default</source><translation>Padrão do sistema</translation></message>
+    <message><source>Language changes take effect after restarting Ichnos.</source><translation>A mudança de idioma entra em vigor após reiniciar o Ichnos.</translation></message>
+</context>
 </TS>
+
