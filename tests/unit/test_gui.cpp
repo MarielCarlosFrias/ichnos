@@ -2,6 +2,7 @@
 #include <cmath>
 #include <filesystem>
 #include <QApplication>
+#include <QDir>
 #include <QComboBox>
 #include <QColor>
 #include <QDockWidget>
@@ -517,6 +518,11 @@ TEST_CASE("Vectorize palette chips are replaced, not accumulated, on retrace") {
 }
 
 int main(int argc, char* argv[]) {
+    // Isolate QSettings from the developer's real config: tests assert the
+    // documented defaults, which must not depend on ~/.config/Ichnos.
+    const QString cfg = QStringLiteral("/tmp/ichnos-test-config-%1").arg(QCoreApplication::applicationPid());
+    QDir().mkpath(cfg);
+    qputenv("XDG_CONFIG_HOME", cfg.toLocal8Bit());
     QApplication app(argc, argv);
     return ichnos::test::run_all();
 }
