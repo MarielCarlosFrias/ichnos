@@ -9,6 +9,7 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <variant>
 
@@ -16,6 +17,63 @@
 #include "ichnos/render/render.hpp"
 
 namespace ichnos::gui {
+
+// --- Object snap (smart guides) ------------------------------------------------
+
+ObjectSnapResult compute_object_snap(double dx, double dy, SnapRect moving,
+                                     const std::vector<SnapRect>& targets,
+                                     double tolerance_doc) {
+    ObjectSnapResult result{dx, dy, std::nullopt, std::nullopt};
+
+    const double mx = moving.x + dx;
+    const double my = moving.y + dy;
+    const double mx_lines[3] = {mx, mx + moving.w * 0.5, mx + moving.w};
+    const double my_lines[3] = {my, my + moving.h * 0.5, my + moving.h};
+
+    double best_dx = 0.0;
+    double best_dy = 0.0;
+    bool found_x = false;
+    bool found_y = false;
+    double best_x = std::numeric_limits<double>::max();
+    double best_y = std::numeric_limits<double>::max();
+
+    for (const SnapRect& t : targets) {
+        const double tx_lines[3] = {t.x, t.x + t.w * 0.5, t.x + t.w};
+        const double ty_lines[3] = {t.y, t.y + t.h * 0.5, t.y + t.h};
+        for (const double ml : mx_lines) {
+            for (const double tl : tx_lines) {
+                const double correction = tl - ml;
+                const double abs_c = std::abs(correction);
+                if (abs_c <= tolerance_doc && abs_c < best_x) {
+                    best_x = abs_c;
+                    best_dx = correction;
+                    result.guide_x = tl;
+                    found_x = true;
+                }
+            }
+        }
+        for (const double ml : my_lines) {
+            for (const double tl : ty_lines) {
+                const double correction = tl - ml;
+                const double abs_c = std::abs(correction);
+                if (abs_c <= tolerance_doc && abs_c < best_y) {
+                    best_y = abs_c;
+                    best_dy = correction;
+                    result.guide_y = tl;
+                    found_y = true;
+                }
+            }
+        }
+    }
+
+    if (found_x) {
+        result.dx = dx + best_dx;
+    }
+    if (found_y) {
+        result.dy = dy + best_dy;
+    }
+    return result;
+}
 
 namespace {
 

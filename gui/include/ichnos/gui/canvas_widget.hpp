@@ -193,4 +193,29 @@ private:
     void commit_pen_path(bool close_path);
 };
 
+// --- Object snap (smart guides) ---------------------------------------------
+
+/// Axis-aligned bounds in document coordinates, used as snap candidates.
+struct SnapRect {
+    double x{0.0}, y{0.0}, w{0.0}, h{0.0};
+};
+
+/// Result of a snap computation: the corrected delta to apply and, per axis,
+/// the document coordinate of the alignment line to draw as a guide.
+struct ObjectSnapResult {
+    double dx{0.0};
+    double dy{0.0};
+    std::optional<double> guide_x;
+    std::optional<double> guide_y;
+};
+
+/// Snaps the dragged box's left/center/right (and top/center/bottom) lines to
+/// the same lines of `targets`. Per axis, keeps the smallest correction within
+/// `tolerance_doc`; ties resolve to the earlier candidate line (deterministic).
+/// Axes snap independently. `moving` is the *untranslated* box; `dx`/`dy` are
+/// the drag delta applied so far.
+[[nodiscard]] ObjectSnapResult compute_object_snap(double dx, double dy, SnapRect moving,
+                                                   const std::vector<SnapRect>& targets,
+                                                   double tolerance_doc);
+
 }  // namespace ichnos::gui

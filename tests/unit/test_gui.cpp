@@ -697,3 +697,55 @@ TEST_CASE("CanvasWidget exposes grid step and object-snap settings") {
     canvas.set_grid_step(10000.0);
     CHECK(ichnos::test::approx_equal(canvas.grid_step(), 256.0));
 }
+
+TEST_CASE("compute_object_snap snaps a dragged box to a target edge") {
+    const SnapRect moving{100.0, 100.0, 40.0, 30.0};
+    const std::vector<SnapRect> targets{{150.0, 300.0, 20.0, 50.0}};
+    const auto r = compute_object_snap(5.0, 0.0, moving, targets, 6.0);
+    // Moving right edge (145) is closest to target left edge (150): dx 5 -> 10.
+    CHECK(ichnos::test::approx_equal(r.dx, 10.0));
+    CHECK(ichnos::test::approx_equal(r.dy, 0.0));
+    REQUIRE(r.guide_x.has_value());
+    CHECK(ichnos::test::approx_equal(*r.guide_x, 150.0));
+    CHECK(!r.guide_y.has_value());
+}
+
+TEST_CASE("compute_object_snap picks the smallest correction across targets") {
+    const SnapRect moving{100.0, 100.0, 40.0, 30.0};
+    // target_a offers +3 on the left edge; target_b offers -1 on the centre.
+    const std::vector<SnapRect> targets{{103.0, 500.0, 1.0, 1.0}, {117.0, 400.0, 4.0, 1.0}};
+    const auto r = compute_object_snap(0.0, 0.0, moving, targets, 6.0);
+    CHECK(ichnos::test::approx_equal(r.dx, -1.0));
+    REQUIRE(r.guide_x.has_value());
+    CHECK(ichnos::test::approx_equal(*r.guide_x, 119.0));
+}
+
+TEST_CASE("compute_object_snap ignores corrections beyond the tolerance") {
+    const SnapRect moving{100.0, 100.0, 40.0, 30.0};
+    const std::vector<SnapRect> targets{{110.0, 400.0, 1.0, 1.0}};
+    const auto r = compute_object_snap(0.0, 0.0, moving, targets, 6.0);
+    CHECK(ichnos::test::approx_equal(r.dx, 0.0));
+    CHECK(!r.guide_x.has_value());
+}
+
+TEST_CASE("compute_object_snap snaps both axes independently") {
+    const SnapRect moving{100.0, 100.0, 40.0, 30.0};
+    const std::vector<SnapRect> targets{{107.0, 300.0, 10.0, 10.0},  // best x: centre 120 -> 117
+                                        {400.0, 103.0, 10.0, 20.0}};  // best y: centre 115 -> 113
+    const auto r = compute_object_snap(0.0, 0.0, moving, targets, 6.0);
+    CHECK(ichnos::test::approx_equal(r.dx, -3.0));
+    CHECK(ichnos::test::approx_equal(r.dy, -2.0));
+    REQUIRE(r.guide_x.has_value());
+    REQUIRE(r.guide_y.has_value());
+    CHECK(ichnos::test::approx_equal(*r.guide_x, 117.0));
+    CHECK(ichnos::test::approx_equal(*r.guide_y, 113.0));
+}
+
+TEST_CASE("compute_object_snap with no targets keeps the raw delta") {
+    const SnapRect moving{100.0, 100.0, 40.0, 30.0};
+    const auto r = compute_object_snap(7.0, -4.0, moving, {}, 6.0);
+    CHECK(ichnos::test::approx_equal(r.dx, 7.0));
+    CHECK(ichnos::test::approx_equal(r.dy, -4.0));
+    CHECK(!r.guide_x.has_value());
+    CHECK(!r.guide_y.has_value());
+}
