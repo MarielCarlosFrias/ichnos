@@ -475,7 +475,7 @@ void MainWindow::setup_actions() {
         view_menu->addAction(tr("Toggle Dark/Light &Theme"), this, [this]() {
             const ThemeMode next = theme_mode_ == ThemeMode::Dark ? ThemeMode::Light : ThemeMode::Dark;
             Preferences prefs = load_preferences();
-            prefs.theme = next == ThemeMode::Light ? QStringLiteral("light") : QStringLiteral("dark");
+            prefs.theme = QString::fromLatin1(theme_mode_name(next));
             save_preferences(prefs);
             apply_theme(next);
         }),
@@ -669,7 +669,7 @@ void MainWindow::apply_preferences(const Preferences& prefs) {
         act_snap_grid_->setChecked(prefs.grid_enabled);
         act_snap_objects_->setChecked(prefs.objects_enabled);
     }
-    apply_theme(prefs.theme == QStringLiteral("light") ? ThemeMode::Light : ThemeMode::Dark);
+    apply_theme(theme_mode_from_name(prefs.theme));
 }
 
 void MainWindow::on_preferences() {

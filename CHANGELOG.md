@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   objects, drawing dashed guide lines at the aligned coordinate (illustrator
   style). Object snap wins over grid snap per axis; grid snap remains the
   fallback. Toggle in View → Snap to Objects (Ctrl+Shift+G) or Preferences.
+- **New themes:** Midnight (OLED black), Paper (warm sepia) and Nord now sit
+  alongside the built-in Dark and Light themes; pick one in Edit → Preferences.
+- **Translations actually load now:** the .qm files were never found on
+  machines without Qt Linguist, so the interface stayed in English even with
+  pt_BR selected. The build now also accepts `pyside6-lrelease`, the Portuguese
+  catalogue covers the new Preferences/Snap strings, and the app was verified
+  rendering menus in pt_BR.
 
 ### Changed
 

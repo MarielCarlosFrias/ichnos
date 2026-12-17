@@ -22,7 +22,10 @@ Preferences load_preferences() {
     p.objects_enabled = s.value(kObjectsEnabled, true).toBool();
     p.object_tolerance_px = std::clamp(s.value(kObjectTolerancePx, 6).toInt(), 1, 64);
     const QString theme = s.value(kTheme, QStringLiteral("dark")).toString();
-    p.theme = (theme == QStringLiteral("light")) ? QStringLiteral("light") : QStringLiteral("dark");
+    p.theme = (theme == QStringLiteral("light") || theme == QStringLiteral("midnight") ||
+               theme == QStringLiteral("paper") || theme == QStringLiteral("nord"))
+                  ? theme
+                  : QStringLiteral("dark");
     const QString language = s.value(kLanguage, QStringLiteral("system")).toString();
     if (language == QStringLiteral("en") || language == QStringLiteral("pt_BR")) {
         p.language = language;
@@ -38,8 +41,10 @@ void save_preferences(const Preferences& prefs) {
     s.setValue(kGridSize, std::clamp(prefs.grid_size, 1.0, 256.0));
     s.setValue(kObjectsEnabled, prefs.objects_enabled);
     s.setValue(kObjectTolerancePx, std::clamp(prefs.object_tolerance_px, 1, 64));
-    s.setValue(kTheme, prefs.theme == QStringLiteral("light") ? QStringLiteral("light")
-                                                              : QStringLiteral("dark"));
+    s.setValue(kTheme, (prefs.theme == QStringLiteral("light") || prefs.theme == QStringLiteral("midnight") ||
+                        prefs.theme == QStringLiteral("paper") || prefs.theme == QStringLiteral("nord"))
+                           ? prefs.theme
+                           : QStringLiteral("dark"));
     s.setValue(kLanguage, prefs.language);
 }
 

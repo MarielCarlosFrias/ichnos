@@ -835,3 +835,24 @@ TEST_CASE("collect_snap_targets skips a top-level group that contains the dragge
     REQUIRE(targets.size() == 1);
     CHECK(ichnos::test::approx_equal(targets[0].x, 300.0));
 }
+
+TEST_CASE("Theme names round-trip and unknown names fall back to dark") {
+    CHECK(theme_mode_from_name(QStringLiteral("light")) == ThemeMode::Light);
+    CHECK(theme_mode_from_name(QStringLiteral("midnight")) == ThemeMode::Midnight);
+    CHECK(theme_mode_from_name(QStringLiteral("paper")) == ThemeMode::Paper);
+    CHECK(theme_mode_from_name(QStringLiteral("nord")) == ThemeMode::Nord);
+    CHECK(theme_mode_from_name(QStringLiteral("bogus")) == ThemeMode::Dark);
+    CHECK(QString::fromLatin1(theme_mode_name(ThemeMode::Dark)) == QStringLiteral("dark"));
+    CHECK(QString::fromLatin1(theme_mode_name(ThemeMode::Nord)) == QStringLiteral("nord"));
+    // All built-in themes must define a distinct window background.
+    const QColor dark = DesignTokens::for_theme(ThemeMode::Dark).bg_window;
+    const QColor midnight = DesignTokens::for_theme(ThemeMode::Midnight).bg_window;
+    const QColor nord = DesignTokens::for_theme(ThemeMode::Nord).bg_window;
+    const QColor paper = DesignTokens::for_theme(ThemeMode::Paper).bg_window;
+    const QColor light = DesignTokens::for_theme(ThemeMode::Light).bg_window;
+    CHECK(dark != midnight);
+    CHECK(dark != nord);
+    CHECK(dark != paper);
+    CHECK(dark != light);
+    CHECK(midnight != nord);
+}

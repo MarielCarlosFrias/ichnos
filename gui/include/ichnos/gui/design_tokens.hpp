@@ -5,7 +5,25 @@
 
 namespace ichnos::gui {
 
-enum class ThemeMode { Dark, Light };
+enum class ThemeMode { Dark, Light, Midnight, Paper, Nord };
+
+[[nodiscard]] inline const char* theme_mode_name(ThemeMode mode) noexcept {
+    switch (mode) {
+        case ThemeMode::Light: return "light";
+        case ThemeMode::Midnight: return "midnight";
+        case ThemeMode::Paper: return "paper";
+        case ThemeMode::Nord: return "nord";
+        case ThemeMode::Dark: default: return "dark";
+    }
+}
+
+[[nodiscard]] inline ThemeMode theme_mode_from_name(const QString& name) noexcept {
+    if (name == QLatin1String("light")) return ThemeMode::Light;
+    if (name == QLatin1String("midnight")) return ThemeMode::Midnight;
+    if (name == QLatin1String("paper")) return ThemeMode::Paper;
+    if (name == QLatin1String("nord")) return ThemeMode::Nord;
+    return ThemeMode::Dark;
+}
 
 /// Single source of truth for Ichnos visual design tokens.
 struct DesignTokens {

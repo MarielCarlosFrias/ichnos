@@ -19,6 +19,54 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.accent_subtle = QColor(56, 189, 248, 38);
         t.danger = QColor("#F87171");
         t.success = QColor("#34D399");
+    } else if (mode == ThemeMode::Midnight) {
+        // OLED black: no backlight glow, high contrast, same cyan accent.
+        t.bg_window = QColor("#050507");
+        t.bg_surface = QColor("#0D0D10");
+        t.bg_elevated = QColor("#16161C");
+        t.bg_canvas_backdrop = QColor("#000000");
+        t.border_subtle = QColor("#1E2430");
+        t.border_focus = QColor("#38BDF8");
+        t.text_primary = QColor("#E8ECF4");
+        t.text_secondary = QColor("#8A94A6");
+        t.text_muted = QColor("#5B6474");
+        t.accent_primary = QColor("#38BDF8");
+        t.accent_hover = QColor("#7DD3FC");
+        t.accent_subtle = QColor(56, 189, 248, 44);
+        t.danger = QColor("#FB7185");
+        t.success = QColor("#34D399");
+    } else if (mode == ThemeMode::Nord) {
+        // Nord (arctic, polar night) palette: https://www.nordtheme.com/
+        t.bg_window = QColor("#2E3440");
+        t.bg_surface = QColor("#3B4252");
+        t.bg_elevated = QColor("#434C5E");
+        t.bg_canvas_backdrop = QColor("#242933");
+        t.border_subtle = QColor("#4C566A");
+        t.border_focus = QColor("#88C0D0");
+        t.text_primary = QColor("#ECEFF4");
+        t.text_secondary = QColor("#D8DEE9");
+        t.text_muted = QColor("#7B88A1");
+        t.accent_primary = QColor("#88C0D0");
+        t.accent_hover = QColor("#8FBCBB");
+        t.accent_subtle = QColor(136, 192, 208, 40);
+        t.danger = QColor("#BF616A");
+        t.success = QColor("#A3BE8C");
+    } else if (mode == ThemeMode::Paper) {
+        // Warm sepia "paper" light theme for long, paper-like editing sessions.
+        t.bg_window = QColor("#F5EFE6");
+        t.bg_surface = QColor("#FDFAF3");
+        t.bg_elevated = QColor("#E9E2D2");
+        t.bg_canvas_backdrop = QColor("#E4DCCB");
+        t.border_subtle = QColor("#D8CDB8");
+        t.border_focus = QColor("#B45309");
+        t.text_primary = QColor("#3F3A33");
+        t.text_secondary = QColor("#6B6257");
+        t.text_muted = QColor("#A39A8B");
+        t.accent_primary = QColor("#B45309");
+        t.accent_hover = QColor("#92400E");
+        t.accent_subtle = QColor(180, 83, 9, 28);
+        t.danger = QColor("#B91C1C");
+        t.success = QColor("#15803D");
     } else {
         t.bg_window = QColor("#F4F5F7");
         t.bg_surface = QColor("#FFFFFF");

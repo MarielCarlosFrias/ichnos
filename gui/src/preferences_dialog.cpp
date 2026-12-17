@@ -53,6 +53,9 @@ PreferencesDialog::PreferencesDialog(QWidget* parent) : QDialog(parent) {
     theme_ = new QComboBox(appearance_group);
     theme_->addItem(tr("Dark"), QStringLiteral("dark"));
     theme_->addItem(tr("Light"), QStringLiteral("light"));
+    theme_->addItem(QStringLiteral("Midnight (OLED)"), QStringLiteral("midnight"));
+    theme_->addItem(QStringLiteral("Paper"), QStringLiteral("paper"));
+    theme_->addItem(QStringLiteral("Nord"), QStringLiteral("nord"));
     appearance_form->addRow(tr("Theme:"), theme_);
     root->addWidget(appearance_group);
 

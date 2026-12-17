@@ -56,7 +56,7 @@ target_link_libraries(ichnos-gui
 # --- i18n: compile the .ts sources to .qm and ship them next to the binary.
 # The translator in src/main.cpp looks in <app dir>/i18n and /usr/share/ichnos/i18n.
 find_program(QT_LRELEASE_EXECUTABLE
-    NAMES lrelease lrelease-qt6 lrelease6
+    NAMES lrelease lrelease-qt6 lrelease6 pyside6-lrelease
     PATHS /usr/lib/qt6/bin /usr/lib/qt6/libexec /usr/lib/x86_64-linux-gnu/qt6/bin
 )
 if(QT_LRELEASE_EXECUTABLE)
@@ -86,5 +86,7 @@ if(QT_LRELEASE_EXECUTABLE)
     )
     install(FILES ${ICHNOS_QM_FILES} DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos/i18n)
 else()
-    message(STATUS "lrelease not found: GUI translations will not be compiled (resources/i18n/*.ts kept)")
+    message(STATUS "lrelease not found: GUI translations will not be compiled (resources/i18n/*.ts kept). "
+                   "Install Qt Linguist tools (e.g. 'apt install qt6-tools-dev-tools') or "
+                   "'pip install PySide6-Essentials' for pyside6-lrelease to enable them.")
 endif()
