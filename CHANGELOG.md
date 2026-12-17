@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
 ### Added
 - **Audit, benchmark and design documentation (Stages A-C):**
   - `docs/audit/AUDIT.md` - full pre-change audit with measurements, evidence and a
