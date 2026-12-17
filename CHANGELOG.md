@@ -32,6 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parser, paste image straight into vectorization); difference mode in the
   vectorization panel (amplified |original - traced|); palette chips read back
   from the emitted colour groups.
+- **Preferences dialog (Edit → Preferences…, Ctrl+,):** snap-to-grid toggle +
+  grid size, snap-to-objects toggle + pixel tolerance, dark/light theme and
+  interface language (system / English / Português (BR)). Everything is
+  persisted via QSettings and applies immediately (language on next launch);
+  the View → Snap to Grid check state is persisted too.
+- **Smart guides (object snapping):** while dragging an object, the canvas now
+  snaps its edges and center to the edges and centers of other visible
+  objects, drawing dashed guide lines at the aligned coordinate (illustrator
+  style). Object snap wins over grid snap per axis; grid snap remains the
+  fallback. Toggle in View → Snap to Objects (Ctrl+Shift+G) or Preferences.
 
 ### Changed
 
