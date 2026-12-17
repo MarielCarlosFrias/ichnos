@@ -20,6 +20,46 @@ namespace ichnos::gui {
 
 // --- Object snap (smart guides) ------------------------------------------------
 
+std::vector<SnapRect> collect_snap_targets(const core::Document& doc, core::ObjectId exclude) {
+    std::vector<SnapRect> out;
+    const auto* root = doc.find_object(doc.root_id());
+    const auto* root_group = root != nullptr ? std::get_if<core::GroupGeometry>(&root->geometry) : nullptr;
+    if (root_group == nullptr) {
+        return out;
+    }
+    const auto subtree_contains = [&doc](core::ObjectId root_id, core::ObjectId target) {
+        std::vector<core::ObjectId> stack{root_id};
+        while (!stack.empty()) {
+            const core::ObjectId cur = stack.back();
+            stack.pop_back();
+            if (cur == target) {
+                return true;
+            }
+            if (const auto* obj = doc.find_object(cur)) {
+                if (const auto* grp = std::get_if<core::GroupGeometry>(&obj->geometry)) {
+                    stack.insert(stack.end(), grp->children.begin(), grp->children.end());
+                }
+            }
+        }
+        return false;
+    };
+    for (const core::ObjectId child : root_group->children) {
+        if (child == exclude) {
+            continue;
+        }
+        const auto* obj = doc.find_object(child);
+        if (obj == nullptr || !obj->visible) {
+            continue;
+        }
+        if (subtree_contains(child, exclude)) {
+            continue;  // bounds include the dragged object itself
+        }
+        const core::Rect b = doc.object_bounds(child);
+        out.push_back(SnapRect{b.x, b.y, b.width, b.height});
+    }
+    return out;
+}
+
 ObjectSnapResult compute_object_snap(double dx, double dy, SnapRect moving,
                                      const std::vector<SnapRect>& targets,
                                      double tolerance_doc) {
@@ -141,6 +181,8 @@ void CanvasWidget::set_tokens(const DesignTokens& tokens) {
 }
 
 void CanvasWidget::set_tool(ToolMode tool) {
+    snap_guide_x_.reset();
+    snap_guide_y_.reset();
     if (tool_ == ToolMode::Pen && tool != ToolMode::Pen && pen_nodes_.size() >= 2) {
         commit_pen_path(false);
     }
@@ -607,6 +649,18 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
         }
     }
 
+    if (snap_guide_x_.has_value() || snap_guide_y_.has_value()) {
+        p.setPen(QPen(tokens_.accent_primary, 1.0, Qt::DashLine));
+        if (snap_guide_x_.has_value()) {
+            const double sx = doc_to_screen(QPointF(*snap_guide_x_, 0.0)).x();
+            p.drawLine(QPointF(sx, 0.0), QPointF(sx, static_cast<double>(height())));
+        }
+        if (snap_guide_y_.has_value()) {
+            const double sy = doc_to_screen(QPointF(0.0, *snap_guide_y_)).y();
+            p.drawLine(QPointF(0.0, sy), QPointF(static_cast<double>(width()), sy));
+        }
+    }
+
     // Live shape preview while dragging
     if (dragging_shape_) {
         const QPointF constrained = constrain_drag(drag_start_doc_, drag_curr_doc_, shift_held_);
@@ -692,6 +746,8 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/) {
 }
 
 void CanvasWidget::mousePressEvent(QMouseEvent* event) {
+    snap_guide_x_.reset();
+    snap_guide_y_.reset();
     last_mouse_pos_ = event->position();
     shift_held_ = (event->modifiers() & Qt::ShiftModifier) != 0;
 
@@ -986,9 +1042,30 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
             const double dx = raw_doc_pt.x() - drag_start_doc_.x();
             const double dy = raw_doc_pt.y() - drag_start_doc_.y();
-            const QPointF snapped = snap_move_delta(dx, dy);
+            // Grid snap is the per-axis fallback; a successful object snap wins on that axis.
+            const QPointF grid = snap_move_delta(dx, dy);
+            double sdx = grid.x();
+            double sdy = grid.y();
+            snap_guide_x_.reset();
+            snap_guide_y_.reset();
+            if (snap_objects_) {
+                const std::vector<SnapRect> targets = collect_snap_targets(*doc_, selected_id_);
+                const SnapRect moving{move_orig_bounds_.x, move_orig_bounds_.y,
+                                      move_orig_bounds_.width, move_orig_bounds_.height};
+                const auto osnap = compute_object_snap(
+                    dx, dy, moving, targets,
+                    static_cast<double>(snap_tolerance_px_) / std::max(zoom_, 1e-6));
+                if (osnap.guide_x.has_value()) {
+                    sdx = osnap.dx;
+                    snap_guide_x_ = osnap.guide_x;
+                }
+                if (osnap.guide_y.has_value()) {
+                    sdy = osnap.dy;
+                    snap_guide_y_ = osnap.guide_y;
+                }
+            }
             obj->transform =
-                core::Transform::translation(snapped.x(), snapped.y()).multiplied(move_orig_transform_);
+                core::Transform::translation(sdx, sdy).multiplied(move_orig_transform_);
             update();
         }
         return;
@@ -1092,6 +1169,8 @@ void CanvasWidget::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
+    snap_guide_x_.reset();
+    snap_guide_y_.reset();
     shift_held_ = (event->modifiers() & Qt::ShiftModifier) != 0;
 
     if (panning_) {

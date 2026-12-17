@@ -749,3 +749,83 @@ TEST_CASE("compute_object_snap with no targets keeps the raw delta") {
     CHECK(!r.guide_x.has_value());
     CHECK(!r.guide_y.has_value());
 }
+
+TEST_CASE("collect_snap_targets yields visible top-level objects as one rect each") {
+    Document doc;
+    doc.set_dimensions(512.0, 512.0, {0.0, 0.0, 512.0, 512.0});
+
+    SceneObject a;
+    a.name = "a";
+    a.geometry = RectGeometry{10.0, 10.0, 40.0, 30.0, 0.0, 0.0};
+    REQUIRE(doc.add_object(std::move(a)).has_value());
+
+    SceneObject hidden;
+    hidden.name = "hidden";
+    hidden.visible = false;
+    hidden.geometry = RectGeometry{100.0, 10.0, 40.0, 30.0, 0.0, 0.0};
+    REQUIRE(doc.add_object(std::move(hidden)).has_value());
+
+    SceneObject group;
+    group.name = "group";
+    group.geometry = GroupGeometry{};
+    const auto group_id = doc.add_object(std::move(group));
+    REQUIRE(group_id.has_value());
+    SceneObject g1;
+    g1.geometry = RectGeometry{300.0, 200.0, 50.0, 40.0, 0.0, 0.0};
+    SceneObject g2;
+    g2.geometry = RectGeometry{400.0, 220.0, 50.0, 40.0, 0.0, 0.0};
+    REQUIRE(doc.add_object(std::move(g1), *group_id).has_value());
+    REQUIRE(doc.add_object(std::move(g2), *group_id).has_value());
+
+    SceneObject dragged;
+    dragged.name = "dragged";
+    dragged.geometry = RectGeometry{10.0, 100.0, 40.0, 30.0, 0.0, 0.0};
+    const auto dragged_id = doc.add_object(std::move(dragged));
+    REQUIRE(dragged_id.has_value());
+
+    const auto targets = collect_snap_targets(doc, *dragged_id);
+    // a + group = 2 candidates; hidden excluded; dragged object excluded.
+    REQUIRE(targets.size() == 2);
+
+    bool saw_a = false;
+    bool saw_group = false;
+    for (const SnapRect& t : targets) {
+        if (ichnos::test::approx_equal(t.x, 10.0) && ichnos::test::approx_equal(t.y, 10.0)) {
+            saw_a = true;
+        }
+        if (ichnos::test::approx_equal(t.x, 300.0) && ichnos::test::approx_equal(t.y, 200.0)) {
+            saw_group = true;
+            CHECK(ichnos::test::approx_equal(t.w, 150.0));   // union of g1|g2
+            CHECK(ichnos::test::approx_equal(t.h, 60.0));    // 200..260
+        }
+    }
+    CHECK(saw_a);
+    CHECK(saw_group);
+}
+
+TEST_CASE("collect_snap_targets skips a top-level group that contains the dragged object") {
+    Document doc;
+    doc.set_dimensions(512.0, 512.0, {0.0, 0.0, 512.0, 512.0});
+
+    SceneObject group;
+    group.name = "outer";
+    group.geometry = GroupGeometry{};
+    const auto group_id = doc.add_object(std::move(group));
+    REQUIRE(group_id.has_value());
+
+    SceneObject inner;
+    inner.geometry = RectGeometry{10.0, 10.0, 20.0, 20.0, 0.0, 0.0};
+    const auto inner_id = doc.add_object(std::move(inner), *group_id);
+    REQUIRE(inner_id.has_value());
+
+    SceneObject free;
+    free.geometry = RectGeometry{300.0, 300.0, 20.0, 20.0, 0.0, 0.0};
+    const auto free_id = doc.add_object(std::move(free));
+    REQUIRE(free_id.has_value());
+
+    // Dragging the nested object: its ancestor group must not snap-attract,
+    // but the unrelated top-level object still must.
+    const auto targets = collect_snap_targets(doc, *inner_id);
+    REQUIRE(targets.size() == 1);
+    CHECK(ichnos::test::approx_equal(targets[0].x, 300.0));
+}

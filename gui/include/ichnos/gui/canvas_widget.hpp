@@ -150,6 +150,8 @@ private:
     QPointF drag_curr_doc_;
     bool dragging_shape_{false};
     bool moving_object_{false};
+    std::optional<double> snap_guide_x_;  // doc-x of the active vertical guide line
+    std::optional<double> snap_guide_y_;  // doc-y of the active horizontal guide line
     ResizeHandle resize_handle_{ResizeHandle::None};
     core::Rect resize_orig_bounds_{};
     core::Transform move_orig_transform_{};
@@ -217,5 +219,13 @@ struct ObjectSnapResult {
 [[nodiscard]] ObjectSnapResult compute_object_snap(double dx, double dy, SnapRect moving,
                                                    const std::vector<SnapRect>& targets,
                                                    double tolerance_doc);
+
+/// Snap candidates for one dragged object: every visible top-level object of
+/// the document except the dragged subtree itself (a top-level group that
+/// *contains* the dragged object is skipped too, since its bounds include the
+/// dragged object's own bbox). Hidden objects are never candidates. Groups
+/// contribute a single rect covering their children.
+[[nodiscard]] std::vector<SnapRect> collect_snap_targets(const core::Document& doc,
+                                                         core::ObjectId exclude);
 
 }  // namespace ichnos::gui
