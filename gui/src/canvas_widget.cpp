@@ -169,6 +169,20 @@ void CanvasWidget::set_snap_to_grid(bool enabled) {
     update();
 }
 
+void CanvasWidget::set_snap_objects(bool enabled) {
+    snap_objects_ = enabled;
+    update();
+}
+
+void CanvasWidget::set_snap_tolerance_px(int px) {
+    snap_tolerance_px_ = std::clamp(px, 1, 64);
+}
+
+void CanvasWidget::set_grid_step(double step) {
+    grid_step_ = std::clamp(step, 1.0, 256.0);
+    update();
+}
+
 void CanvasWidget::set_zoom(double zoom) {
     const double clamped = std::clamp(zoom, 0.05, 32.0);
     if (std::abs(clamped - zoom_) < 1e-6) {

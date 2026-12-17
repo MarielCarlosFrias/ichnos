@@ -677,3 +677,23 @@ TEST_CASE("disabled vectorize toggles do not affect output") {
     // A greyed-out control must not crop the page in a mode that disables it.
     CHECK(panel->latest_document()->width() == 160);
 }
+
+TEST_CASE("CanvasWidget exposes grid step and object-snap settings") {
+    CanvasWidget canvas;
+    CHECK(ichnos::test::approx_equal(canvas.grid_step(), 16.0));
+    CHECK(canvas.snap_objects() == true);
+    CHECK(canvas.snap_tolerance_px() == 6);
+
+    canvas.set_grid_step(8.0);
+    canvas.set_snap_objects(false);
+    canvas.set_snap_tolerance_px(12);
+    CHECK(ichnos::test::approx_equal(canvas.grid_step(), 8.0));
+    CHECK(canvas.snap_objects() == false);
+    CHECK(canvas.snap_tolerance_px() == 12);
+
+    // Out-of-range grid sizes are clamped, never zero/negative.
+    canvas.set_grid_step(0.0);
+    CHECK(ichnos::test::approx_equal(canvas.grid_step(), 1.0));
+    canvas.set_grid_step(10000.0);
+    CHECK(ichnos::test::approx_equal(canvas.grid_step(), 256.0));
+}

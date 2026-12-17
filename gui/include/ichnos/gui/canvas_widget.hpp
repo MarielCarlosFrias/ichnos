@@ -59,6 +59,18 @@ public:
     [[nodiscard]] bool snap_to_grid() const noexcept {
         return snap_to_grid_;
     }
+    void set_snap_objects(bool enabled);
+    [[nodiscard]] bool snap_objects() const noexcept {
+        return snap_objects_;
+    }
+    void set_snap_tolerance_px(int px);
+    [[nodiscard]] int snap_tolerance_px() const noexcept {
+        return snap_tolerance_px_;
+    }
+    void set_grid_step(double step);
+    [[nodiscard]] double grid_step() const noexcept {
+        return grid_step_;
+    }
 
     [[nodiscard]] double zoom() const noexcept {
         return zoom_;
@@ -125,6 +137,8 @@ private:
     QPointF pan_{40.0, 40.0};
     bool needs_initial_fit_{false};
     bool snap_to_grid_{false};
+    bool snap_objects_{true};
+    int snap_tolerance_px_{6};
     double grid_step_{16.0};
 
     // Interaction state
