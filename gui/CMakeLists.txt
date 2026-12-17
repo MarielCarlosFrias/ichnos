@@ -9,12 +9,16 @@ add_library(ichnos-gui-lib STATIC
     src/canvas_widget.cpp
     src/panels.cpp
     src/trace_panel.cpp
+    src/settings.cpp
+    src/preferences_dialog.cpp
     src/main_window.cpp
     include/ichnos/gui/design_tokens.hpp
     include/ichnos/gui/canvas_widget.hpp
     include/ichnos/gui/panels.hpp
     include/ichnos/gui/trace_panel.hpp
     include/ichnos/gui/main_window.hpp
+    include/ichnos/gui/settings.hpp
+    include/ichnos/gui/preferences_dialog.hpp
 )
 
 add_library(Ichnos::GuiLib ALIAS ichnos-gui-lib)

@@ -19,6 +19,7 @@
 #include "ichnos/gui/batch_trace.hpp"
 #include "ichnos/gui/design_tokens.hpp"
 #include "ichnos/gui/panels.hpp"
+#include "ichnos/gui/settings.hpp"
 #include "ichnos/gui/trace_panel.hpp"
 
 namespace ichnos::gui {
@@ -94,6 +95,8 @@ private:
     QAction* act_delete_{nullptr};
     QAction* act_zoom_fit_{nullptr};
     QAction* act_toggle_theme_{nullptr};
+    QAction* act_snap_grid_{nullptr};
+    QAction* act_snap_objects_{nullptr};
     std::vector<QAction*> palette_actions_;
 
     [[nodiscard]] std::filesystem::path draft_path() const;
@@ -102,6 +105,8 @@ private:
     void setup_ui();
     void setup_actions();
     void apply_theme(ThemeMode mode);
+    void apply_preferences(const Preferences& prefs);
+    void on_preferences();
     void show_editor();
     void sync_after_edit();
     void update_title();

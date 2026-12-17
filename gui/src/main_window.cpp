@@ -13,6 +13,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QProgressDialog>
+#include <QSignalBlocker>
 #include <QThread>
 #include <QMimeData>
 #include <QPainterPath>
@@ -20,6 +21,8 @@
 #include <QUrl>
 
 #include "icons.hpp"
+#include "ichnos/gui/preferences_dialog.hpp"
+#include "ichnos/gui/settings.hpp"
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/analyze.hpp"
@@ -32,7 +35,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     resize(1280, 820);
     setup_ui();
     setup_actions();
-    apply_theme(ThemeMode::Dark);
+    apply_preferences(load_preferences());
     update_title();
 
     autosave_timer_ = new QTimer(this);
@@ -430,6 +433,12 @@ void MainWindow::setup_actions() {
                                          &MainWindow::on_command_palette),
                               ToolIcon::Terminal,
                               tr("Search and run any command by typing its name.")));
+    edit_menu->addSeparator();
+    register_action(with_icon(edit_menu->addAction(tr("&Preferences..."),
+                                         QKeySequence(Qt::CTRL | Qt::Key_Comma), this,
+                                         &MainWindow::on_preferences),
+                              ToolIcon::Sliders,
+                              tr("Snap, appearance and language settings.")));
 
     // View Menu
     QMenu* view_menu = menuBar()->addMenu(tr("&View"));
@@ -441,12 +450,34 @@ void MainWindow::setup_actions() {
         view_menu->addAction(tr("Snap to &Grid"), QKeySequence(Qt::CTRL | Qt::Key_G)),
         ToolIcon::Grid,
         tr("Snap drawing and dragging to the grid (within a few pixels).")));
+    act_snap_grid_ = act_snap;
     act_snap->setCheckable(true);
-    connect(act_snap, &QAction::toggled, canvas_, &CanvasWidget::set_snap_to_grid);
+    connect(act_snap, &QAction::toggled, this, [this](bool on) {
+        canvas_->set_snap_to_grid(on);
+        Preferences prefs = load_preferences();
+        prefs.grid_enabled = on;
+        save_preferences(prefs);
+    });
+    auto* act_snap_objects = register_action(with_icon(
+        view_menu->addAction(tr("Snap to &Objects"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_G)),
+        ToolIcon::Crosshair,
+        tr("While dragging an object, snap its edges and center to other objects and show smart guides.")));
+    act_snap_objects_ = act_snap_objects;
+    act_snap_objects->setCheckable(true);
+    connect(act_snap_objects, &QAction::toggled, this, [this](bool on) {
+        canvas_->set_snap_objects(on);
+        Preferences prefs = load_preferences();
+        prefs.objects_enabled = on;
+        save_preferences(prefs);
+    });
 
     act_toggle_theme_ = register_action(with_icon(
         view_menu->addAction(tr("Toggle Dark/Light &Theme"), this, [this]() {
-            apply_theme(theme_mode_ == ThemeMode::Dark ? ThemeMode::Light : ThemeMode::Dark);
+            const ThemeMode next = theme_mode_ == ThemeMode::Dark ? ThemeMode::Light : ThemeMode::Dark;
+            Preferences prefs = load_preferences();
+            prefs.theme = next == ThemeMode::Light ? QStringLiteral("light") : QStringLiteral("dark");
+            save_preferences(prefs);
+            apply_theme(next);
         }),
         ToolIcon::Theme, tr("Switch between the dark and light interface themes.")));
 
@@ -625,6 +656,27 @@ void MainWindow::apply_theme(ThemeMode mode) {
             }
         }
     }
+}
+
+void MainWindow::apply_preferences(const Preferences& prefs) {
+    canvas_->set_snap_to_grid(prefs.grid_enabled);
+    canvas_->set_grid_step(prefs.grid_size);
+    canvas_->set_snap_objects(prefs.objects_enabled);
+    canvas_->set_snap_tolerance_px(prefs.object_tolerance_px);
+    if (act_snap_grid_ != nullptr && act_snap_objects_ != nullptr) {
+        const QSignalBlocker block_grid(act_snap_grid_);
+        const QSignalBlocker block_objects(act_snap_objects_);
+        act_snap_grid_->setChecked(prefs.grid_enabled);
+        act_snap_objects_->setChecked(prefs.objects_enabled);
+    }
+    apply_theme(prefs.theme == QStringLiteral("light") ? ThemeMode::Light : ThemeMode::Dark);
+}
+
+void MainWindow::on_preferences() {
+    PreferencesDialog dialog(this);
+    connect(&dialog, &PreferencesDialog::settings_changed, this,
+            [this]() { apply_preferences(load_preferences()); });
+    dialog.exec();
 }
 
 void MainWindow::show_editor() {
