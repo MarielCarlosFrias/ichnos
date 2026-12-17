@@ -1,5 +1,9 @@
 #include "icons.hpp"
 
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QHash>
+#include <QImage>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
@@ -7,7 +11,133 @@
 
 namespace ichnos::gui {
 
+namespace {
+
+// Generated icon set (docs/icon-generation-prompt.md): white glyphs on a
+// transparent background, tinted at runtime to the theme's icon color.
+const char* icon_file_name(ToolIcon icon) {
+    switch (icon) {
+        case ToolIcon::Select: return "select.png";
+        case ToolIcon::Rect: return "rect.png";
+        case ToolIcon::Ellipse: return "ellipse.png";
+        case ToolIcon::Line: return "line.png";
+        case ToolIcon::Pen: return "pen.png";
+        case ToolIcon::NodeEdit: return "node_edit.png";
+        case ToolIcon::Eyedropper: return "eyedropper.png";
+        case ToolIcon::Undo: return "undo.png";
+        case ToolIcon::Redo: return "redo.png";
+        case ToolIcon::Trace: return "trace.png";
+        case ToolIcon::ZoomFit: return "zoom_fit.png";
+        case ToolIcon::Theme: return "theme.png";
+        case ToolIcon::Layers: return "layers.png";
+        case ToolIcon::Sliders: return "sliders.png";
+        case ToolIcon::NewDoc: return "new_doc.png";
+        case ToolIcon::Folder: return "folder.png";
+        case ToolIcon::Save: return "save.png";
+        case ToolIcon::SaveAs: return "save_as.png";
+        case ToolIcon::Image: return "image.png";
+        case ToolIcon::Export: return "export.png";
+        case ToolIcon::Quit: return "quit.png";
+        case ToolIcon::Copy: return "copy.png";
+        case ToolIcon::Paste: return "paste.png";
+        case ToolIcon::Duplicate: return "duplicate.png";
+        case ToolIcon::Trash: return "trash.png";
+        case ToolIcon::Terminal: return "terminal.png";
+        case ToolIcon::Grid: return "grid.png";
+        case ToolIcon::Sparkles: return "sparkles.png";
+        case ToolIcon::Union: return "union.png";
+        case ToolIcon::Subtract: return "subtract.png";
+        case ToolIcon::Intersect: return "intersect.png";
+        case ToolIcon::Xor: return "xor.png";
+        case ToolIcon::AlignCenter: return "align_center.png";
+        case ToolIcon::MirrorH: return "mirror_h.png";
+        case ToolIcon::MirrorV: return "mirror_v.png";
+        case ToolIcon::Group: return "group.png";
+        case ToolIcon::Ungroup: return "ungroup.png";
+        case ToolIcon::Front: return "front.png";
+        case ToolIcon::Back: return "back.png";
+        case ToolIcon::Text: return "text.png";
+        case ToolIcon::Hand: return "hand.png";
+        case ToolIcon::Zoom: return "zoom.png";
+        case ToolIcon::Freehand: return "freehand.png";
+        case ToolIcon::Polygon: return "polygon.png";
+        case ToolIcon::Tag: return "tag.png";
+        case ToolIcon::Bucket: return "bucket.png";
+        case ToolIcon::StrokePen: return "stroke_pen.png";
+        case ToolIcon::Ruler: return "ruler.png";
+        case ToolIcon::Droplet: return "droplet.png";
+        case ToolIcon::Crosshair: return "crosshair.png";
+        case ToolIcon::Expand: return "expand.png";
+        case ToolIcon::RotateArrow: return "rotate_arrow.png";
+        case ToolIcon::Palette: return "palette.png";
+        case ToolIcon::Wave: return "wave.png";
+        case ToolIcon::BlurDots: return "blur_dots.png";
+        case ToolIcon::Speckle: return "speckle.png";
+        case ToolIcon::Contrast: return "contrast.png";
+        case ToolIcon::Columns: return "columns.png";
+    }
+    return nullptr;
+}
+
+QString icon_search_path(const QString& file) {
+    const QString app_dir = QCoreApplication::applicationDirPath();
+    const QStringList candidates{
+        app_dir + QStringLiteral("/icons/") + file,
+        QStringLiteral("/usr/share/ichnos/icons/") + file,
+    };
+    for (const QString& candidate : candidates) {
+        if (QFileInfo::exists(candidate)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+/// Loads the white-on-transparent glyph and re-tints it with `color`, keeping
+/// the alpha channel. Returns a null pixmap when the file is missing/invalid.
+QPixmap tinted_icon(const QString& path, const QColor& color, int size) {
+    const QImage src(path);
+    if (src.isNull()) {
+        return {};
+    }
+    QImage tinted(size * 2, size * 2, QImage::Format_ARGB32_Premultiplied);
+    tinted.fill(Qt::transparent);
+    QPainter p(&tinted);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.drawImage(QRect(0, 0, size * 2, size * 2), src);
+    p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    p.fillRect(tinted.rect(), color);
+    p.end();
+    QPixmap pm = QPixmap::fromImage(tinted);
+    pm.setDevicePixelRatio(2.0);
+    return pm;
+}
+
+}  // namespace
+
 QIcon make_tool_icon(ToolIcon icon, const QColor& stroke_color, int size) {
+    static QHash<QString, QPixmap> icon_cache;
+
+    if (const char* file = icon_file_name(icon)) {
+        const QString path = icon_search_path(QString::fromLatin1(file));
+        if (!path.isEmpty()) {
+            const QString cache_key = path + QLatin1Char('|') + stroke_color.name(QColor::HexArgb) +
+                                      QLatin1Char('|') + QString::number(size);
+            auto it = icon_cache.find(cache_key);
+            if (it == icon_cache.end()) {
+                const QPixmap pm = tinted_icon(path, stroke_color, size);
+                if (pm.isNull()) {
+                    it = icon_cache.insert(cache_key, QPixmap());
+                } else {
+                    it = icon_cache.insert(cache_key, pm);
+                }
+            }
+            if (!it.value().isNull()) {
+                return QIcon(it.value());
+            }
+        }
+    }
+
     QPixmap pm(size * 2, size * 2);
     pm.setDevicePixelRatio(2.0);
     pm.fill(Qt::transparent);

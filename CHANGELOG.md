@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fallback. Toggle in View → Snap to Objects (Ctrl+Shift+G) or Preferences.
 - **New themes:** Midnight (OLED black), Paper (warm sepia) and Nord now sit
   alongside the built-in Dark and Light themes; pick one in Edit → Preferences.
+- **New icon set:** the 58 toolbar/panel glyphs are now AI-generated PNGs
+  (source prompt in `docs/icon-generation-prompt.md`), tinted at runtime to the
+  active theme's icon color; the app falls back to the previous hand-drawn
+  glyphs if a file is missing. Icons ship in `resources/icons/` and install
+  with the package.
 - **Translations actually load now:** the .qm files were never found on
   machines without Qt Linguist, so the interface stayed in English even with
   pt_BR selected. The build now also accepts `pyside6-lrelease`, the Portuguese

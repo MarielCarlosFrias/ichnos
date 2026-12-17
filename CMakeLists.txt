@@ -91,6 +91,10 @@ install(DIRECTORY resources/examples
 install(DIRECTORY resources/i18n
     DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
 )
+install(DIRECTORY resources/icons
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
+    FILES_MATCHING PATTERN "*.png"
+)
 
 set(CPACK_PACKAGE_NAME "ichnos")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")

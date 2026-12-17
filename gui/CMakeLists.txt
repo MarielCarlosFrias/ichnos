@@ -90,3 +90,12 @@ else()
                    "Install Qt Linguist tools (e.g. 'apt install qt6-tools-dev-tools') or "
                    "'pip install PySide6-Essentials' for pyside6-lrelease to enable them.")
 endif()
+
+# Generated UI icon set (vector-style glyphs, white on transparent): the app
+# loads and tints them at runtime from <appdir>/icons or the system path.
+set(ICONS_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../resources/icons)
+add_custom_command(TARGET ichnos-gui POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:ichnos-gui>/icons
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${ICONS_SRC_DIR} $<TARGET_FILE_DIR:ichnos-gui>/icons
+    COMMENT "Installing icons next to the GUI binary"
+)
