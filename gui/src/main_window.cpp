@@ -310,6 +310,11 @@ void MainWindow::setup_ui() {
         canvas_->set_selected_id(id);
         props_panel_->set_selected_id(id);
     });
+    // Layers-panel edits (eye/lock toggles, rename, context-menu actions) must
+    // refresh the rows and repaint the canvas like every other edit source:
+    // without this the eye/lock icons kept their stale pixmap and a hidden
+    // object stayed on screen until the next unrelated paint.
+    connect(layers_panel_, &LayersPanel::document_modified, this, &MainWindow::sync_after_edit);
     connect(props_panel_, &PropertiesPanel::document_modified, this, &MainWindow::sync_after_edit);
     connect(props_panel_, &PropertiesPanel::active_fill_changed, canvas_,
             &CanvasWidget::set_active_fill);

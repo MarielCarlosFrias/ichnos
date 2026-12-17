@@ -44,7 +44,8 @@ struct TraceOptions {
     std::size_t max_colors{8};
     double denoise_strength{0.0};  ///< 0.0 = off, (0.0..1.0] = light edge-preserving denoise.
     bool stack_gapless{true};      ///< Sort color layers largest-first for gapless stacking.
-    bool ignore_white_bg{false};   ///< Skip near-white background layers in Color mode.
+    bool ignore_white_bg{true};    ///< Skip near-white background layers in Color mode (interior
+                                    ///< islands of that colour are still re-emitted as bottom layers).
     bool discard_background{true}; ///< Detect and drop the border background (color mode, ADR 0006).
     bool separate_shapes{true};    ///< Emit one object per connected component (mono/color).
     bool fit_page_to_content{false};  ///< Crop the page viewBox to the content bbox + margin.

@@ -1268,3 +1268,62 @@ TEST_CASE("monochrome budget emits components whole or not at all") {
     CHECK(std::get<GroupGeometry>(root2->geometry).children.size() == 1);
     CHECK(bounded->stats.node_count <= 6);
 }
+
+TEST_CASE("Near-black ink shades trace as one colour layer with holes intact") {
+    // A B&W line-art icon whose "black" is spread over several near-black
+    // shades (#0b0b0b / #161616 / #1f1f1f - what a denoise pass leaves behind)
+    // used to quantize into three separate dark layers: no single layer then
+    // held a complete shape, so the ring's hole vanished and every edge was
+    // drawn 2-3 times (IoU 0.63). The perceptual palette must merge them into
+    // one ink layer, and the hole must survive as an interior white island.
+    constexpr std::uint32_t W = 160;
+    constexpr std::uint32_t H = 120;
+    auto img_res = ImageBuffer::create(W, H, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    const auto shade_for = [](std::uint32_t x, std::uint32_t y) {
+        // Three visually identical near-blacks, switched per pixel-block.
+        const std::uint32_t block = (x / 7U) + (y / 7U);
+        switch (block % 3U) {
+            case 0U: return Color{0x0b, 0x0b, 0x0b, 255};
+            case 1U: return Color{0x16, 0x16, 0x16, 255};
+            default: return Color{0x1f, 0x1f, 0x1f, 255};
+        }
+    };
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            // Ring: outer 80x90 box, inner hole 56x66 box.
+            const bool in_outer = x >= 40 && x < 120 && y >= 15 && y < 105;
+            const bool in_inner = x >= 52 && x < 108 && y >= 27 && y < 93;
+            if (in_outer && !in_inner) {
+                img.set_pixel(x, y, shade_for(x, y));
+            }
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Color;
+    opts.auto_colors = false;
+    opts.max_colors = 8;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    // One ink layer plus the white background/islands: never three darks.
+    CHECK(traced->stats.color_count <= 2);
+
+    auto ren_res = ichnos::render::render_document(traced->document, 0, 0, Color::white());
+    REQUIRE(ren_res.has_value());
+    const auto quality = evaluate_quality(img, *ren_res);
+    CHECK(quality.iou >= 0.90);
+
+    // The hole must stay white: no dark pixel inside the inner box.
+    bool hole_clean = true;
+    for (std::uint32_t y = 30; y < 90; ++y) {
+        for (std::uint32_t x = 56; x < 104; ++x) {
+            const auto px = ren_res->pixel(x, y);
+            if (px.r < 128) {
+                hole_clean = false;
+            }
+        }
+    }
+    CHECK(hole_clean);
+}

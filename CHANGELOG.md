@@ -76,6 +76,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recovery on startup.
 - **The SVG parser fuzzer is wired into the build and CTest** (deterministic
   driver + seed corpus, 20k mutations per run, clean under ASan/UBSan).
+- **Layers-panel edits refresh the row and repaint the canvas:** the panel's
+  `document_modified` signal was never connected, so the eye/lock buttons kept
+  their stale pixmap (no visibility/lock feedback) and a hidden object stayed on
+  screen until the next unrelated paint.
+- **Vectorize panel palette strip no longer clipped:** the panel now lives in a
+  vertical scroll area (as the Properties panel does), and the chip host is
+  re-sized when chips are (re)populated - a short Inspector dock used to crush
+  the strip to a few pixels, cutting the "Palette:" label and the colour chips.
+- **`--ignore-white-bg` / `--keep-background` (and the GUI checkbox) now take
+  effect:** the flag was parsed into `TraceOptions::ignore_white_bg` but never
+  read; it now gates the border-background drop in Color mode.
+- **Vectorization quality: one visual ink is one colour layer again.** The
+  perceptual palette left several near-black shades (#0b0b0b / #161616 /
+  #1f1f1f, up to 9 plain delta-E apart) as separate clusters, so no layer held a
+  complete shape: holes vanished, edges were drawn 2-3 times and thin lines came
+  out fat (measured IoU 0.63 -> 0.81 on a B&W icon sheet, Hausdorff max
+  85 px -> 16 px). The phantom merge now uses a shadow-aware distance that
+  discounts the Lab L difference in deep shadows while keeping the chromatic
+  distance strict (dark navy next to black still separates).
+- **Vectorization quality: coverage fields blend anti-aliased pixels between
+  their two nearest colours** so the 0.5 iso-contour sits on the perceptual
+  boundary instead of snapping to the nearest-label pixel grid. Pixels whose two
+  nearest colours are the same visual colour (fringe noise) keep the nearest
+  cluster whole, so regions stay solid instead of fragmenting.
 
 ### Measurements (tests/data/audit_baseline.py, before -> after)
 

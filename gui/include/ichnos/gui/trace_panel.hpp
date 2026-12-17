@@ -107,6 +107,7 @@ private:
     QCheckBox* scale2x_cb_{nullptr};
     QProgressBar* progress_bar_{nullptr};
     QHBoxLayout* chips_row_{nullptr};
+    QWidget* chips_host_{nullptr};  ///< Scroll-area widget holding the chip strip.
     QCheckBox* diff_check_{nullptr};
     QImage diff_image_;
     QImage after_image_;
@@ -124,6 +125,7 @@ private:
 
     [[nodiscard]] trace::TraceOptions current_options() const noexcept;
     void update_mode_controls();
+    void resize_chips_host();
     void populate_palette_chips(const QVector<QPair<QColor, QString>>& palette);
     void show_palette_menu(QToolButton* chip, const QPoint& global_pos);
     void apply_palette_edit(core::ObjectId child_id, const core::Style& style,

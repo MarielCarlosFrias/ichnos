@@ -213,7 +213,25 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     qRegisterMetaType<std::shared_ptr<ichnos::trace::ImageBuffer>>(
         "std::shared_ptr<ichnos::trace::ImageBuffer>");
 
-    auto* layout = new QVBoxLayout(this);
+    // The form is taller than a short Inspector dock, and a QDockWidget forced
+    // below its content minimum makes the plain QVBoxLayout squeeze widgets
+    // under their minimums: the palette strip (Maximum vertical policy) was
+    // crushed to a few pixels, so the "Palette:" label and the colour chips
+    // were cut to slivers above the buttons. A vertical-only scroll area keeps
+    // every row reachable instead of ever clipping it (same pattern as the
+    // Properties panel).
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    auto* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setFrameShape(QFrame::NoFrame);
+    auto* inner = new QWidget(scroll);
+    scroll->setWidget(inner);
+    root->addWidget(scroll);
+
+    auto* layout = new QVBoxLayout(inner);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
 
@@ -355,6 +373,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(progress_bar_);
 
     metrics_label_ = new QLabel(tr("Nodes: — | Colors: — | Size: —"), this);
+    metrics_label_->setWordWrap(true);
     metrics_label_->setToolTip(tr("Result of the traced preview: Nodes = anchor points in the output "
                                   "paths; Colors = flat layers; Size = SVG file size; IoU/SSIM compare "
                                   "the traced render against the original (1.000 = identical)."));
@@ -371,6 +390,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     chips_row_->addStretch();
     auto* chips_host = new QWidget(this);
     chips_host->setLayout(chips_row_);
+    chips_host_ = chips_host;
     auto* chips_scroll = new QScrollArea(this);
     chips_scroll->setWidget(chips_host);
     chips_scroll->setWidgetResizable(false);
@@ -652,6 +672,50 @@ struct PaletteEntry {
 
 }  // namespace
 
+void TracePanel::resize_chips_host() {
+    // The chip strip lives in a QScrollArea with widgetResizable(false): the
+    // scroll area sizes the hosted widget to its sizeHint exactly once, when
+    // the widget is set. Chips added later would therefore be laid out past
+    // the widget's edge and clipped (the "Palette:" label itself squeezed to a
+    // few pixels wide). Re-apply the content size after every repopulate.
+    // The width is summed from the row's items directly: a freshly created
+    // QToolButton reports an empty sizeHint through the layout until it is
+    // polished, so the layout's own sizeHint under-reports the new chips and
+    // the host would stay at its construction-time width.
+    if (chips_host_ == nullptr || chips_row_ == nullptr) {
+        return;
+    }
+    int width = 0;
+    int height = 0;
+    int widgets = 0;
+    for (int i = 0; i < chips_row_->count(); ++i) {
+        QLayoutItem* item = chips_row_->itemAt(i);
+        QWidget* w = item != nullptr ? item->widget() : nullptr;
+        if (w == nullptr) {
+            continue;  // stretches and spacers contribute nothing to the minimum
+        }
+        // A fixed-size widget (the 24x24 chips) contributes exactly its size;
+        // everything else (the "Palette:" label) uses its size hint.
+        const int ww = (w->minimumWidth() == w->maximumWidth())
+                           ? w->width()
+                           : std::max(w->sizeHint().width(), w->width());
+        const int wh = (w->minimumHeight() == w->maximumHeight())
+                           ? w->height()
+                           : std::max(w->sizeHint().height(), w->height());
+        width += ww;
+        height = std::max(height, wh);
+        ++widgets;
+    }
+    if (widgets > 1) {
+        width += chips_row_->spacing() * (widgets - 1);
+    }
+    const QMargins m = chips_host_->layout()->contentsMargins();
+    width += m.left() + m.right();
+    height += m.top() + m.bottom();
+    chips_host_->setMinimumSize(width, height);
+    chips_host_->resize(width, height);
+}
+
 void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& palette) {
     // Drop only the chips, keeping the leading label and the trailing stretch.
     // (The old loop removed from index 2 upwards, which never removed the chip
@@ -664,6 +728,7 @@ void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& p
         }
     }
     if (palette.isEmpty()) {
+        resize_chips_host();
         return;
     }
     for (const auto& [color, hex] : palette) {
@@ -681,6 +746,7 @@ void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& p
                 [this, chip](const QPoint& pos) { show_palette_menu(chip, chip->mapToGlobal(pos)); });
         chips_row_->insertWidget(chips_row_->count() - 1, chip);
     }
+    resize_chips_host();
 }
 
 void TracePanel::show_palette_menu(QToolButton* chip, const QPoint& global_pos) {

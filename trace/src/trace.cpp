@@ -214,39 +214,89 @@ namespace {
 
 // Coverage fields for every active palette color in a single pass: pixel Lab
 // is computed at most once, so the cost is pixels x colors, not per color.
+// An anti-aliased pixel is a blend of its two nearest palette colours, so each
+// of those two takes the share given by the other's distance and every other
+// colour stays 0 there: the 0.5 iso-contour then sits on the perceptual colour
+// boundary instead of snapping to the nearest-label pixel grid, which used to
+// fatten every thin line by half a pixel on each side.
+// `labels` indexes the full palette; `active_of` maps a palette index to its
+// field (-1 = dropped cluster, no field emitted for it).
 [[nodiscard]] std::vector<detail::CoverageField> build_coverage_fields(
     const ImageBuffer& image, const std::vector<std::int32_t>& labels,
     const std::vector<detail::Lab>& lab_cache,
-    const std::vector<detail::ColorCluster>& active) {
+    const std::vector<detail::ColorCluster>& palette,
+    const std::vector<std::int32_t>& active_of) {
     const std::size_t count =
         static_cast<std::size_t>(image.width()) * static_cast<std::size_t>(image.height());
-    std::vector<detail::CoverageField> fields(active.size());
+    std::size_t active_count = 0;
+    for (const std::int32_t a : active_of) {
+        if (a >= 0) {
+            ++active_count;
+        }
+    }
+    std::vector<detail::CoverageField> fields(active_count);
     for (auto& f : fields) {
         f.width = image.width();
         f.height = image.height();
         f.value.assign(count, 0.0F);
     }
-    std::vector<double> distances(active.size(), 0.0);
+    const auto& data = image.data();
+    // The blend only applies to a real anti-aliased edge: the pixel's two nearest
+    // palette colours must be far apart. Otherwise (two shades of the same
+    // colour, e.g. noise inside a fringe) the pixel belongs entirely to its
+    // nearest cluster — splitting it there fragments the field into
+    // sub-min-area islands and the whole region disappears from the trace.
+    constexpr double kBlendMinDeltaE = 20.0;
+    const auto emit = [&](std::size_t palette_index, std::size_t pixel, double value) {
+        const std::int32_t field = active_of[palette_index];
+        if (field >= 0) {
+            fields[static_cast<std::size_t>(field)].value[pixel] = static_cast<float>(value);
+        }
+    };
     for (std::size_t i = 0; i < count; ++i) {
         const std::int32_t label = labels[i];
         if (label < 0) {
+            continue;  // transparent: no colour owns this pixel
+        }
+        // Exact-colour fast path covers ~all pixels of flat art: the pixel
+        // belongs entirely to its own cluster, no Lab math needed.
+        if (data[i * 4U + 0U] == palette[static_cast<std::size_t>(label)].rgb.r &&
+            data[i * 4U + 1U] == palette[static_cast<std::size_t>(label)].rgb.g &&
+            data[i * 4U + 2U] == palette[static_cast<std::size_t>(label)].rgb.b) {
+            emit(static_cast<std::size_t>(label), i, 1.0);
             continue;
         }
-        if (label < static_cast<std::int32_t>(active.size())) {
-            fields[static_cast<std::size_t>(label)].value[i] = 1.0F;
+        // Two nearest palette colours: the blend model.
+        double d1 = std::numeric_limits<double>::max();
+        double d2 = std::numeric_limits<double>::max();
+        std::size_t c1 = 0;
+        std::size_t c2 = 0;
+        for (std::size_t c = 0; c < palette.size(); ++c) {
+            const double d = detail::delta_e(lab_cache[i], palette[c].lab);
+            if (d < d1) {
+                d2 = d1;
+                c2 = c1;
+                d1 = d;
+                c1 = c;
+            } else if (d < d2) {
+                d2 = d;
+                c2 = c;
+            }
+        }
+        const double sum = d1 + d2;
+        if (!(sum > 1e-9)) {
+            emit(c1, i, 1.0);
             continue;
         }
-        double sum = 0.0;
-        for (std::size_t c = 0; c < active.size(); ++c) {
-            distances[c] = detail::delta_e(lab_cache[i], active[c].lab);
-            sum += distances[c];
-        }
-        if (sum <= 1e-9) {
+        // Only split the pixel when its two parents are genuinely different
+        // colours; near-identical parents (fringe noise inside one colour)
+        // take the nearest one whole so the region stays solid.
+        if (c1 == c2 || detail::delta_e(palette[c1].lab, palette[c2].lab) < kBlendMinDeltaE) {
+            emit(c1, i, 1.0);
             continue;
         }
-        for (std::size_t c = 0; c < active.size(); ++c) {
-            fields[c].value[i] = static_cast<float>(std::clamp(1.0 - distances[c] / sum, 0.0, 1.0));
-        }
+        emit(c2, i, d1 / sum);
+        emit(c1, i, d2 / sum);
     }
     return fields;
 }
@@ -1173,7 +1223,9 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
     detail::CoverageField field;
     {
         StageTimer timer(stage_ms, "coverage");
-        auto fields = build_coverage_fields(image, labels, lab_cache, palette);
+        // Both clusters are active: identity mapping palette index -> field.
+        const std::vector<std::int32_t> mono_active{0, 1};
+        auto fields = build_coverage_fields(image, labels, lab_cache, palette, mono_active);
         field = std::move(fields.front());
     }
     labels.clear();
@@ -1429,7 +1481,12 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         }
     }
     std::vector<std::size_t> bg_clusters;
-    if (options.discard_background) {
+    // The border background is dropped only when the user asked for it: the
+    // presets want it gone (discard_background) and the "Ignore white
+    // background" checkbox / --ignore-white-bg / --keep-background flags set
+    // the final word. The flag used to be parsed but never read here, so
+    // unchecking the box (or --keep-background) silently did nothing.
+    if (options.discard_background && options.ignore_white_bg) {
         bg_clusters = detect_background_clusters(image, palette, options.merge_delta_e);
         for (const std::size_t bg : bg_clusters) {
             dropped[bg] = true;
@@ -1448,17 +1505,14 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
         remap[c] = static_cast<std::int32_t>(active.size());
         active.push_back(palette[c]);
     }
-    std::vector<std::int32_t> active_labels(labels.size(), -1);
-    for (std::size_t i = 0; i < labels.size(); ++i) {
-        const std::int32_t l = labels[i];
-        active_labels[i] = (l >= 0) ? remap[static_cast<std::size_t>(l)] : -1;
-    }
 
     // 3. Coverage fields for the active colors in a single pass.
     std::vector<detail::CoverageField> fields;
     {
         StageTimer timer(stage_ms, "coverage");
-        fields = build_coverage_fields(image, active_labels, lab_cache, active);
+        // Full-palette labels so a pixel blends against its two nearest colours
+        // (including dropped ones): `remap` maps palette index -> field index.
+        fields = build_coverage_fields(image, labels, lab_cache, palette, remap);
     }
 
     // 3b. Interior islands of discarded background colors (eye whites, letter
@@ -1489,7 +1543,13 @@ core::Expected<TraceResult> trace_color(const ImageBuffer& image, const TraceOpt
                 bg_labels[i] = remap[static_cast<std::size_t>(l)] + 1;
             }
         }
-        auto bg_fields = build_coverage_fields(image, bg_labels, lab_cache, bg_palette);
+        // Every bg_palette entry keeps a field here (index 0 is the background
+        // colour itself), so the mapping is the identity.
+        std::vector<std::int32_t> bg_active(bg_palette.size());
+        for (std::size_t i = 0; i < bg_active.size(); ++i) {
+            bg_active[i] = static_cast<std::int32_t>(i);
+        }
+        auto bg_fields = build_coverage_fields(image, bg_labels, lab_cache, bg_palette, bg_active);
         auto all_loops = detail::marching_squares(bg_fields[0], 0.5F, cancel_flag);
         std::vector<std::vector<core::Point>> kept;
         for (auto& loop : all_loops) {

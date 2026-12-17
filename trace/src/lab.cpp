@@ -74,6 +74,20 @@ double delta_e(Lab x, Lab y) noexcept {
     return std::sqrt(dL * dL + da * da + db * db);
 }
 
+// Perceptual distance for the "phantom" merge pass (identical-looking colours).
+// In deep shadows the Lab L axis overstates how different two colours look:
+// #0b0b0b and #1f1f1f both read as plain black ink, yet sit ~9 delta-E apart.
+// The lightness difference is discounted there while the chromatic difference
+// stays strict, so a dark navy next to black still separates.
+[[nodiscard]] double phantom_delta_e(Lab x, Lab y) noexcept {
+    const double dL = x.L - y.L;
+    const double da = x.a - y.a;
+    const double db = y.b - x.b;
+    const double min_l = std::min(x.L, y.L);
+    const double w_l = min_l < 15.0 ? 0.10 : (min_l < 30.0 ? 0.40 : 1.0);
+    return std::sqrt(w_l * dL * dL + da * da + db * db);
+}
+
 std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
                                       std::size_t count,
                                       std::size_t max_colors,
@@ -278,7 +292,12 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
     // 3b. Unconditional "phantom" pass: anti-aliasing fringe colors are
     //     perceptually indistinguishable from their parent color, so they are
     //     absorbed even when the color budget would allow them. This is what
-    //     keeps AA pixels from becoming their own layers.
+    //     keeps AA pixels from becoming their own layers. The distance uses the
+    //     shadow-aware metric: the denoise stage leaves several near-black
+    //     shades (#0b0b0b / #161616 / #1f1f1f) that are one visual black but up
+    //     to 9 plain delta-E apart, and letting them stay separate split a
+    //     single ink into three layers — no layer then held a complete shape,
+    //     so holes vanished and every edge was drawn 2-3 times.
     const double phantom_threshold = std::clamp(merge_delta_e * 0.3, 1.0, 6.0);
     while (seeds.size() > 2U) {
         double best = std::numeric_limits<double>::max();
@@ -286,7 +305,7 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
         std::size_t best_j = 0;
         for (std::size_t i = 0; i < seeds.size(); ++i) {
             for (std::size_t j = i + 1; j < seeds.size(); ++j) {
-                const double d = delta_e(seeds[i].lab, seeds[j].lab);
+                const double d = phantom_delta_e(seeds[i].lab, seeds[j].lab);
                 if (d < best) {
                     best = d;
                     best_i = i;

@@ -22,6 +22,11 @@ struct Lab {
 [[nodiscard]] core::Color lab_to_rgb(Lab lab) noexcept;
 [[nodiscard]] double delta_e(Lab x, Lab y) noexcept;
 
+/// Shadow-aware perceptual distance for merging identical-looking colours
+/// (e.g. #0b0b0b vs #1f1f1f): the Lab L difference is discounted in deep
+/// shadows while the chromatic difference stays strict.
+[[nodiscard]] double phantom_delta_e(Lab x, Lab y) noexcept;
+
 struct ColorCluster {
     Lab lab{};
     core::Color rgb{};   ///< Representative output color.
