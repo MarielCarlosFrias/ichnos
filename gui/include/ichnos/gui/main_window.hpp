@@ -22,6 +22,11 @@
 #include "ichnos/gui/settings.hpp"
 #include "ichnos/gui/trace_panel.hpp"
 
+#include <QCloseEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QShowEvent>
+
 namespace ichnos::gui {
 
 /// Primary application window orchestrating Document, CommandHistory, Canvas, and Panels.
@@ -49,15 +54,18 @@ public:
     }
 
 protected:
+    void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 
 private:
     core::Document doc_;
     core::CommandHistory history_;
-    std::optional<core::SceneObject> clipboard_obj_;
+    std::vector<core::SceneObject> clipboard_subtree_;
     std::filesystem::path current_path_;
     bool dirty_{false};
+    bool draft_offer_shown_{false};
 
     ThemeMode theme_mode_{ThemeMode::Dark};
     DesignTokens tokens_{DesignTokens::for_theme(ThemeMode::Dark)};
@@ -101,6 +109,7 @@ private:
 
     [[nodiscard]] std::filesystem::path draft_path() const;
     void offer_draft_recovery();
+    [[nodiscard]] bool confirm_discard_changes(const QString& action);
 
     void setup_ui();
     void setup_actions();

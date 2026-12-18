@@ -3,6 +3,8 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QDockWidget>
 #include <QStandardPaths>
@@ -19,6 +21,12 @@
 #include <QPainterPath>
 #include <QStatusBar>
 #include <QUrl>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <functional>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "icons.hpp"
 #include "ichnos/gui/preferences_dialog.hpp"
@@ -29,6 +37,89 @@
 #include "ichnos/trace/trace.hpp"
 
 namespace ichnos::gui {
+
+namespace {
+
+void collect_subtree_copies(const core::Document& doc, core::ObjectId id,
+                            std::vector<core::SceneObject>& out) {
+    const auto* obj = doc.find_object(id);
+    if (obj == nullptr) {
+        return;
+    }
+    out.push_back(*obj);
+    if (const auto* grp = std::get_if<core::GroupGeometry>(&obj->geometry)) {
+        for (const auto child : grp->children) {
+            collect_subtree_copies(doc, child, out);
+        }
+    }
+}
+
+class MoveObjectCommand final : public core::ICommand {
+public:
+    MoveObjectCommand(core::ObjectId id, bool to_front) : id_(id), to_front_(to_front) {}
+
+    [[nodiscard]] std::string description() const override {
+        return to_front_ ? "Bring to front" : "Send to back";
+    }
+
+    [[nodiscard]] core::Expected<void> execute(core::Document& doc) override {
+        const core::SceneObject* obj = doc.find_object(id_);
+        if (obj == nullptr) {
+            return core::Unexpected(core::Error{core::ErrorCode::NotFound, "Object not found"});
+        }
+        if (id_ == doc.root_id() || !obj->parent_id.is_valid()) {
+            return {};
+        }
+        const core::ObjectId parent_id = obj->parent_id;
+        const core::SceneObject* parent = doc.find_object(parent_id);
+        if (parent == nullptr || !parent->is_group()) {
+            return core::Unexpected(core::Error{core::ErrorCode::NotFound, "Parent group not found"});
+        }
+        const auto& parent_children = std::get<core::GroupGeometry>(parent->geometry).children;
+        const auto it = std::find(parent_children.begin(), parent_children.end(), id_);
+        if (it == parent_children.end()) {
+            return core::Unexpected(
+                core::Error{core::ErrorCode::InvalidState, "Object not in parent children"});
+        }
+        const std::size_t current_index =
+            static_cast<std::size_t>(std::distance(parent_children.begin(), it));
+        if (!recorded_) {
+            original_parent_ = parent_id;
+            original_index_ = current_index;
+            recorded_ = true;
+        }
+        const std::size_t count = parent_children.size();
+        const std::size_t target_index = to_front_ ? count - 1U : 0U;
+        if (current_index == target_index) {
+            return {};
+        }
+        auto removed = doc.remove_object(id_);
+        if (!removed) {
+            return core::Unexpected(removed.error());
+        }
+        return core::insert_removed_subtree(doc, removed->objects, parent_id, target_index);
+    }
+
+    [[nodiscard]] core::Expected<void> undo(core::Document& doc) override {
+        if (!recorded_) {
+            return {};
+        }
+        auto removed = doc.remove_object(id_);
+        if (!removed) {
+            return core::Unexpected(removed.error());
+        }
+        return core::insert_removed_subtree(doc, removed->objects, original_parent_, original_index_);
+    }
+
+private:
+    core::ObjectId id_;
+    bool to_front_{false};
+    bool recorded_{false};
+    core::ObjectId original_parent_{};
+    std::size_t original_index_{0};
+};
+
+}  // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setAcceptDrops(true);
@@ -49,8 +140,50 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
     });
     autosave_timer_->start();
+}
 
-    offer_draft_recovery();
+void MainWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    if (!draft_offer_shown_) {
+        draft_offer_shown_ = true;
+        QTimer::singleShot(0, this, [this]() { offer_draft_recovery(); });
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (!confirm_discard_changes(tr("closing"))) {
+        event->ignore();
+        return;
+    }
+    if (autosave_timer_ != nullptr) {
+        autosave_timer_->stop();
+    }
+    event->accept();
+}
+
+bool MainWindow::confirm_discard_changes(const QString& action) {
+    if (!dirty_) {
+        return true;
+    }
+    const auto choice = QMessageBox::warning(
+        this, tr("Unsaved Changes"),
+        tr("The current document has unsaved changes. Save before %1?").arg(action),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (choice == QMessageBox::Cancel) {
+        return false;
+    }
+    if (choice == QMessageBox::Save) {
+        on_save();
+        if (dirty_) {
+            return false;
+        }
+    } else {
+        if (!current_path_.empty()) {
+            (void)svg::clear_autosave(current_path_);
+        }
+        (void)svg::clear_autosave(draft_path());
+    }
+    return true;
 }
 
 std::filesystem::path MainWindow::draft_path() const {
@@ -109,6 +242,9 @@ void MainWindow::on_paste_svg() {
     auto res = svg::parse_svg(text.toStdString());
     if (!res) {
         QMessageBox::warning(this, tr("Paste Failed"), QString::fromStdString(res.error().message));
+        return;
+    }
+    if (!confirm_discard_changes(tr("replacing the document with the clipboard SVG"))) {
         return;
     }
     doc_ = std::move(res->document);
@@ -179,32 +315,40 @@ void MainWindow::on_batch_trace() {
     }
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     auto rows = std::make_shared<std::vector<BatchRow>>();
-    auto worker = std::make_shared<std::thread>([this, paths, rows, cancel]() {
-        *rows = run_batch_trace(paths, *cancel, nullptr);
-        QMetaObject::invokeMethod(this, [this, rows]() { show_batch_report(*rows); },
-                                  Qt::QueuedConnection);
-    });
+    // The worker owns its lifetime through the shared_ptr; the progress dialog
+    // is only touched from the GUI thread. Cancel propagates immediately.
     connect(progress, &QProgressDialog::canceled, this, [cancel]() {
         cancel->store(true, std::memory_order_relaxed);
     });
-    QTimer::singleShot(50, this, [this, progress, cancel, worker, files]() {
-        // Drive the dialog from the GUI thread while the worker runs.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(2);
-        while (std::chrono::steady_clock::now() < deadline) {
-            QCoreApplication::processEvents();
-            if (progress->wasCanceled()) {
-                break;
-            }
-            if (progress->maximum() <= static_cast<int>(files.size()) &&
-                progress->value() >= progress->maximum()) {
-                break;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
+    auto worker = std::make_shared<std::thread>([this, paths, rows, cancel, progress]() {
+        *rows = run_batch_trace(paths, *cancel, [this, progress](int done, int total) {
+            QMetaObject::invokeMethod(
+                this, [progress, done, total]() {
+                    progress->setMaximum(total);
+                    progress->setValue(done);
+                    progress->setLabelText(
+                        tr("Vectorizing %1 of %2...").arg(done).arg(total));
+                },
+                Qt::QueuedConnection);
+        });
+        QMetaObject::invokeMethod(
+            this, [this, rows, progress, cancel]() {
+                progress->close();
+                progress->deleteLater();
+                if (!cancel->load(std::memory_order_relaxed)) {
+                    show_batch_report(*rows);
+                } else {
+                    hint_label_->setText(tr("Batch vectorization cancelled"));
+                }
+            },
+            Qt::QueuedConnection);
+    });
+    // Joining must not block the GUI thread: the thread is joined when the
+    // queued completion handler runs (progress dialog already closed).
+    connect(progress, &QProgressDialog::finished, this, [worker]() {
         if (worker->joinable()) {
             worker->join();
         }
-        progress->deleteLater();
     });
 }
 
@@ -332,8 +476,13 @@ void MainWindow::setup_ui() {
     connect(trace_panel_, &TracePanel::trace_error, this, [this](const QString& msg) {
         QMessageBox::warning(this, tr("Trace Failed"), msg);
     });
+    connect(trace_panel_, &TracePanel::panel_message, this,
+            [this](const QString& msg) { hint_label_->setText(msg); });
     connect(trace_panel_, &TracePanel::trace_applied, this,
             [this](const core::Document& traced_doc) {
+                if (!confirm_discard_changes(tr("replacing the document with the trace result"))) {
+                    return;
+                }
                 doc_ = traced_doc;
                 history_.clear();
                 current_path_.clear();
@@ -413,10 +562,10 @@ void MainWindow::setup_actions() {
     edit_menu->addSeparator();
     register_action(with_icon(edit_menu->addAction(tr("Copy &SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
                                          this, &MainWindow::on_copy_svg),
-                              ToolIcon::Copy, tr("Copy the selected object as SVG markup.")));
+                              ToolIcon::Copy, tr("Copy the whole document as SVG markup.")));
     register_action(with_icon(edit_menu->addAction(tr("&Paste SVG"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V),
                                          this, &MainWindow::on_paste_svg),
-                              ToolIcon::Paste, tr("Paste SVG markup from the clipboard as a new object.")));
+                              ToolIcon::Paste, tr("Replace the document with SVG markup from the clipboard.")));
     register_action(with_icon(edit_menu->addAction(tr("Paste &Image to Vectorize"),
                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
                                          this, &MainWindow::on_paste_image),
@@ -690,6 +839,9 @@ void MainWindow::show_editor() {
 }
 
 void MainWindow::new_document() {
+    if (!confirm_discard_changes(tr("starting a new document"))) {
+        return;
+    }
     doc_ = core::Document{};
     doc_.set_dimensions(512.0, 512.0, {0.0, 0.0, 512.0, 512.0});
     history_.clear();
@@ -699,6 +851,9 @@ void MainWindow::new_document() {
 }
 
 void MainWindow::open_svg_file(const std::filesystem::path& path) {
+    if (!confirm_discard_changes(tr("opening another file"))) {
+        return;
+    }
     std::filesystem::path load_target = path;
     if (svg::has_autosave(path)) {
         const auto choice = QMessageBox::question(
@@ -796,9 +951,21 @@ void MainWindow::on_save_as() {
     if (file.isEmpty()) {
         return;
     }
-    current_path_ = std::filesystem::path(file.toStdString());
-    on_save();
+    // Only commit the new path once the save succeeded: otherwise a failed or
+    // cancelled save would leave the document pointing at a file it was not
+    // written to, and the draft autosave would be dropped.
+    const std::filesystem::path target(file.toStdString());
+    auto res = svg::save_svg_file(doc_, target);
+    if (!res) {
+        QMessageBox::warning(this, tr("Save Failed"), QString::fromStdString(res.error().message));
+        return;
+    }
+    current_path_ = target;
+    (void)svg::clear_autosave(current_path_);
     (void)svg::clear_autosave(draft_path());
+    dirty_ = false;
+    update_title();
+    hint_label_->setText(tr("Saved %1").arg(QString::fromStdString(current_path_.string())));
 }
 
 void MainWindow::on_export_png() {
@@ -895,11 +1062,23 @@ void MainWindow::on_boolean_op(const QString& op) {
 
     core::PathData pd;
     const int n = out.elementCount();
+    // QPainterPath has no explicit close element: closeSubpath() is encoded as
+    // a MoveToElement back to the subpath start. Detect it so the result
+    // fills like the source shapes instead of leaving open outlines.
+    QPainterPath::Element subpath_start{};
+    bool has_subpath = false;
     int i = 0;
     while (i < n) {
         const auto el = out.elementAt(i);
         if (el.type == QPainterPath::MoveToElement) {
-            pd.move_to({el.x, el.y});
+            if (has_subpath && std::abs(el.x - subpath_start.x) < 1e-6 &&
+                std::abs(el.y - subpath_start.y) < 1e-6) {
+                pd.close();
+            } else {
+                pd.move_to({el.x, el.y});
+                subpath_start = el;
+                has_subpath = true;
+            }
             ++i;
         } else if (el.type == QPainterPath::LineToElement) {
             pd.line_to({el.x, el.y});
@@ -916,9 +1095,20 @@ void MainWindow::on_boolean_op(const QString& op) {
 
     core::SceneObject res_obj;
     res_obj.name = "boolean_" + op.toStdString();
+    // Inherit the primary object's style (fill included) so the merged shape
+    // keeps the look the user picked.
     res_obj.style = obj_a->style;
     res_obj.geometry = std::move(pd);
-    if (history_.execute(doc_, std::make_unique<core::AddObjectCommand>(std::move(res_obj)))) {
+
+    // Atomic step: add the result and remove both operands together, so a
+    // failure cannot leave a duplicated or half-merged document behind.
+    std::vector<std::unique_ptr<core::ICommand>> steps;
+    steps.push_back(std::make_unique<core::AddObjectCommand>(std::move(res_obj)));
+    steps.push_back(std::make_unique<core::DeleteObjectCommand>(a_id));
+    steps.push_back(std::make_unique<core::DeleteObjectCommand>(b_id));
+    if (history_.execute(
+            doc_, std::make_unique<core::CompoundCommand>("Boolean " + op.toStdString(),
+                                                          std::move(steps)))) {
         sync_after_edit();
     }
 }
@@ -942,41 +1132,33 @@ void MainWindow::on_align_center() {
 void MainWindow::on_group_selected() {
     const core::ObjectId a_id = canvas_->selected_id();
     const core::ObjectId b_id = canvas_->secondary_id();
-    std::vector<core::SceneObject> copies;
-    if (a_id.is_valid()) {
-        if (const auto* obj = doc_.find_object(a_id)) {
-            copies.push_back(*obj);
-        }
+    std::vector<core::ObjectId> ids;
+    if (a_id.is_valid() && a_id != doc_.root_id() && doc_.find_object(a_id) != nullptr) {
+        ids.push_back(a_id);
     }
-    if (b_id.is_valid() && b_id != a_id) {
-        if (const auto* obj = doc_.find_object(b_id)) {
-            copies.push_back(*obj);
-        }
+    if (b_id.is_valid() && b_id != a_id && b_id != doc_.root_id() &&
+        doc_.find_object(b_id) != nullptr) {
+        ids.push_back(b_id);
     }
-    if (copies.empty()) {
+    if (ids.empty()) {
         return;
     }
 
-    std::vector<std::unique_ptr<core::ICommand>> steps;
-    for (const auto& c : copies) {
-        steps.push_back(std::make_unique<core::DeleteObjectCommand>(c.id));
-    }
-    if (!history_.execute(doc_, std::make_unique<core::CompoundCommand>("Delete for group",
-                                                                      std::move(steps)))) {
-        return;
-    }
+    // One atomic step: create the group, then move each subtree into it.
+    // The group id must be pre-allocated: AddObjectCommand only assigns an id
+    // during execute(), so created_id() read before that would be invalid.
+    const core::ObjectId created_gid = doc_.allocate_id();
     core::SceneObject new_grp;
+    new_grp.id = created_gid;
     new_grp.name = "group_" + std::to_string(doc_.object_count());
     new_grp.geometry = core::GroupGeometry{};
-    auto grp_cmd = std::make_unique<core::AddObjectCommand>(std::move(new_grp));
-    const auto* grp_ptr = grp_cmd.get();
-    if (!history_.execute(doc_, std::move(grp_cmd))) {
+    std::vector<std::unique_ptr<core::ICommand>> steps;
+    steps.push_back(
+        std::make_unique<core::AddObjectCommand>(std::move(new_grp), doc_.root_id()));
+    steps.push_back(std::make_unique<core::ReparentSubtreesCommand>(
+        std::move(ids), created_gid, std::string("Group objects")));
+    if (!history_.execute(doc_, std::make_unique<core::CompoundCommand>("Group", std::move(steps)))) {
         return;
-    }
-    const core::ObjectId created_gid = grp_ptr->created_id();
-    for (auto c : copies) {
-        (void)history_.execute(doc_,
-                               std::make_unique<core::AddObjectCommand>(std::move(c), created_gid));
     }
     canvas_->set_selected_id(created_gid);
     sync_after_edit();
@@ -989,21 +1171,30 @@ void MainWindow::on_ungroup_selected() {
         return;
     }
     const auto& children_ids = std::get<core::GroupGeometry>(grp_obj->geometry).children;
-    std::vector<core::SceneObject> children_copies;
-    for (const core::ObjectId cid : children_ids) {
-        if (const auto* child = doc_.find_object(cid)) {
-            core::SceneObject copy = *child;
-            copy.transform = grp_obj->transform.multiplied(copy.transform);
-            children_copies.push_back(std::move(copy));
-        }
-    }
-    const core::ObjectId parent_id = grp_obj->parent_id;
-    if (!history_.execute(doc_, std::make_unique<core::DeleteObjectCommand>(gid))) {
+    if (children_ids.empty()) {
         return;
     }
-    for (auto c : children_copies) {
-        (void)history_.execute(doc_,
-                               std::make_unique<core::AddObjectCommand>(std::move(c), parent_id));
+    // Bake the group transform into the children so their rendered position
+    // is unchanged, then dissolve the group as a single undoable step.
+    std::vector<std::unique_ptr<core::ICommand>> steps;
+    for (const core::ObjectId cid : children_ids) {
+        const auto* child = doc_.find_object(cid);
+        if (child == nullptr) {
+            continue;
+        }
+        // Bake the group transform into the child first so its rendered
+        // position is unchanged after the group disappears.
+        const core::Transform baked = grp_obj->transform.multiplied(child->transform);
+        steps.push_back(std::make_unique<core::ModifyTransformCommand>(cid, baked));
+        // Reparent each child (with its subtree) to the group's parent, then
+        // delete the now-empty group.
+        steps.push_back(std::make_unique<core::ReparentSubtreesCommand>(
+            std::vector<core::ObjectId>{cid}, grp_obj->parent_id,
+            std::string("Ungroup child")));
+    }
+    steps.push_back(std::make_unique<core::DeleteObjectCommand>(gid));
+    if (!history_.execute(doc_, std::make_unique<core::CompoundCommand>("Ungroup", std::move(steps)))) {
+        return;
     }
     canvas_->set_selected_id({});
     sync_after_edit();
@@ -1011,26 +1202,77 @@ void MainWindow::on_ungroup_selected() {
 
 void MainWindow::on_copy() {
     const core::ObjectId sel = canvas_->selected_id();
-    if (const auto* obj = doc_.find_object(sel); obj != nullptr && !obj->is_group()) {
-        clipboard_obj_ = *obj;
-        hint_label_->setText(tr("Copied object"));
+    const auto* obj = doc_.find_object(sel);
+    if (obj == nullptr) {
+        return;
     }
+    // Copy the whole subtree: groups used to be rejected here, silently
+    // doing nothing when a group was selected.
+    clipboard_subtree_.clear();
+    collect_subtree_copies(doc_, sel, clipboard_subtree_);
+    hint_label_->setText(tr("Copied %1 object(s)").arg(clipboard_subtree_.size()));
 }
 
 void MainWindow::on_paste() {
-    if (!clipboard_obj_.has_value()) {
+    if (clipboard_subtree_.empty()) {
         return;
     }
-    core::SceneObject copy = *clipboard_obj_;
-    copy.id = {};
-    copy.name += "_copy";
-    copy.transform = core::Transform::translation(16.0, 16.0).multiplied(copy.transform);
-    auto cmd = std::make_unique<core::AddObjectCommand>(std::move(copy));
-    const auto* cmd_ptr = cmd.get();
-    if (history_.execute(doc_, std::move(cmd))) {
-        canvas_->set_selected_id(cmd_ptr->created_id());
-        sync_after_edit();
+    // Fresh ObjectIds for the whole subtree; group children are remapped so
+    // the pasted hierarchy is intact.
+    std::unordered_set<std::uint64_t> subtree_ids;
+    subtree_ids.reserve(clipboard_subtree_.size());
+    for (const auto& obj : clipboard_subtree_) {
+        subtree_ids.insert(obj.id.value);
     }
+    std::unordered_map<std::uint64_t, core::ObjectId> remap;
+    remap.reserve(clipboard_subtree_.size());
+    for (const auto& obj : clipboard_subtree_) {
+        remap.emplace(obj.id.value, doc_.allocate_id());
+    }
+    std::vector<core::SceneObject> copies = clipboard_subtree_;
+    for (auto& obj : copies) {
+        const auto original_parent = obj.parent_id;
+        obj.id = remap[obj.id.value];
+        // Keep the parent only when it is inside the pasted subtree (remapped
+        // to the fresh ID); otherwise paste at the document root instead of
+        // the old (possibly deleted) group.
+        if (original_parent.is_valid() && subtree_ids.count(original_parent.value) != 0U) {
+            obj.parent_id = remap[original_parent.value];
+        } else {
+            obj.parent_id = {};
+        }
+        if (auto* grp = std::get_if<core::GroupGeometry>(&obj.geometry)) {
+            for (auto& child : grp->children) {
+                const auto it = remap.find(child.value);
+                child = (it != remap.end()) ? it->second : core::ObjectId{};
+            }
+            grp->children.erase(
+                std::remove_if(grp->children.begin(), grp->children.end(),
+                               [](core::ObjectId id) { return !id.is_valid(); }),
+                grp->children.end());
+        }
+    }
+    // Offset the pasted subtree; the root keeps its own position semantics.
+    copies.front().transform =
+        core::Transform::translation(16.0, 16.0).multiplied(copies.front().transform);
+    copies.front().name += "_copy";
+
+    // One atomic undo step for the whole subtree; parents are added before
+    // children (pre-order), matching AddObjectCommand's insert semantics.
+    const core::ObjectId pasted_root_id = copies.front().id;
+    std::vector<std::unique_ptr<core::ICommand>> steps;
+    steps.reserve(copies.size());
+    for (std::size_t i = 0; i < copies.size(); ++i) {
+        const core::ObjectId parent =
+            (i == 0) ? core::ObjectId{} : copies[i].parent_id;
+        steps.push_back(
+            std::make_unique<core::AddObjectCommand>(std::move(copies[i]), parent));
+    }
+    if (!history_.execute(doc_, std::make_unique<core::CompoundCommand>("Paste", std::move(steps)))) {
+        return;
+    }
+    canvas_->set_selected_id(pasted_root_id);
+    sync_after_edit();
 }
 
 void MainWindow::on_duplicate() {
@@ -1043,7 +1285,9 @@ void MainWindow::on_reorder(bool to_front) {
     if (!sel.is_valid()) {
         return;
     }
-    if (doc_.reorder_object(sel, to_front)) {
+    // Undoable reorder: the direct reorder_object() call mutated the document
+    // outside the command history.
+    if (history_.execute(doc_, std::make_unique<MoveObjectCommand>(sel, to_front))) {
         sync_after_edit();
     }
 }
@@ -1066,11 +1310,22 @@ void MainWindow::insert_text_at(QPointF doc_point) {
 
     core::PathData pd;
     const int n = qp.elementCount();
+    // Same close-subpath detection as on_boolean_op(): font glyph contours are
+    // closed via a MoveToElement back to the subpath start.
+    QPainterPath::Element subpath_start{};
+    bool has_subpath = false;
     int i = 0;
     while (i < n) {
         const auto el = qp.elementAt(i);
         if (el.type == QPainterPath::MoveToElement) {
-            pd.move_to({el.x, el.y});
+            if (has_subpath && std::abs(el.x - subpath_start.x) < 1e-6 &&
+                std::abs(el.y - subpath_start.y) < 1e-6) {
+                pd.close();
+            } else {
+                pd.move_to({el.x, el.y});
+                subpath_start = el;
+                has_subpath = true;
+            }
             ++i;
         } else if (el.type == QPainterPath::LineToElement) {
             pd.line_to({el.x, el.y});
@@ -1087,7 +1342,11 @@ void MainWindow::insert_text_at(QPointF doc_point) {
 
     core::SceneObject obj;
     obj.name = "text_" + std::to_string(doc_.object_count());
-    obj.style.fill = core::Color{56, 189, 248, 255};
+    // Follow the active theme's accent instead of a hardcoded colour.
+    const QColor accent = tokens_.accent_primary;
+    obj.style.fill = core::Color{static_cast<std::uint8_t>(accent.red()),
+                                 static_cast<std::uint8_t>(accent.green()),
+                                 static_cast<std::uint8_t>(accent.blue()), 255};
     obj.style.stroke = core::NoPaint{};
     obj.geometry = std::move(pd);
     auto cmd = std::make_unique<core::AddObjectCommand>(std::move(obj));
@@ -1118,8 +1377,21 @@ void MainWindow::on_mirror(bool horizontal) {
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
-    if (event->mimeData()->hasUrls()) {
-        event->acceptProposedAction();
+    if (!event->mimeData()->hasUrls()) {
+        return;
+    }
+    for (const QUrl& url : event->mimeData()->urls()) {
+        if (!url.isLocalFile()) {
+            continue;
+        }
+        std::string ext = std::filesystem::path(url.toLocalFile().toStdString()).extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ext == ".svg" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" ||
+            ext == ".webp") {
+            event->acceptProposedAction();
+            return;
+        }
     }
 }
 
@@ -1128,13 +1400,30 @@ void MainWindow::dropEvent(QDropEvent* event) {
     if (urls.isEmpty()) {
         return;
     }
-    const std::filesystem::path p(urls.first().toLocalFile().toStdString());
-    const std::string ext = p.extension().string();
-    if (ext == ".svg" || ext == ".SVG") {
-        open_svg_file(p);
-    } else {
-        open_raster_for_trace(p);
+    bool opened_any = false;
+    for (const QUrl& url : urls) {
+        // Remote URLs and empty local files are not droppable documents.
+        if (!url.isLocalFile()) {
+            continue;
+        }
+        const std::filesystem::path p(url.toLocalFile().toStdString());
+        std::string ext = p.extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ext == ".svg") {
+            open_svg_file(p);
+            opened_any = true;
+        } else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" ||
+                   ext == ".webp") {
+            open_raster_for_trace(p);
+            opened_any = true;
+        }
     }
+    if (!opened_any) {
+        hint_label_->setText(tr("Dropped files are not supported (SVG, PNG, JPG, BMP, WebP)"));
+        return;
+    }
+    event->acceptProposedAction();
 }
 
 }  // namespace ichnos::gui

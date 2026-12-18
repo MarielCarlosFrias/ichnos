@@ -59,7 +59,7 @@ find_program(QT_LRELEASE_EXECUTABLE
     NAMES lrelease lrelease-qt6 lrelease6 pyside6-lrelease
     PATHS /usr/lib/qt6/bin /usr/lib/qt6/libexec /usr/lib/x86_64-linux-gnu/qt6/bin
 )
-if(QT_LRELEASE_EXECUTABLE)
+if(QT_LRELEASE_EXECUTABLE AND EXISTS "${QT_LRELEASE_EXECUTABLE}")
     set(I18N_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../resources/i18n)
     set(QM_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/i18n)
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n)

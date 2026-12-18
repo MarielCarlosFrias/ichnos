@@ -1,6 +1,32 @@
 #include "ichnos/gui/design_tokens.hpp"
 
+#include <cmath>
+
 namespace ichnos::gui {
+
+namespace {
+
+// Relative luminance of an sRGB colour (WCAG 2.x definition).
+[[nodiscard]] double srgb_luminance(const QColor& c) noexcept {
+    const auto channel = [](double v) {
+        v /= 255.0;
+        return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(c.red()) + 0.7152 * channel(c.green()) +
+           0.0722 * channel(c.blue());
+}
+
+// Text colour that stays readable on top of `accent`: pick white or near-black,
+// whichever yields the higher WCAG contrast ratio. A fixed dark ink failed AA
+// on the Paper theme's mid-brown accent (~3.8:1).
+[[nodiscard]] QColor on_accent_colour(const QColor& accent) noexcept {
+    const double lum = srgb_luminance(accent);
+    const double contrast_white = 1.05 / (lum + 0.05);
+    const double contrast_black = (lum + 0.05) / 0.05;  // black luminance = 0
+    return contrast_white >= contrast_black ? QColor("#FFFFFF") : QColor("#0B1117");
+}
+
+}  // namespace
 
 DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
     DesignTokens t;
@@ -135,9 +161,20 @@ QString build_stylesheet(const DesignTokens& t) {
                "QPushButton:hover {"
                "  border-color: %9;"
                "}"
+               "QPushButton:focus, QToolButton:focus {"
+               "  border: 1px solid %9;"
+               "}"
+               "QPushButton:pressed {"
+               "  background-color: %6;"
+               "  border-color: %9;"
+               "}"
+               "QPushButton:disabled, QToolButton:disabled {"
+               "  color: %10;"
+               "  border-color: %5;"
+               "}"
                "QPushButton#primaryButton {"
                "  background-color: %9;"
-               "  color: #0B1117;"
+               "  color: @@ON_ACCENT@@;"
                "  font-weight: 600;"
                "  border: none;"
                "}"
@@ -181,7 +218,9 @@ QString build_stylesheet(const DesignTokens& t) {
         .arg(t.font_size_base)
         .arg(t.bg_surface.name(), t.border_subtle.name(), t.accent_subtle.name(QColor::HexArgb))
         .arg(t.radius_md)
-        .arg(t.bg_elevated.name(), t.accent_primary.name(), t.text_secondary.name());
+        .arg(t.bg_elevated.name(), t.accent_primary.name(), t.text_secondary.name())
+        .replace(QStringLiteral("@@ON_ACCENT@@"),
+                 on_accent_colour(t.accent_primary).name());
 }
 
 }  // namespace ichnos::gui

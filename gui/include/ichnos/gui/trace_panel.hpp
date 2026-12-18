@@ -71,6 +71,9 @@ signals:
     void trace_applied(const ichnos::core::Document& traced_doc);
     void trace_finished(std::size_t nodes, std::size_t colors, std::size_t svg_bytes);
     void trace_error(const QString& message);
+    /// Transient status (e.g. a palette edit) for the host's status bar; it
+    /// must not overwrite the trace metrics label.
+    void panel_message(const QString& message);
 
     // Internal cross-thread signals
     void worker_progress(std::uint64_t job_id, double progress);
@@ -128,8 +131,6 @@ private:
     void resize_chips_host();
     void populate_palette_chips(const QVector<QPair<QColor, QString>>& palette);
     void show_palette_menu(QToolButton* chip, const QPoint& global_pos);
-    void apply_palette_edit(core::ObjectId child_id, const core::Style& style,
-                            const QString& message);
     void refresh_after_palette_edit(const QString& message);
     void update_preview_mode();
     void schedule_trace(bool low_res);

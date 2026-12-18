@@ -310,11 +310,34 @@ void CanvasWidget::zoom_to_fit() {
 }
 
 QPointF CanvasWidget::screen_to_doc(QPointF screen) const noexcept {
-    return {(screen.x() - pan_.x()) / zoom_, (screen.y() - pan_.y()) / zoom_};
+    QPointF s{(screen.x() - pan_.x()) / zoom_, (screen.y() - pan_.y()) / zoom_};
+    // Mirror the painter transform in paintEvent(): pan → zoom → viewBox →
+    // translate(-vb.min). Documents whose viewBox differs from their width/height
+    // (imported SVGs) used to hit-test and draw at the wrong place.
+    if (doc_ != nullptr) {
+        const auto& vb = doc_->view_box();
+        const double dw = std::max(1e-9, doc_->width());
+        const double dh = std::max(1e-9, doc_->height());
+        if (vb.width > 0.0 && vb.height > 0.0) {
+            s.setX(vb.min_x + s.x() * (vb.width / dw));
+            s.setY(vb.min_y + s.y() * (vb.height / dh));
+        }
+    }
+    return s;
 }
 
 QPointF CanvasWidget::doc_to_screen(QPointF doc_pt) const noexcept {
-    return {doc_pt.x() * zoom_ + pan_.x(), doc_pt.y() * zoom_ + pan_.y()};
+    QPointF s{doc_pt.x(), doc_pt.y()};
+    if (doc_ != nullptr) {
+        const auto& vb = doc_->view_box();
+        const double dw = std::max(1e-9, doc_->width());
+        const double dh = std::max(1e-9, doc_->height());
+        if (vb.width > 0.0 && vb.height > 0.0) {
+            s.setX((s.x() - vb.min_x) * (dw / vb.width));
+            s.setY((s.y() - vb.min_y) * (dh / vb.height));
+        }
+    }
+    return {s.x() * zoom_ + pan_.x(), s.y() * zoom_ + pan_.y()};
 }
 
 std::optional<CanvasWidget::SelectionGeom> CanvasWidget::selection_geometry(core::ObjectId id) const {
@@ -758,7 +781,12 @@ void CanvasWidget::mousePressEvent(QMouseEvent* event) {
         return;
     }
 
-    if (doc_ == nullptr || history_ == nullptr || event->button() != Qt::LeftButton) {
+    // The Zoom tool accepts right-click (zoom out) too: the early return below
+    // used to reject every non-left button before the Zoom branch ran.
+    const bool zoom_right_click =
+        doc_ != nullptr && tool_ == ToolMode::Zoom && event->button() == Qt::RightButton;
+    if (doc_ == nullptr || history_ == nullptr ||
+        (event->button() != Qt::LeftButton && !zoom_right_click)) {
         return;
     }
 
@@ -1175,7 +1203,20 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
 
     if (panning_) {
         panning_ = false;
-        set_tool(tool_);
+        // Restore the tool cursor directly: set_tool(tool_) would clear an
+        // in-progress pen path and re-announce the tool hint after every pan.
+        switch (tool_) {
+            case ToolMode::Hand:
+                setCursor(Qt::OpenHandCursor);
+                break;
+            case ToolMode::Select:
+            case ToolMode::NodeEdit:
+                setCursor(Qt::ArrowCursor);
+                break;
+            default:
+                setCursor(Qt::CrossCursor);
+                break;
+        }
         return;
     }
 
@@ -1240,11 +1281,15 @@ void CanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
         active_node_idx_.reset();
         if (auto* obj = doc_->find_object_mut(selected_id_)) {
             if (auto* path = std::get_if<core::PathData>(&obj->geometry)) {
-                core::PathData edited = *path;
+                const core::PathData edited = *path;
                 *path = node_orig_path_;
-                auto cmd = std::make_unique<core::ModifyPathCommand>(selected_id_, std::move(edited));
-                (void)history_->execute(*doc_, std::move(cmd));
-                emit document_modified();
+                // A click that never moved a node must not push a no-op undo
+                // entry into the history.
+                if (edited != node_orig_path_) {
+                    auto cmd = std::make_unique<core::ModifyPathCommand>(selected_id_, edited);
+                    (void)history_->execute(*doc_, std::move(cmd));
+                    emit document_modified();
+                }
             }
         }
         update();
@@ -1418,6 +1463,18 @@ void CanvasWidget::keyPressEvent(QKeyEvent* event) {
             update();
             return;
         }
+    }
+    if (event->key() == Qt::Key_Escape && active_node_idx_.has_value() &&
+        doc_ != nullptr && selected_id_.is_valid()) {
+        // Cancel an in-progress node drag: restore the pre-drag path.
+        if (auto* obj = doc_->find_object_mut(selected_id_)) {
+            if (auto* path = std::get_if<core::PathData>(&obj->geometry)) {
+                *path = node_orig_path_;
+            }
+        }
+        active_node_idx_.reset();
+        update();
+        return;
     }
     QWidget::keyPressEvent(event);
 }

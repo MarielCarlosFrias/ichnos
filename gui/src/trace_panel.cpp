@@ -75,6 +75,18 @@ namespace {
     return dst;
 }
 
+// The rect the images are actually drawn into (letterboxed, centred): the
+// split handle must be mapped through this rect, not the raw widget width.
+[[nodiscard]] QRect preview_target_rect(const QSize& widget_size, const QSize& image_size) {
+    if (image_size.isEmpty()) {
+        return QRect();
+    }
+    const QSize target_sz = image_size.scaled(widget_size - QSize(8, 8), Qt::KeepAspectRatio);
+    return QRect((widget_size.width() - target_sz.width()) / 2,
+                 (widget_size.height() - target_sz.height()) / 2, target_sz.width(),
+                 target_sz.height());
+}
+
 }  // namespace
 
 BeforeAfterPreview::BeforeAfterPreview(QWidget* parent) : QWidget(parent) {
@@ -103,9 +115,7 @@ void BeforeAfterPreview::paintEvent(QPaintEvent* /*event*/) {
         return;
     }
 
-    const QSize target_sz = before_.size().scaled(size() - QSize(8, 8), Qt::KeepAspectRatio);
-    const QRect target((width() - target_sz.width()) / 2, (height() - target_sz.height()) / 2,
-                       target_sz.width(), target_sz.height());
+    const QRect target = preview_target_rect(size(), before_.size());
 
     p.fillRect(target, Qt::white);
 
@@ -132,14 +142,22 @@ void BeforeAfterPreview::paintEvent(QPaintEvent* /*event*/) {
 }
 
 void BeforeAfterPreview::mousePressEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton && width() > 0) {
-        set_split_ratio(event->position().x() / static_cast<double>(width()));
+    if (event->button() == Qt::LeftButton && !before_.isNull()) {
+        const QRect target = preview_target_rect(size(), before_.size());
+        if (target.width() > 0) {
+            set_split_ratio((event->position().x() - target.left()) /
+                            static_cast<double>(target.width()));
+        }
     }
 }
 
 void BeforeAfterPreview::mouseMoveEvent(QMouseEvent* event) {
-    if ((event->buttons() & Qt::LeftButton) != 0 && width() > 0) {
-        set_split_ratio(event->position().x() / static_cast<double>(width()));
+    if ((event->buttons() & Qt::LeftButton) != 0 && !before_.isNull()) {
+        const QRect target = preview_target_rect(size(), before_.size());
+        if (target.width() > 0) {
+            set_split_ratio((event->position().x() - target.left()) /
+                            static_cast<double>(target.width()));
+        }
     }
 }
 
@@ -190,16 +208,24 @@ namespace {
             continue;
         }
         const auto& children = std::get<core::GroupGeometry>(group->geometry).children;
-        if (children.empty()) {
+        // First coloured child decides the chip: matches palette_entries(),
+        // which edits every coloured child of the group.
+        const core::Color* color = nullptr;
+        for (const core::ObjectId cid : children) {
+            const auto* child = doc.find_object(cid);
+            if (child == nullptr) {
+                continue;
+            }
+            if (const auto* fill = std::get_if<core::Color>(&child->style.fill)) {
+                color = fill;
+                break;
+            }
+        }
+        if (color == nullptr) {
             continue;
         }
-        const auto* child = doc.find_object(children.front());
-        if (child == nullptr || !std::holds_alternative<core::Color>(child->style.fill)) {
-            continue;
-        }
-        const auto& color = std::get<core::Color>(child->style.fill);
-        palette.append({QColor(color.r, color.g, color.b),
-                        QString::fromStdString(color.to_hex())});
+        palette.append({QColor(color->r, color->g, color->b),
+                        QString::fromStdString(color->to_hex())});
     }
     return palette;
 }
@@ -494,8 +520,14 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
         } else {
             mode_combo_->setCurrentIndex(0);
         }
+        // The tooltip promises the preset resets the sliders below: apply
+        // every slider the preset tunes, not just two of them.
+        colors_slider_->setValue(
+            std::clamp(static_cast<int>(opts.max_colors), 2, 32));
         detail_slider_->setValue(std::clamp(static_cast<int>(std::round(opts.bezier_max_error / 0.2)),
                                             1, 20));
+        denoise_slider_->setValue(
+            std::clamp(static_cast<int>(std::round(opts.denoise_strength * 10.0)), 0, 10));
         speckle_slider_->setValue(static_cast<int>(std::min<std::size_t>(opts.min_speckle_area, 32)));
         updating_ui_ = false;
         update_mode_controls();
@@ -635,10 +667,12 @@ trace::TraceOptions TracePanel::current_options() const noexcept {
 
 namespace {
 
-// All colour groups of a traced document: (group id, colour, child path id).
+// All colour groups of a traced document: (group id, colour, every child path
+// id in the group). A group can hold several shapes (separate-shapes mode), so
+// recolour/merge must touch all of them, not just the first.
 struct PaletteEntry {
     core::ObjectId group_id;
-    core::ObjectId child_id;
+    std::vector<core::ObjectId> child_ids;
     core::Color color;
 };
 
@@ -658,14 +692,26 @@ struct PaletteEntry {
             continue;
         }
         const auto& children = std::get<core::GroupGeometry>(group->geometry).children;
-        if (children.empty()) {
+        std::vector<core::ObjectId> coloured;
+        core::Color first{};
+        bool have_first = false;
+        for (const core::ObjectId cid : children) {
+            const auto* child = doc.find_object(cid);
+            if (child == nullptr) {
+                continue;
+            }
+            if (const auto* fill = std::get_if<core::Color>(&child->style.fill)) {
+                coloured.push_back(cid);
+                if (!have_first) {
+                    first = *fill;
+                    have_first = true;
+                }
+            }
+        }
+        if (!have_first) {
             continue;
         }
-        const auto* child = doc.find_object(children.front());
-        if (child == nullptr || !std::holds_alternative<core::Color>(child->style.fill)) {
-            continue;
-        }
-        entries.push_back({gid, children.front(), std::get<core::Color>(child->style.fill)});
+        entries.push_back({gid, std::move(coloured), first});
     }
     return entries;
 }
@@ -722,10 +768,17 @@ void TracePanel::populate_palette_chips(const QVector<QPair<QColor, QString>>& p
     // at index 1 and eventually ate the stretch, leaving stale swatches.)
     for (int i = chips_row_->count() - 1; i >= 1; --i) {
         QLayoutItem* item = chips_row_->itemAt(i);
-        if (item != nullptr && item->widget() != nullptr) {
-            chips_row_->takeAt(i);
-            item->widget()->deleteLater();
+        // Keep index 0 (the "Palette:" label) and the trailing stretch/spacer
+        // (widget() == nullptr); only the colour chips are removed.
+        if (item == nullptr || item->widget() == nullptr) {
+            continue;
         }
+        chips_row_->takeAt(i);
+        item->widget()->deleteLater();
+        // takeAt() transfers ownership of the layout item to us: the widget is
+        // scheduled via deleteLater(), but the item wrapper must be deleted too
+        // or it leaks (ASan: createWidgetItem allocations).
+        delete item;
     }
     if (palette.isEmpty()) {
         resize_chips_host();
@@ -781,12 +834,18 @@ void TracePanel::show_palette_menu(QToolButton* chip, const QPoint& global_pos) 
         if (!chosen_color.isValid()) {
             return;
         }
-        core::Style style = latest_doc_->find_object(target->child_id)->style;
-        style.fill = core::Color{static_cast<std::uint8_t>(chosen_color.red()),
-                                 static_cast<std::uint8_t>(chosen_color.green()),
-                                 static_cast<std::uint8_t>(chosen_color.blue()), 255};
-        apply_palette_edit(target->child_id, style, tr("Colour changed to %1")
-                                                   .arg(chosen_color.name()));
+        const core::Color new_fill{static_cast<std::uint8_t>(chosen_color.red()),
+                                   static_cast<std::uint8_t>(chosen_color.green()),
+                                   static_cast<std::uint8_t>(chosen_color.blue()), 255};
+        // Every shape of the group carries the colour: recolour all of them.
+        for (const core::ObjectId cid : target->child_ids) {
+            auto* obj = latest_doc_->find_object_mut(cid);
+            if (obj == nullptr) {
+                continue;
+            }
+            obj->style.fill = new_fill;
+        }
+        refresh_after_palette_edit(tr("Colour changed to %1").arg(chosen_color.name()));
     } else if (chosen == hide) {
         auto* obj = latest_doc_->find_object_mut(target->group_id);
         if (obj != nullptr) {
@@ -795,12 +854,16 @@ void TracePanel::show_palette_menu(QToolButton* chip, const QPoint& global_pos) 
         refresh_after_palette_edit(tr("Colour %1 hidden").arg(hex));
     } else if (chosen == merge) {
         QMenu merge_menu(this);
+        // Parallel vector: the action list skips the target group, so the
+        // clicked action's index must map through this list, not `entries`.
+        QVector<const PaletteEntry*> destinations;
         QVector<QAction*> actions;
         for (const auto& e : entries) {
             if (e.group_id == target->group_id) {
                 continue;
             }
             actions.append(merge_menu.addAction(QString::fromStdString(e.color.to_hex())));
+            destinations.append(&e);
         }
         if (actions.isEmpty()) {
             return;
@@ -810,34 +873,24 @@ void TracePanel::show_palette_menu(QToolButton* chip, const QPoint& global_pos) 
             return;
         }
         const qsizetype index_qs = actions.indexOf(chosen_colour);
-        if (index_qs < 0) {
+        if (index_qs < 0 || index_qs >= static_cast<qsizetype>(destinations.size())) {
             return;
         }
-        const auto index = static_cast<std::size_t>(index_qs);
-        const PaletteEntry& destination = entries[index];
-        core::Style style = latest_doc_->find_object(target->child_id)->style;
-        style.fill = destination.color;
-        apply_palette_edit(target->child_id, style,
-                           tr("Merged %1 into %2").arg(hex)
-                               .arg(QString::fromStdString(destination.color.to_hex())));
+        const PaletteEntry& destination = *destinations.at(static_cast<int>(index_qs));
+        for (const core::ObjectId cid : target->child_ids) {
+            auto* obj = latest_doc_->find_object_mut(cid);
+            if (obj == nullptr) {
+                continue;
+            }
+            obj->style.fill = destination.color;
+        }
+        refresh_after_palette_edit(tr("Merged %1 into %2").arg(hex)
+                                       .arg(QString::fromStdString(destination.color.to_hex())));
         // The emptied group keeps no visual weight: hide it so the SVG stays lean.
         if (auto* emptied = latest_doc_->find_object_mut(target->group_id)) {
             emptied->visible = false;
         }
     }
-}
-
-void TracePanel::apply_palette_edit(core::ObjectId child_id, const core::Style& style,
-                                    const QString& message) {
-    if (!latest_doc_.has_value()) {
-        return;
-    }
-    auto* obj = latest_doc_->find_object_mut(child_id);
-    if (obj == nullptr) {
-        return;
-    }
-    obj->style = style;
-    refresh_after_palette_edit(message);
 }
 
 void TracePanel::refresh_after_palette_edit(const QString& message) {
@@ -855,7 +908,9 @@ void TracePanel::refresh_after_palette_edit(const QString& message) {
         }
     }
     populate_palette_chips(emitted_palette(*latest_doc_));
-    metrics_label_->setText(message);
+    // Palette feedback goes to the host's status bar: overwriting the metrics
+    // label here used to destroy the Nodes/Colors/IoU readout.
+    emit panel_message(message);
     // The editor takes the edited document when Apply is pressed.
     apply_btn_->setEnabled(true);
 }
