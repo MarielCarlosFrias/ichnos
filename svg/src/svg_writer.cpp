@@ -217,6 +217,13 @@ void write_object(std::string& out, const core::Document& doc, core::ObjectId id
         if (!obj->visible) {
             out += " display=\"none\"";
         }
+        // `opacity` is not inherited, so unlike fill/stroke (which the parser
+        // materializes onto every child) it would otherwise be lost on write.
+        // Emit it when non-default so a group's transparency survives a
+        // save/reload round-trip.
+        if (std::abs(obj->style.opacity - 1.0) > 1e-6) {
+            out += " opacity=\"" + format_num(obj->style.opacity, p) + "\"";
+        }
         write_transform_attr(out, obj->transform, p);
         out += ">";
         write_newline(out, opts.indent);

@@ -223,3 +223,31 @@ TEST_CASE("SVG parser clamps negative dimensions and resolves percentage geometr
     CHECK(rp->width == 50.0);
     CHECK(rp->height == 20.0);
 }
+
+// Regression: a group's opacity must survive a write/reload round-trip.
+TEST_CASE("SVG writer round-trips group opacity") {
+    const std::string svg = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+  <g id="g" opacity="0.5"><rect x="0" y="0" width="10" height="10" fill="#ff0000"/></g>
+</svg>)svg";
+    auto parsed = parse_svg(svg);
+    REQUIRE(parsed.has_value());
+    auto written = write_svg(parsed->document);
+    REQUIRE(written.has_value());
+
+    auto reparsed = parse_svg(*written);
+    REQUIRE(reparsed.has_value());
+    const auto* root = reparsed->document.find_object(reparsed->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto* grp = std::get_if<GroupGeometry>(&root->geometry);
+    REQUIRE(grp != nullptr);
+    REQUIRE(grp->children.size() == 1);
+    const auto* g = reparsed->document.find_object(grp->children.front());
+    REQUIRE(g != nullptr);
+    CHECK(g->style.opacity == 0.5);  // group opacity preserved through the writer
+    const auto* g_grp = std::get_if<GroupGeometry>(&g->geometry);
+    REQUIRE(g_grp != nullptr);
+    REQUIRE(g_grp->children.size() == 1);
+    const auto* r = reparsed->document.find_object(g_grp->children.front());
+    REQUIRE(r != nullptr);
+    CHECK(r->style.opacity == 1.0);  // child still does not inherit it
+}
