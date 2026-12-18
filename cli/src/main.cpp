@@ -687,6 +687,31 @@ int run_render(const CliTraceConfig& cfg) {
     return 0;
 }
 
+// Per-command flag gate: validate/render only accept the small flag set that
+// applies to them. Trace-only flags were silently accepted (and ignored) by
+// those commands, which hid typos like `validate x.svg --mod color`. trace and
+// batch use the full trace flag set, so they are not restricted.
+[[nodiscard]] std::string irrelevant_flag_error(std::string_view cmd,
+                                                const std::vector<std::string_view>& args) {
+    std::vector<std::string_view> allowed;
+    if (cmd == "validate") {
+        allowed = {"--json"};
+    } else if (cmd == "render") {
+        allowed = {"-o", "--output", "--width", "--height", "--json"};
+    } else {
+        return {};
+    }
+    for (std::size_t i = 2; i < args.size(); ++i) {
+        const std::string_view a = args[i];
+        if (a.size() > 1 && a.front() == '-' &&
+            std::find(allowed.begin(), allowed.end(), a) == allowed.end()) {
+            return "Flag '" + std::string(a) + "' does not apply to command '" +
+                   std::string(cmd) + "'";
+        }
+    }
+    return {};
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -709,6 +734,11 @@ int main(int argc, char* argv[]) {
     if (cmd == "--version" || cmd == "-v") {
         std::cout << "ichnos-cli " << kVersion << '\n';
         return 0;
+    }
+
+    if (const std::string flag_err = irrelevant_flag_error(cmd, args); !flag_err.empty()) {
+        std::cerr << "Error: " << flag_err << '\n';
+        return 1;
     }
 
     CliTraceConfig cfg;

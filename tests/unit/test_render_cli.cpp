@@ -472,3 +472,37 @@ TEST_CASE("CLI separate-shapes and fit-page flags shape the output SVG") {
     CHECK(read(tmp_dir / "fit.svg").find("viewBox=\"0 0") == std::string::npos);
     std::filesystem::remove_all(tmp_dir);
 }
+
+// Regression: validate/render reject flags that do not apply to them instead of
+// silently accepting (and ignoring) trace-only flags, which hid typos.
+TEST_CASE("CLI rejects flags that do not apply to validate/render") {
+    const std::filesystem::path tmp = std::filesystem::temp_directory_path() / "ichnos_cli_flaggate";
+    std::filesystem::remove_all(tmp);
+    std::filesystem::create_directories(tmp);
+    const std::filesystem::path svg = tmp / "in.svg";
+    {
+        std::ofstream out(svg);
+        out << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
+               "<rect width=\"5\" height=\"5\"/></svg>";
+    }
+    const std::string cli = ICHNOS_CLI_BIN;
+
+    // validate accepts only --json.
+    CHECK(std::system(("\"" + cli + "\" validate \"" + svg.string() + "\" --json > /dev/null 2>&1")
+                          .c_str()) == 0);
+    CHECK(std::system(
+              ("\"" + cli + "\" validate \"" + svg.string() + "\" --mode color > /dev/null 2>&1")
+                  .c_str()) != 0);
+
+    // render accepts -o/--width/--height/--json, not trace flags.
+    const std::filesystem::path png = tmp / "out.png";
+    CHECK(std::system(("\"" + cli + "\" render \"" + svg.string() + "\" -o \"" + png.string() +
+                            "\" --width 8 --height 8 > /dev/null 2>&1")
+                          .c_str()) == 0);
+    CHECK(std::system(
+              ("\"" + cli + "\" render \"" + svg.string() + "\" -o \"" + png.string() +
+               "\" --mode color > /dev/null 2>&1")
+                  .c_str()) != 0);
+
+    std::filesystem::remove_all(tmp);
+}
