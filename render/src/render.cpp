@@ -14,8 +14,11 @@
 #include <QString>
 #include <QTransform>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
+#include <random>
+#include <string>
 #include <system_error>
 #include <variant>
 
@@ -202,9 +205,15 @@ core::Expected<trace::ImageBuffer> load_raster_image(const std::filesystem::path
             core::Error{core::ErrorCode::InvalidArgument, "Image path is empty"});
     }
     std::error_code ec;
-    if (!std::filesystem::exists(path, ec) || ec) {
-        return core::Unexpected(
-            core::Error{core::ErrorCode::NotFound, "Image file not found: " + path.string()});
+    // Reject anything that is not a regular file (following symlinks, so a
+    // symlink to a real image still works): a FIFO or device node can block the
+    // read or feed unbounded data to the decoder.
+    if (!std::filesystem::is_regular_file(path, ec)) {
+        return core::Unexpected(ec
+                                    ? core::Error{core::ErrorCode::NotFound,
+                                                  "Image file not found: " + path.string()}
+                                    : core::Error{core::ErrorCode::InvalidArgument,
+                                                  "Image path is not a regular file"});
     }
     const std::uintmax_t file_size = std::filesystem::file_size(path, ec);
     if (ec || file_size > kMaxRasterFileBytes) {
@@ -273,8 +282,22 @@ core::Expected<void> save_png(const trace::ImageBuffer& image, const std::filesy
                 static_cast<int>(image.height()), static_cast<qsizetype>(image.width() * 4U),
                 QImage::Format_RGBA8888);
 
+    // Write to a uniquely-named temporary file and rename over the target: a
+    // fixed ".tmp.png" name is predictable and can be pre-created or symlinked
+    // by another process to clobber an unrelated file.
+    static std::atomic<std::uint64_t> temp_counter{0};
+    std::random_device rd;
+    const std::uint64_t rnd =
+        (static_cast<std::uint64_t>(rd()) << 32U) ^ static_cast<std::uint64_t>(rd());
+    const std::uint64_t seq = temp_counter.fetch_add(1, std::memory_order_relaxed);
     std::filesystem::path tmp = path;
-    tmp += ".tmp.png";
+    tmp += ".tmp." + std::to_string(rnd ^ (seq + 1U)) + ".png";
+
+    // Refuse to clobber a pre-existing file at the temp path (symlink attack).
+    if (std::filesystem::exists(tmp, ec)) {
+        return core::Unexpected(
+            core::Error{core::ErrorCode::IoError, "Temporary file already exists"});
+    }
     if (!qimg.save(QString::fromStdString(tmp.string()), "PNG")) {
         std::filesystem::remove(tmp, ec);
         return core::Unexpected(
@@ -306,6 +329,12 @@ core::Expected<trace::ImageBuffer> render_document(const core::Document& doc, st
 
     QImage canvas(static_cast<int>(target_w), static_cast<int>(target_h),
                   QImage::Format_ARGB32_Premultiplied);
+    if (canvas.isNull()) {
+        // Allocation failed (OOM or an oversized-but-within-limit request):
+        // report it instead of painting into a null image and returning garbage.
+        return core::Unexpected(
+            core::Error{core::ErrorCode::LimitExceeded, "Cannot allocate render canvas"});
+    }
     canvas.fill(to_qcolor(background));
 
     QPainter painter(&canvas);
