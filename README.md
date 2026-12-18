@@ -126,8 +126,15 @@ Measured in `Release` mode using the reproducible benchmark suite (`./build/rele
 ### Prerequisites (Ubuntu / Xubuntu / Debian)
 ```bash
 sudo apt-get update
-sudo apt-get install -y cmake ninja-build g++ qt6-base-dev
+sudo apt-get install -y cmake ninja-build g++ qt6-base-dev qt6-l10n-tools
 ```
+
+`qt6-l10n-tools` provides `lrelease`, which recompiles the `resources/i18n/*.ts`
+translation sources into `.qm` at build time. The build works without it (it
+falls back to the checked-in `.qm` files), but install it if you edit the
+translation sources or want the latest strings bundled. On Fedora/RHEL the
+package is `qt6-qttools-devel`; on macOS (Homebrew) `lrelease` ships with
+`qt@6`.
 
 ### Build & Run Tests
 ```bash
