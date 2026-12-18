@@ -1,5 +1,7 @@
 #include "ichnos/core/command.hpp"
 
+#include <algorithm>
+#include <optional>
 #include <variant>
 
 namespace ichnos::core {
@@ -262,6 +264,89 @@ Expected<void> CompoundCommand::undo(Document& doc) {
         }
     }
     return {};
+}
+
+Expected<void> insert_removed_subtree(Document& doc, const std::vector<SceneObject>& objects,
+                                      ObjectId parent_id, std::optional<std::size_t> index) {
+    if (objects.empty()) {
+        return Unexpected(Error{ErrorCode::InvalidState, "Empty subtree"});
+    }
+    // Pre-order: objects[0] is the subtree root. Insert it at the target index,
+    // then each descendant under its (already re-inserted) parent. Children are
+    // re-appended by insert_object_at(); a stale children list would duplicate.
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        SceneObject copy = objects[i];
+        if (auto* grp = std::get_if<GroupGeometry>(&copy.geometry)) {
+            grp->children.clear();
+        }
+        const ObjectId target_parent = (i == 0) ? parent_id : copy.parent_id;
+        const std::optional<std::size_t> target_index =
+            (i == 0) ? index : std::nullopt;
+        auto res = doc.insert_object_at(std::move(copy), target_parent, target_index);
+        if (!res) {
+            return res;
+        }
+    }
+    return {};
+}
+
+Expected<void> ReparentSubtreesCommand::execute(Document& doc) {
+    moved_.clear();
+    for (const ObjectId id : ids_) {
+        auto removed = doc.remove_object(id);
+        if (!removed) {
+            rollback(doc);
+            return Unexpected(removed.error());
+        }
+        Saved saved;
+        saved.subtree = std::move(removed->objects);
+        saved.old_parent = removed->parent_id;
+        saved.old_index = removed->index_in_parent;
+        auto res = insert_removed_subtree(doc, saved.subtree, new_parent_, std::nullopt);
+        if (!res) {
+            rollback(doc);
+            return res;
+        }
+        moved_.push_back(std::move(saved));
+    }
+    return {};
+}
+
+Expected<void> ReparentSubtreesCommand::undo(Document& doc) {
+    for (std::size_t i = moved_.size(); i > 0; --i) {
+        const Saved& saved = moved_[i - 1];
+        const ObjectId root = saved.root();
+        if (!root.is_valid()) {
+            continue;
+        }
+        auto removed = doc.remove_object(root);
+        if (!removed) {
+            return Unexpected(removed.error());
+        }
+        auto res = insert_removed_subtree(doc, removed->objects, saved.old_parent,
+                                          saved.old_index);
+        if (!res) {
+            return res;
+        }
+    }
+    moved_.clear();
+    return {};
+}
+
+void ReparentSubtreesCommand::rollback(Document& doc) {
+    for (std::size_t i = moved_.size(); i > 0; --i) {
+        const Saved& saved = moved_[i - 1];
+        const ObjectId root = saved.root();
+        if (!root.is_valid()) {
+            continue;
+        }
+        auto removed = doc.remove_object(root);
+        if (!removed) {
+            continue;
+        }
+        (void)insert_removed_subtree(doc, removed->objects, saved.old_parent, saved.old_index);
+    }
+    moved_.clear();
 }
 
 }  // namespace ichnos::core

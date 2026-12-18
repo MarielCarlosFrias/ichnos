@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,16 +52,11 @@ public:
         return root_id_;
     }
 
-    [[nodiscard]] ObjectId allocate_id() noexcept {
-        return ObjectId{next_id_++};
-    }
+    /// Allocates a fresh ID, or an invalid ID when the ID space is exhausted.
+    [[nodiscard]] ObjectId allocate_id() noexcept;
 
     /// Ensures future allocate_id() calls never collide with imported IDs.
-    void ensure_min_next_id(std::uint64_t min_id) noexcept {
-        if (next_id_ <= min_id) {
-            next_id_ = min_id + 1;
-        }
-    }
+    void ensure_min_next_id(std::uint64_t min_id) noexcept;
 
     /// Adds a new object under parent_id (defaults to root_id() if invalid).
     /// Assigns a fresh ObjectId if obj.id is invalid.
@@ -95,23 +91,29 @@ public:
     /// Computes transformed bounding box in document coordinates (recursive for groups).
     [[nodiscard]] Rect object_bounds(ObjectId id) const noexcept;
 
-    /// Gradient registry.
+    /// Gradient registry. Insertion order is preserved for deterministic serialization.
     void set_gradient(GradientVariant gradient);
     [[nodiscard]] const GradientVariant* find_gradient(std::string_view id) const noexcept;
-    [[nodiscard]] const std::vector<GradientVariant>& gradients() const noexcept {
+    /// Node-stable container: references remain valid across insertions, so find_gradient()
+    /// pointers survive later set_gradient() calls (deque never invalidates references).
+    [[nodiscard]] const std::deque<GradientVariant>& gradients() const noexcept {
         return gradients_;
     }
 
 private:
+    static constexpr std::size_t kMaxTraversalDepth = 512;
+
     double width_{512.0};
     double height_{512.0};
     ViewBox view_box_{0.0, 0.0, 512.0, 512.0};
     ObjectId root_id_{1};
     std::uint64_t next_id_{2};
     std::unordered_map<std::uint64_t, SceneObject> objects_;
-    std::vector<GradientVariant> gradients_;
+    std::deque<GradientVariant> gradients_;
+    std::unordered_map<std::string, std::size_t> gradient_index_;
 
     void collect_subtree(ObjectId id, std::vector<SceneObject>& out) const;
+    [[nodiscard]] Rect object_bounds_impl(ObjectId id, std::size_t depth) const noexcept;
 };
 
 }  // namespace ichnos::core

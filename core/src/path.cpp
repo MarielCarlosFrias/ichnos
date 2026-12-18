@@ -82,9 +82,14 @@ public:
         }
         const char* start = data_.data() + pos_;
         const char* end = data_.data() + data_.size();
+        // std::from_chars does not accept a leading '+', but SVG path numbers do.
+        const char* num_start = start;
+        if (num_start != end && *num_start == '+') {
+            ++num_start;
+        }
         double val = 0.0;
-        const auto [ptr, ec] = std::from_chars(start, end, val);
-        if (ec != std::errc{} || !std::isfinite(val)) {
+        const auto [ptr, ec] = std::from_chars(num_start, end, val);
+        if (ec != std::errc{} || ptr == num_start || !std::isfinite(val)) {
             return Unexpected(Error{ErrorCode::ParseError, "Invalid number in path data"});
         }
         pos_ = static_cast<std::size_t>(ptr - data_.data());

@@ -211,4 +211,51 @@ private:
     std::vector<std::unique_ptr<ICommand>> steps_;
 };
 
+/// Moves one or more object subtrees into a new parent group as a single
+/// atomic, undoable step. Each subtree (root + descendants) is preserved and
+/// re-inserted under `new_parent`; undo restores every subtree to its former
+/// parent and index. Used by group/ungroup operations.
+class ReparentSubtreesCommand final : public ICommand {
+public:
+    ReparentSubtreesCommand(std::vector<ObjectId> ids, ObjectId new_parent,
+                            std::string description)
+        : ids_(std::move(ids)),
+          new_parent_(new_parent),
+          description_(std::move(description)) {}
+
+    [[nodiscard]] std::string description() const override {
+        return description_;
+    }
+
+    [[nodiscard]] Expected<void> execute(Document& doc) override;
+    [[nodiscard]] Expected<void> undo(Document& doc) override;
+
+private:
+    struct Saved {
+        ObjectId old_parent{};
+        std::size_t old_index{0};
+        std::vector<SceneObject> subtree;  ///< Pre-order snapshot, root first.
+
+        [[nodiscard]] ObjectId root() const {
+            return subtree.empty() ? ObjectId{} : subtree.front().id;
+        }
+    };
+
+    // Restores every already-moved subtree to its former place (execute failure).
+    void rollback(Document& doc);
+
+    std::vector<Saved> moved_;
+    std::vector<ObjectId> ids_;
+    ObjectId new_parent_{};
+    std::string description_;
+};
+
+/// Re-inserts a removed subtree (pre-order snapshot) at `index` under
+/// `parent_id`. Group children lists are rebuilt as descendants are inserted.
+/// Exposed for commands that move subtrees around the tree.
+[[nodiscard]] Expected<void> insert_removed_subtree(Document& doc,
+                                                    const std::vector<SceneObject>& objects,
+                                                    ObjectId parent_id,
+                                                    std::optional<std::size_t> index);
+
 }  // namespace ichnos::core
