@@ -87,7 +87,7 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.border_focus = QColor("#B45309");
         t.text_primary = QColor("#3F3A33");
         t.text_secondary = QColor("#6B6257");
-        t.text_muted = QColor("#A39A8B");
+        t.text_muted = QColor("#918674");  // >=3:1 non-text contrast on the paper bg
         t.accent_primary = QColor("#B45309");
         t.accent_hover = QColor("#92400E");
         t.accent_subtle = QColor(180, 83, 9, 28);
@@ -102,7 +102,7 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.border_focus = QColor("#0284C7");
         t.text_primary = QColor("#0F172A");
         t.text_secondary = QColor("#475569");
-        t.text_muted = QColor("#94A3B8");
+        t.text_muted = QColor("#7A8DA7");  // >=3:1 non-text contrast on the light bg
         t.accent_primary = QColor("#0284C7");
         t.accent_hover = QColor("#0369A1");
         t.accent_subtle = QColor(2, 132, 199, 28);
