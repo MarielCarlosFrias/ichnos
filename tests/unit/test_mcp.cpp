@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include "ichnos/mcp/mcp_server.hpp"
@@ -140,6 +141,104 @@ TEST_CASE("MCP trace_image honors separation and page crop params") {
     CHECK(parse_tool_json(t_fit).value("ok").toBool());
     CHECK(doc_json(7).value("width").toDouble() < 160.0);
     std::filesystem::remove_all(tmp_dir);
+}
+
+// Regression: grouping must preserve each member's subtree and be atomic, and
+// edit_object's visibility flag must be undoable. The old group tool shallow-
+// copied objects (a grouped group lost its children) and mutated visibility
+// outside the command history.
+TEST_CASE("MCP group preserves subtrees atomically and edit_object visibility is undoable") {
+    McpServer srv;
+    (void)call_rpc(srv, R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"new_document","arguments":{"width":256,"height":256}}})");
+
+    const auto add_rect = [&srv](int id, const QString& name) -> qint64 {
+        const QString req = QString(
+                                R"({"jsonrpc":"2.0","id":%1,"method":"tools/call","params":{"name":"add_shape","arguments":{"shape":"rect","x":20,"y":20,"width":40,"height":40,"name":"%2"}}})")
+                                .arg(id)
+                                .arg(name);
+        return parse_tool_json(call_rpc(srv, req)).value("id").toInteger();
+    };
+    const auto doc_tree = [&srv](int id) {
+        const QString req = QString(
+                                R"({"jsonrpc":"2.0","id":%1,"method":"tools/call","params":{"name":"get_document","arguments":{}}})")
+                                .arg(id);
+        return parse_tool_json(call_rpc(srv, req)).value("tree").toObject();
+    };
+    // Depth-first search for a node by id.
+    std::function<QJsonObject(const QJsonObject&, qint64)> find_node =
+        [&](const QJsonObject& node, qint64 target) -> QJsonObject {
+        if (node.value("id").toInteger() == target) {
+            return node;
+        }
+        for (const auto& child : node.value("children").toArray()) {
+            if (const auto found = find_node(child.toObject(), target); !found.isEmpty()) {
+                return found;
+            }
+        }
+        return {};
+    };
+
+    const qint64 r1 = add_rect(2, "r1");
+    const qint64 r2 = add_rect(3, "r2");
+    CHECK(r1 > 1);
+    CHECK(r2 > 1);
+
+    // Group the two rectangles.
+    const QString group_req = QString(
+                                  R"({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"group","arguments":{"ids":[%1,%2],"name":"g1"}}})")
+                                  .arg(r1)
+                                  .arg(r2);
+    const auto group_payload = parse_tool_json(call_rpc(srv, group_req));
+    CHECK(group_payload.value("ok").toBool());
+    const qint64 g1 = group_payload.value("group_id").toInteger();
+
+    const auto tree_after_group = doc_tree(5);
+    const auto g1_node = find_node(tree_after_group, g1);
+    CHECK(!g1_node.isEmpty());
+    CHECK(g1_node.value("type").toString() == "group");
+    // Both members are still inside the group.
+    CHECK(g1_node.value("children").toArray().size() == 2);
+
+    // Group the group with a third shape: the inner group must keep its children.
+    const qint64 r3 = add_rect(6, "r3");
+    const QString nested_req = QString(
+                                   R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"group","arguments":{"ids":[%1,%2],"name":"g2"}}})")
+                                   .arg(g1)
+                                   .arg(r3);
+    const auto nested_payload = parse_tool_json(call_rpc(srv, nested_req));
+    CHECK(nested_payload.value("ok").toBool());
+    const qint64 g2 = nested_payload.value("group_id").toInteger();
+
+    const auto tree_after_nested = doc_tree(8);
+    const auto g2_node = find_node(tree_after_nested, g2);
+    CHECK(!g2_node.isEmpty());
+    CHECK(g2_node.value("children").toArray().size() == 2);  // inner group + r3
+    const auto inner = find_node(g2_node, g1);
+    CHECK(!inner.isEmpty());
+    CHECK(inner.value("children").toArray().size() == 2);  // r1 + r2 preserved
+
+    // Undo the nested group: g2 dissolves and g1 (with its members) returns to
+    // the root. History is [r1, r2, group_g1, r3, group_g2], so one undo pops
+    // group_g2 only.
+    (void)call_rpc(srv, R"({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"undo","arguments":{}}})");
+    const auto tree_after_undo = doc_tree(10);
+    CHECK(find_node(tree_after_undo, g2).isEmpty());
+    const auto g1_restored = find_node(tree_after_undo, g1);
+    CHECK(!g1_restored.isEmpty());
+    CHECK(g1_restored.value("children").toArray().size() == 2);  // r1 + r2 intact
+
+    // edit_object visibility must go through history (undoable).
+    const QString hide_req = QString(
+                                 R"({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"edit_object","arguments":{"id":%1,"visible":false}}})")
+                                 .arg(r1);
+    CHECK(parse_tool_json(call_rpc(srv, hide_req)).value("ok").toBool());
+    auto find_visible = [&find_node](const QJsonObject& tree, qint64 id) {
+        const auto node = find_node(tree, id);
+        return node.value("visible").toBool(true);
+    };
+    CHECK(find_visible(doc_tree(12), r1) == false);
+    (void)call_rpc(srv, R"({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"undo","arguments":{}}})");
+    CHECK(find_visible(doc_tree(14), r1) == true);
 }
 
 int main(int argc, char* argv[]) {

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <memory>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -50,7 +51,10 @@ namespace {
 [[nodiscard]] core::ObjectId parse_id(const QJsonValue& val) {
     if (val.isDouble()) {
         const double d = val.toDouble();
-        if (d > 0.0) {
+        // static_cast<uint64_t> is undefined for NaN / negative / >= 2^64 values.
+        // Keep the bound well under 2^63 so the conversion is well-defined; real
+        // ObjectIds are nowhere near this large.
+        if (std::isfinite(d) && d > 0.0 && d < 1.0e18 && d == std::floor(d)) {
             return core::ObjectId{static_cast<std::uint64_t>(d)};
         }
     } else if (val.isString()) {
@@ -376,7 +380,7 @@ std::string McpServer::handle_line(std::string_view line) {
     if (method == "initialize") {
         QJsonObject result;
         result["protocolVersion"] = "2024-11-05";
-        result["serverInfo"] = QJsonObject{{"name", "ichnos-mcp"}, {"version", "0.1.0"}};
+        result["serverInfo"] = QJsonObject{{"name", "ichnos-mcp"}, {"version", "1.2.0"}};
         result["capabilities"] = QJsonObject{{"tools", QJsonObject{}}};
         resp["result"] = result;
     } else if (method == "ping") {
@@ -564,20 +568,27 @@ QJsonObject McpServer::tool_add_component(const QJsonObject& args) {
 
 QJsonObject McpServer::tool_edit_object(const QJsonObject& args) {
     const core::ObjectId id = parse_id(args.value("id"));
-    auto* obj = doc_.find_object_mut(id);
+    const auto* obj = doc_.find_object(id);
     if (obj == nullptr) {
         return make_error_payload("Object ID not found.");
     }
+    // Every edit goes through the command history so it is undoable: the
+    // visibility flag used to be mutated directly, escaping undo/redo.
+    std::vector<std::unique_ptr<core::ICommand>> steps;
     if (args.contains("name")) {
+        steps.push_back(std::make_unique<core::RenameObjectCommand>(
+            id, args.value("name").toString().toStdString()));
+    }
+    if (args.contains("visible")) {
+        steps.push_back(std::make_unique<core::SetFlagsCommand>(
+            id, args.value("visible").toBool(true), obj->locked));
+    }
+    if (!steps.empty()) {
         if (auto res = history_.execute(
-                doc_, std::make_unique<core::RenameObjectCommand>(
-                          id, args.value("name").toString().toStdString()));
+                doc_, std::make_unique<core::CompoundCommand>("Edit object", std::move(steps)));
             !res) {
             return make_error_payload(QString::fromStdString(res.error().message));
         }
-    }
-    if (args.contains("visible")) {
-        obj->visible = args.value("visible").toBool(true);
     }
     return make_tool_result({{"ok", true}, {"id", static_cast<qint64>(id.value)}});
 }
@@ -595,38 +606,41 @@ QJsonObject McpServer::tool_group(const QJsonObject& args) {
     if (ids.isEmpty()) {
         return make_error_payload("'ids' array must contain at least one object ID.");
     }
-    std::vector<core::SceneObject> copies;
+    std::vector<core::ObjectId> targets;
+    std::unordered_set<std::uint64_t> seen;
     for (const auto& v : ids) {
         const core::ObjectId cid = parse_id(v);
-        const auto* obj = doc_.find_object(cid);
-        if (obj == nullptr || cid == doc_.root_id()) {
+        if (!cid.is_valid() || cid == doc_.root_id() || doc_.find_object(cid) == nullptr) {
             return make_error_payload("Invalid object ID in 'ids' array.");
         }
-        copies.push_back(*obj);
+        if (seen.insert(cid.value).second) {
+            targets.push_back(cid);
+        }
+    }
+    if (targets.empty()) {
+        return make_error_payload("'ids' array must contain at least one object ID.");
     }
 
-    std::vector<std::unique_ptr<core::ICommand>> steps;
-    for (const auto& c : copies) {
-        steps.push_back(std::make_unique<core::DeleteObjectCommand>(c.id));
-    }
+    // Atomic, subtree-preserving group: create the group (pre-allocated id),
+    // then move each subtree into it. The old code shallow-copied the objects,
+    // so grouping a group silently dropped its children, and the separate
+    // history executes were not atomic.
+    const core::ObjectId group_id = doc_.allocate_id();
     core::SceneObject grp;
+    grp.id = group_id;
     grp.name = args.value("name").toString("group").toStdString();
     grp.geometry = core::GroupGeometry{};
-    auto add_grp = std::make_unique<core::AddObjectCommand>(std::move(grp));
+
+    std::vector<std::unique_ptr<core::ICommand>> steps;
+    steps.push_back(std::make_unique<core::AddObjectCommand>(std::move(grp), doc_.root_id()));
+    steps.push_back(std::make_unique<core::ReparentSubtreesCommand>(
+        std::move(targets), group_id, std::string("Group objects")));
     if (auto res = history_.execute(
             doc_, std::make_unique<core::CompoundCommand>("Group objects", std::move(steps)));
         !res) {
         return make_error_payload(QString::fromStdString(res.error().message));
     }
-    const auto* grp_ptr = add_grp.get();
-    if (auto res = history_.execute(doc_, std::move(add_grp)); !res) {
-        return make_error_payload(QString::fromStdString(res.error().message));
-    }
-    const core::ObjectId grp_id = grp_ptr->created_id();
-    for (auto c : copies) {
-        (void)history_.execute(doc_, std::make_unique<core::AddObjectCommand>(std::move(c), grp_id));
-    }
-    return make_tool_result({{"ok", true}, {"group_id", static_cast<qint64>(grp_id.value)}});
+    return make_tool_result({{"ok", true}, {"group_id", static_cast<qint64>(group_id.value)}});
 }
 
 QJsonObject McpServer::tool_move(const QJsonObject& args) {

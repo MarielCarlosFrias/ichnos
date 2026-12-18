@@ -12,17 +12,41 @@ int main(int argc, char* argv[]) {
     }
     QGuiApplication app(argc, argv);
     app.setApplicationName("ichnos-mcp");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("1.2.0");
 
     ichnos::mcp::McpServer server;
+
+    // Cap the line length while reading: std::getline would happily buffer an
+    // unbounded single line (a malicious client could OOM the process). JSON-RPC
+    // messages here are small; 16 MiB is generous headroom for inline SVG.
+    constexpr std::size_t kMaxLineBytes = 16ULL * 1024ULL * 1024ULL;
     std::string line;
-    while (std::getline(std::cin, line)) {
-        if (line.empty()) {
+    line.reserve(8192);
+    char c = 0;
+    bool oversize = false;
+    while (std::cin.get(c)) {
+        if (c == '\n') {
+            if (!line.empty() && !oversize) {
+                const std::string reply = server.handle_line(line);
+                if (!reply.empty()) {
+                    std::cout << reply << '\n' << std::flush;
+                }
+            } else if (oversize) {
+                std::cout << "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,"
+                             "\"message\":\"Line exceeds the maximum allowed size\"}}\n"
+                          << std::flush;
+            }
+            line.clear();
+            oversize = false;
             continue;
         }
-        const std::string reply = server.handle_line(line);
-        if (!reply.empty()) {
-            std::cout << reply << '\n' << std::flush;
+        if (c == '\r') {
+            continue;
+        }
+        line.push_back(c);
+        if (line.size() > kMaxLineBytes) {
+            oversize = true;
+            line.clear();  // stop buffering; keep scanning to the next newline
         }
     }
     return 0;
