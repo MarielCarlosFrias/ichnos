@@ -3,10 +3,21 @@
 #include "test_framework.hpp"
 
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 using namespace ichnos::core;
 using namespace ichnos::svg;
+
+namespace {
+[[nodiscard]] std::string read_whole_file(const std::filesystem::path& p) {
+    std::ifstream in(p);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+}  // namespace
 
 TEST_CASE("SVG round-trip determinism") {
     const std::string input_svg = R"svg(<?xml version="1.0" encoding="UTF-8"?>
@@ -250,4 +261,53 @@ TEST_CASE("SVG writer round-trips group opacity") {
     const auto* r = reparsed->document.find_object(g_grp->children.front());
     REQUIRE(r != nullptr);
     CHECK(r->style.opacity == 1.0);  // child still does not inherit it
+}
+
+// Regression: load_svg_file enforces the size limit before parsing and refuses
+// non-regular files (a directory must not be read as a document).
+TEST_CASE("load_svg_file enforces size limits and rejects non-regular files") {
+    const auto base = std::filesystem::temp_directory_path() / "ichnos_test_io_limits";
+    std::filesystem::remove_all(base);
+    std::filesystem::create_directories(base);
+
+    const auto big = base / "big.svg";
+    {
+        std::ofstream out(big);
+        out << std::string(4096, ' ');
+    }
+    SvgLimits tight;
+    tight.max_file_bytes = 1024;
+    const auto too_big = load_svg_file(big, tight);
+    CHECK(!too_big.has_value());
+    CHECK(too_big.error().code == ErrorCode::LimitExceeded);
+
+    // A directory is not a regular file: rejected, not read.
+    const auto dir_res = load_svg_file(base, tight);
+    CHECK(!dir_res.has_value());
+
+    std::filesystem::remove_all(base);
+}
+
+// Regression: write_file_atomic replaces content via temp+rename and leaves no
+// temporary file behind on success.
+TEST_CASE("write_file_atomic replaces content and leaves no temp behind") {
+    const auto base = std::filesystem::temp_directory_path() / "ichnos_test_atomic";
+    std::filesystem::remove_all(base);
+    std::filesystem::create_directories(base);
+    const auto f = base / "out.svg";
+
+    REQUIRE(write_file_atomic(f, "first").has_value());
+    CHECK(read_whole_file(f) == "first");
+
+    REQUIRE(write_file_atomic(f, "second-content").has_value());
+    CHECK(read_whole_file(f) == "second-content");
+
+    int count = 0;
+    for (const auto& e : std::filesystem::directory_iterator(base)) {
+        (void)e;
+        ++count;
+    }
+    CHECK(count == 1);  // only out.svg; the temp was renamed away
+
+    std::filesystem::remove_all(base);
 }
