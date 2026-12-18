@@ -1314,18 +1314,38 @@ CommandPalette::CommandPalette(const std::vector<QAction*>& actions, QWidget* pa
 void CommandPalette::filter_list(const QString& query) {
     list_->clear();
     const QString q = query.trimmed().toLower();
-    for (std::size_t i = 0; i < actions_.size(); ++i) {
-        QAction* act = actions_[i];
-        if (act == nullptr || act->text().isEmpty()) {
-            continue;
+    // Fuzzy fallback: the query's characters appear in order (e.g. "savdrw"
+    // matches "Save D&rawing"). Substring hits win; fuzzy only when none match.
+    const auto is_subsequence = [](const QString& label, const QString& needle) {
+        qsizetype j = 0;
+        for (const QChar c : label) {
+            if (j < needle.size() && c == needle[j]) {
+                ++j;
+            }
         }
-        QString label = act->text().remove('&');
-        if (!act->shortcut().isEmpty()) {
-            label += "  (" + act->shortcut().toString(QKeySequence::NativeText) + ")";
+        return j == needle.size();
+    };
+    for (int pass = 0; pass < 2; ++pass) {
+        for (std::size_t i = 0; i < actions_.size(); ++i) {
+            QAction* act = actions_[i];
+            if (act == nullptr || act->text().isEmpty()) {
+                continue;
+            }
+            QString label = act->text().remove('&');
+            if (!act->shortcut().isEmpty()) {
+                label += "  (" + act->shortcut().toString(QKeySequence::NativeText) + ")";
+            }
+            const QString lower = label.toLower();
+            const bool hit = q.isEmpty() ||
+                             (pass == 0 ? lower.contains(q)
+                                        : (!lower.contains(q) && is_subsequence(lower, q)));
+            if (hit) {
+                auto* item = new QListWidgetItem(label, list_);
+                item->setData(Qt::UserRole, static_cast<qulonglong>(i));
+            }
         }
-        if (q.isEmpty() || label.toLower().contains(q)) {
-            auto* item = new QListWidgetItem(label, list_);
-            item->setData(Qt::UserRole, static_cast<qulonglong>(i));
+        if (list_->count() > 0) {
+            break;  // substring (or first-pass) matches found
         }
     }
     if (list_->count() > 0) {
