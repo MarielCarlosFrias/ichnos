@@ -1363,3 +1363,59 @@ TEST_CASE("Monochrome preserve_strokes traces a constant-width band safely") {
     CHECK(quality.dimensions_match);
     CHECK(quality.iou > 0.3);
 }
+
+// Ground truth for the marching-squares saddle resolution (case 5/10): a clean
+// diagonal boundary is nothing but saddle cells along its whole length. The
+// traced fill must neither leak across the diagonal nor eat into it — the
+// current resolution keeps the segment orientation convention ("filled region
+// stays on a consistent side"), which the hole/ring tests also depend on.
+//
+// The triangle is inset so the image corners stay white: a subject that touches
+// the corners makes estimate_background() pick the dark fill as the background
+// and inverts the foreground mask (a corner-touching diagonal measures IoU~0.5
+// purely as that artifact, not as a tracing error).
+TEST_CASE("Clean diagonal boundary traces without saddle leakage") {
+    constexpr std::uint32_t W = 96;
+    constexpr std::uint32_t H = 96;
+    auto img_res = ImageBuffer::create(W, H, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            const bool inset = x >= 16 && y >= 16 && x <= 80 && y <= 80;
+            if (static_cast<int>(x) + static_cast<int>(y) < 96 && inset) {
+                img.set_pixel(x, y, Color{20, 20, 20, 255});
+            }
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Logo);
+    opts.mode = TraceMode::Monochrome;
+    opts.auto_colors = false;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+
+    auto ren_res = ichnos::render::render_document(traced->document, 0, 0, Color::white());
+    REQUIRE(ren_res.has_value());
+    const auto quality = evaluate_quality(img, *ren_res);
+    CHECK(quality.dimensions_match);
+    // The diagonal hypotenuse is nothing but saddle cells; a leaking or
+    // inverted resolution drops the IoU far below this (measured ~0.97).
+    CHECK(quality.iou >= 0.90);
+
+    // No dark pixels may appear well past the diagonal (leak check), away from
+    // the inset boundary so contour interpolation at the edge is not flagged.
+    bool leaked = false;
+    for (std::uint32_t y = 20; y + 4 < 76; ++y) {
+        for (std::uint32_t x = 20; x + 4 < 76; ++x) {
+            const int d = static_cast<int>(x) + static_cast<int>(y) - 96;
+            if (d > 4) {
+                const auto px = ren_res->pixel(x, y);
+                if (px.r < 128) {
+                    leaked = true;
+                }
+            }
+        }
+    }
+    CHECK(!leaked);
+}

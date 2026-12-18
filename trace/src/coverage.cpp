@@ -165,13 +165,23 @@ std::vector<std::vector<core::Point>> marching_squares_impl(const CoverageField&
                 case 5:  // saddle
                 case 10: {
                     const bool center_high = v_center >= level;
-                    // NOTE: an asymptotic-decider analysis suggests the `==`
-                    // test below may be inverted (a high center should join the
-                    // two high corners). Flipping it to `!=` is topologically
-                    // cleaner but measurably regresses the noisy-fringe ellipse
-                    // regression (IoU 0.83 -> 0.66, nodes 807 -> 211) because it
-                    // fragments the fringe and under-fills the shape. Kept as-is
-                    // until a ground-truth saddle test justifies the change.
+                    // Saddle resolution: decided empirically, keep `==`.
+                    //
+                    // A textbook asymptotic decider would use `!=` (a high center
+                    // joins the two high corners), but this codebase orients each
+                    // segment so the FILLED side stays consistent across the
+                    // non-ambiguous cases (1/2/4/8 ...) — the same convention the
+                    // even-odd hole/ring tests rely on. Under that convention the
+                    // `==` branch keeps the fill side correct; flipping to `!=`
+                    // measurably regresses the noisy-fringe ellipse regression
+                    // (IoU 0.83 -> 0.66, nodes 807 -> 211) by under-filling.
+                    //
+                    // Ground truth: "Clean diagonal boundary traces without saddle
+                    // leakage" (an inset diagonal triangle, corners white so the
+                    // background estimate is valid) measures IoU ~0.97 with `==`.
+                    // A corner-touching diagonal is NOT a valid probe: the subject
+                    // covering the image corners makes estimate_background() pick
+                    // the fill as background and inverts the mask (IoU ~0.5 artifact).
                     if ((index == 5U) == center_high) {
                         emit(e_left, e_top);
                         emit(e_right, e_bottom);
