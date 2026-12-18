@@ -3,10 +3,15 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QStandardPaths>
+#include <QString>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <fstream>
+#include <limits>
+#include <random>
+#include <string>
 #include <system_error>
 
 #ifdef _WIN32
@@ -19,11 +24,37 @@ namespace ichnos::ai {
 
 namespace {
 
+#ifdef _WIN32
+// Search only the system and the executable's own directory: never the current
+// working directory, which an attacker can pre-seed with a malicious DLL
+// (DLL hijacking / safe-search-mode).
+# ifndef LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+#  define LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR 0x00000100
+# endif
+# ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#  define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+# endif
+#endif
+
+// Convert a filesystem path to QString without the ANSI-codepage round trip
+// that QString::fromStdString(path.string()) does on Windows (non-ASCII paths
+// would be mangled). POSIX paths are UTF-8 by convention.
+[[nodiscard]] QString path_to_qstring(const std::filesystem::path& path) {
+#ifdef _WIN32
+    return QString::fromStdWString(path.wstring());
+#else
+    const std::u8string utf8 = path.u8string();
+    return QString::fromUtf8(reinterpret_cast<const char*>(utf8.data()),
+                             static_cast<qsizetype>(utf8.size()));
+#endif
+}
+
 class SharedLibraryGuard {
 public:
     explicit SharedLibraryGuard(const char* name) noexcept {
 #ifdef _WIN32
-        handle_ = LoadLibraryA(name);
+        handle_ = LoadLibraryExA(name, nullptr,
+                                 LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR);
 #else
         handle_ = dlopen(name, RTLD_LAZY | RTLD_LOCAL);
 #endif
@@ -101,7 +132,11 @@ std::filesystem::path AiEngine::default_models_dir() {
     if (base.isEmpty()) {
         return std::filesystem::temp_directory_path() / "ichnos" / "models";
     }
+#ifdef _WIN32
+    return std::filesystem::path(base.toStdWString()) / "models";
+#else
     return std::filesystem::path(base.toStdString()) / "models";
+#endif
 }
 
 std::vector<ModelSpec> AiEngine::recommended_models() {
@@ -184,7 +219,7 @@ AiRuntimeStatus AiEngine::probe_runtime() const {
 }
 
 core::Expected<std::string> AiEngine::compute_file_sha256(const std::filesystem::path& path) {
-    QFile file(QString::fromStdString(path.string()));
+    QFile file(path_to_qstring(path));
     if (!file.open(QIODevice::ReadOnly)) {
         return core::Unexpected(
             core::Error{core::ErrorCode::IoError, "Cannot open file for SHA-256: " + path.string()});
@@ -224,11 +259,21 @@ core::Expected<InstalledModelInfo> AiEngine::import_model(
     const std::string target_name =
         spec.id.empty() ? source_onnx.filename().string() : (spec.id + ".onnx");
     const std::filesystem::path dest = models_dir / target_name;
+    // Unique temporary name: a fixed ".tmp" suffix is predictable and can be
+    // pre-created or symlinked to clobber an unrelated file.
+    static std::atomic<std::uint64_t> temp_counter{0};
+    std::random_device rd;
+    const std::uint64_t rnd =
+        (static_cast<std::uint64_t>(rd()) << 32U) ^ static_cast<std::uint64_t>(rd());
     std::filesystem::path tmp = dest;
-    tmp += ".tmp";
+    tmp += ".tmp." + std::to_string(rnd ^ (temp_counter.fetch_add(1, std::memory_order_relaxed) + 1U));
 
-    std::filesystem::copy_file(source_onnx, tmp, std::filesystem::copy_options::overwrite_existing,
-                               ec);
+    if (std::filesystem::exists(tmp, ec)) {
+        return core::Unexpected(
+            core::Error{core::ErrorCode::IoError, "Temporary file already exists"});
+    }
+    std::filesystem::copy_file(source_onnx, tmp,
+                               std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) {
         std::filesystem::remove(tmp, ec);
         return core::Unexpected(
@@ -245,7 +290,9 @@ core::Expected<InstalledModelInfo> AiEngine::import_model(
     info.spec = spec;
     info.file_path = dest;
     info.sha256 = *sha_res;
-    info.hash_verified = true;
+    // "verified" only when the file was actually checked against a known-good
+    // expected hash; with no expected hash the digest is merely recorded.
+    info.hash_verified = !spec.expected_sha256.empty();
     info.file_size_bytes = std::filesystem::file_size(dest, ec);
     return info;
 }
@@ -257,7 +304,13 @@ std::vector<InstalledModelInfo> AiEngine::list_installed_models(
     if (!std::filesystem::is_directory(models_dir, ec)) {
         return out;
     }
+    // Bound the scan: a models directory holding thousands of files must not
+    // turn listing into an unbounded SHA-256 marathon.
+    constexpr std::size_t kMaxListedModels = 256;
     for (const auto& entry : std::filesystem::directory_iterator(models_dir, ec)) {
+        if (out.size() >= kMaxListedModels) {
+            break;
+        }
         if (!entry.is_regular_file() || entry.path().extension() != ".onnx") {
             continue;
         }
@@ -266,9 +319,10 @@ std::vector<InstalledModelInfo> AiEngine::list_installed_models(
         info.spec.id = entry.path().stem().string();
         info.spec.display_name = info.spec.id;
         info.file_size_bytes = entry.file_size(ec);
+        // The digest is recorded for identification; there is no expected hash
+        // to verify against here, so hash_verified stays false.
         if (auto sha = compute_file_sha256(entry.path())) {
             info.sha256 = *sha;
-            info.hash_verified = true;
         }
         out.push_back(std::move(info));
     }
@@ -280,11 +334,20 @@ std::vector<InstalledModelInfo> AiEngine::list_installed_models(
 
 std::size_t AiEngine::estimate_memory_bytes(std::uint32_t width, std::uint32_t height,
                                             ModelKind kind) noexcept {
-    const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    // width*height fits in 64 bits, but the tensor_factor multiply can overflow
+    // for pathological dimensions: saturate instead of wrapping to a small value.
+    const std::uint64_t pixels =
+        static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
     // Input float32 NCHW (3ch) + intermediate feature maps + output tensor.
-    const std::size_t tensor_factor = (kind == ModelKind::Upscale2x) ? 96U : 64U;
-    const std::size_t model_overhead = 64ULL * 1024ULL * 1024ULL;
-    return model_overhead + pixels * tensor_factor;
+    const std::uint64_t tensor_factor = (kind == ModelKind::Upscale2x) ? 96ULL : 64ULL;
+    const std::uint64_t model_overhead = 64ULL * 1024ULL * 1024ULL;
+    const std::uint64_t tensor_bytes =
+        (pixels != 0ULL) ? std::min(pixels, std::numeric_limits<std::uint64_t>::max() / tensor_factor)
+                         * tensor_factor
+                         : 0ULL;
+    const std::uint64_t total = std::min(model_overhead + tensor_bytes,
+                                         std::numeric_limits<std::uint64_t>::max());
+    return static_cast<std::size_t>(std::min<std::uint64_t>(total, std::numeric_limits<std::size_t>::max()));
 }
 
 core::Expected<trace::ImageBuffer> AiEngine::run_background_removal(
@@ -304,15 +367,17 @@ core::Expected<trace::ImageBuffer> AiEngine::run_background_removal(
         progress(0.1);
     }
 
-    auto val = validate_model_before_load(model_path, expected_sha256);
-    if (!val) {
-        return core::Unexpected(val.error());
-    }
-
+    // Probe the runtime first: it is cheap, and hashing a multi-hundred-MB
+    // model is wasted work when ONNX Runtime is not even installed.
     const AiRuntimeStatus rt = probe_runtime();
     if (!rt.ort_available) {
         return core::Unexpected(
             core::Error{core::ErrorCode::UnsupportedFeature, rt.status_message});
+    }
+
+    auto val = validate_model_before_load(model_path, expected_sha256);
+    if (!val) {
+        return core::Unexpected(val.error());
     }
 
     return core::Unexpected(core::Error{
@@ -337,15 +402,17 @@ core::Expected<trace::ImageBuffer> AiEngine::run_upscale_2x(
         progress(0.1);
     }
 
-    auto val = validate_model_before_load(model_path, expected_sha256);
-    if (!val) {
-        return core::Unexpected(val.error());
-    }
-
+    // Probe the runtime first: it is cheap, and hashing a multi-hundred-MB
+    // model is wasted work when ONNX Runtime is not even installed.
     const AiRuntimeStatus rt = probe_runtime();
     if (!rt.ort_available) {
         return core::Unexpected(
             core::Error{core::ErrorCode::UnsupportedFeature, rt.status_message});
+    }
+
+    auto val = validate_model_before_load(model_path, expected_sha256);
+    if (!val) {
+        return core::Unexpected(val.error());
     }
 
     return core::Unexpected(core::Error{
