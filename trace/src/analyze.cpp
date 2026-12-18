@@ -39,31 +39,69 @@ ImageAnalysis analyze_image(const ImageBuffer& image) {
         return out;
     }
     // The statistics do not need full resolution: analyse at most 256 px on the
-    // long side (box downsample), which keeps the analysis under ~5 ms.
+    // long side via a box downsample, which keeps the analysis cheap without
+    // aliasing thin lines away (point sampling dropped 1 px strokes on photos).
     const std::uint32_t full_w = image.width();
     const std::uint32_t full_h = image.height();
     const std::uint32_t longest = std::max(full_w, full_h);
-    ImageBuffer downsampled = image;
+    ImageBuffer downsampled;
+    const ImageBuffer* analysis_img = &image;
     if (longest > 256U) {
         const double scale = 256.0 / static_cast<double>(longest);
         const std::uint32_t w = std::max(1U, static_cast<std::uint32_t>(full_w * scale));
         const std::uint32_t h = std::max(1U, static_cast<std::uint32_t>(full_h * scale));
         auto res = ImageBuffer::create(w, h, core::Color::transparent());
         if (res) {
+            const auto& src = image.data();
             for (std::uint32_t y = 0; y < h; ++y) {
+                const std::uint32_t y0 =
+                    std::min(full_h - 1U, static_cast<std::uint32_t>(
+                                              (static_cast<std::uint64_t>(y) * full_h) / h));
+                std::uint32_t y1 = static_cast<std::uint32_t>(
+                    (static_cast<std::uint64_t>(y + 1U) * full_h) / h);
+                y1 = std::clamp(y1, y0 + 1U, full_h);
                 for (std::uint32_t x = 0; x < w; ++x) {
-                    const std::uint32_t sx = std::min(full_w - 1U, (x * full_w) / w);
-                    const std::uint32_t sy = std::min(full_h - 1U, (y * full_h) / h);
-                    res->set_pixel(x, y, image.pixel(sx, sy));
+                    const std::uint32_t x0 =
+                        std::min(full_w - 1U, static_cast<std::uint32_t>(
+                                                  (static_cast<std::uint64_t>(x) * full_w) / w));
+                    std::uint32_t x1 = static_cast<std::uint32_t>(
+                        (static_cast<std::uint64_t>(x + 1U) * full_w) / w);
+                    x1 = std::clamp(x1, x0 + 1U, full_w);
+                    std::uint64_t sum_a = 0;
+                    std::uint64_t sum_r = 0;
+                    std::uint64_t sum_g = 0;
+                    std::uint64_t sum_b = 0;
+                    std::uint64_t samples = 0;
+                    for (std::uint32_t sy = y0; sy < y1; ++sy) {
+                        for (std::uint32_t sx = x0; sx < x1; ++sx) {
+                            const std::size_t idx =
+                                (static_cast<std::size_t>(sy) * full_w + sx) * 4U;
+                            const std::uint64_t a = src[idx + 3U];
+                            sum_a += a;
+                            sum_r += static_cast<std::uint64_t>(src[idx + 0U]) * a;
+                            sum_g += static_cast<std::uint64_t>(src[idx + 1U]) * a;
+                            sum_b += static_cast<std::uint64_t>(src[idx + 2U]) * a;
+                            ++samples;
+                        }
+                    }
+                    if (sum_a > 0U && samples > 0U) {
+                        const auto avg = [&](std::uint64_t sum) -> std::uint8_t {
+                            return static_cast<std::uint8_t>((sum + sum_a / 2U) / sum_a);
+                        };
+                        const std::uint8_t alpha = static_cast<std::uint8_t>(
+                            (sum_a + samples / 2U) / samples);
+                        res->set_pixel(x, y, core::Color{avg(sum_r), avg(sum_g), avg(sum_b), alpha});
+                    }
                 }
             }
             downsampled = std::move(*res);
+            analysis_img = &downsampled;
         }
     }
-    const std::uint32_t w = downsampled.width();
-    const std::uint32_t h = downsampled.height();
+    const std::uint32_t w = analysis_img->width();
+    const std::uint32_t h = analysis_img->height();
     const std::size_t count = static_cast<std::size_t>(w) * h;
-    const auto& data = downsampled.data();
+    const auto& data = analysis_img->data();
 
     // 1. Exact-color histogram over opaque pixels (bounded).
     std::unordered_map<std::uint32_t, std::uint64_t> histogram;
@@ -81,16 +119,24 @@ ImageAnalysis analyze_image(const ImageBuffer& image) {
     }
 
     // 2. Entropy of the histogram (how many colours really carry pixels).
+    // Sum in sorted key order: unordered_map iteration order is unspecified, so
+    // floating-point addition order (and the last bits of the entropy) used to
+    // depend on the hash seed / insertion layout.
     double entropy = 0.0;
     std::uint64_t total = 0;
+    std::vector<std::uint32_t> entropy_keys;
+    entropy_keys.reserve(histogram.size());
     for (const auto& [key, n] : histogram) {
-        (void)key;
-        total += n;
+        (void)n;
+        entropy_keys.push_back(key);
+    }
+    std::sort(entropy_keys.begin(), entropy_keys.end());
+    for (const std::uint32_t key : entropy_keys) {
+        total += histogram.at(key);
     }
     if (total > 0) {
-        for (const auto& [key, n] : histogram) {
-            (void)key;
-            const double p = static_cast<double>(n) / static_cast<double>(total);
+        for (const std::uint32_t key : entropy_keys) {
+            const double p = static_cast<double>(histogram.at(key)) / static_cast<double>(total);
             entropy -= p * std::log2(p);
         }
     }
@@ -127,7 +173,7 @@ ImageAnalysis analyze_image(const ImageBuffer& image) {
     out.edge_sharpness = (edge_pixels == 0) ? 0.0
                                             : static_cast<double>(strong_edges) /
                                                   static_cast<double>(edge_pixels);
-    out.detected_grid = static_cast<double>(detail::detect_pixel_scale(downsampled));
+    out.detected_grid = static_cast<double>(detail::detect_pixel_scale(*analysis_img));
 
     // 4. Effective colours: the number of clusters the pipeline palette would
     //    really produce (same quantizer, budget 64), which is both

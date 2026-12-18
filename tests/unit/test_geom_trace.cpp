@@ -1327,3 +1327,39 @@ TEST_CASE("Near-black ink shades trace as one colour layer with holes intact") {
     }
     CHECK(hole_clean);
 }
+
+// Regression: the monochrome stroke-band path used to release the coverage
+// field before analyze_stroke_band() read it, indexing coverage.value[0..w*h)
+// on an emptied vector (out-of-bounds read). Tracing a constant-width band with
+// preserve_strokes must complete and emit a usable document.
+TEST_CASE("Monochrome preserve_strokes traces a constant-width band safely") {
+    constexpr std::uint32_t W = 120;
+    constexpr std::uint32_t H = 120;
+    auto img_res = ImageBuffer::create(W, H, Color::white());
+    REQUIRE(img_res.has_value());
+    ImageBuffer& img = *img_res;
+    // A diagonal band of constant width (~7 px): the centreline path.
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            const double d = std::abs((static_cast<double>(x) - static_cast<double>(y)) /
+                                      std::sqrt(2.0));
+            if (d < 3.5) {
+                img.set_pixel(x, y, Color{20, 20, 20, 255});
+            }
+        }
+    }
+
+    TraceOptions opts = TraceOptions::from_preset(TracePreset::Sketch);
+    opts.mode = TraceMode::Monochrome;
+    opts.preserve_strokes = true;
+    const auto traced = trace_image(img, opts);
+    REQUIRE(traced.has_value());
+    CHECK(traced->document.object_count() >= 1);
+
+    // The result must still render and roughly cover the band.
+    auto ren_res = ichnos::render::render_document(traced->document, 0, 0, Color::white());
+    REQUIRE(ren_res.has_value());
+    const auto quality = evaluate_quality(img, *ren_res);
+    CHECK(quality.dimensions_match);
+    CHECK(quality.iou > 0.3);
+}

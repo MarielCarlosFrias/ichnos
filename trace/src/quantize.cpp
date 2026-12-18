@@ -12,10 +12,13 @@ namespace ichnos::trace::detail {
 namespace {
 
 struct HistBucket {
-    std::uint32_t sum_r{0};
-    std::uint32_t sum_g{0};
-    std::uint32_t sum_b{0};
-    std::uint32_t count{0};
+    // 64-bit accumulators: a 5-bit bucket can hold >16.8M pixels, where the
+    // 8-bit channel sum overflows uint32_t. The public image limit (16384^2)
+    // fits comfortably in uint64_t.
+    std::uint64_t sum_r{0};
+    std::uint64_t sum_g{0};
+    std::uint64_t sum_b{0};
+    std::uint64_t count{0};
     std::uint8_t rep_r{0};
     std::uint8_t rep_g{0};
     std::uint8_t rep_b{0};

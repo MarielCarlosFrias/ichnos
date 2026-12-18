@@ -38,7 +38,11 @@ struct VertexKeyHash {
 
 std::vector<std::vector<core::Point>> marching_squares(const CoverageField& field,
                                                       float level,
-                                                      const std::atomic<bool>* cancel_flag) {
+                                                      const std::atomic<bool>* cancel_flag,
+                                                      bool* cancelled) {
+    if (cancelled != nullptr) {
+        *cancelled = false;
+    }
     std::vector<std::vector<core::Point>> contours;
     if (field.width < 1 || field.height < 1) {
         return contours;
@@ -59,7 +63,10 @@ std::vector<std::vector<core::Point>> marching_squares(const CoverageField& fiel
     const CoverageField& f = padded;
     constexpr double kShift = -1.0;  // undo the padding offset
     std::vector<std::vector<core::Point>> padded_contours =
-        marching_squares_impl(f, level, cancel_flag);
+        marching_squares_impl(f, level, cancel_flag, cancelled);
+    if (cancelled != nullptr && *cancelled) {
+        return contours;
+    }
     contours.reserve(padded_contours.size());
     for (auto& loop : padded_contours) {
         for (auto& p : loop) {
@@ -73,7 +80,11 @@ std::vector<std::vector<core::Point>> marching_squares(const CoverageField& fiel
 
 std::vector<std::vector<core::Point>> marching_squares_impl(const CoverageField& field,
                                                           float level,
-                                                          const std::atomic<bool>* cancel_flag) {
+                                                          const std::atomic<bool>* cancel_flag,
+                                                          bool* cancelled) {
+    if (cancelled != nullptr) {
+        *cancelled = false;
+    }
     std::vector<std::vector<core::Point>> contours;
     const std::uint32_t w = field.width;
     const std::uint32_t h = field.height;
@@ -103,7 +114,10 @@ std::vector<std::vector<core::Point>> marching_squares_impl(const CoverageField&
     for (std::uint32_t y = 0; y + 1 < h; ++y) {
         if (cancel_flag != nullptr && (y % 64U == 0U) &&
             cancel_flag->load(std::memory_order_relaxed)) {
-            return contours;
+            if (cancelled != nullptr) {
+                *cancelled = true;
+            }
+            return {};
         }
         for (std::uint32_t x = 0; x + 1 < w; ++x) {
             const core::Point c00{static_cast<double>(x), static_cast<double>(y)};
@@ -151,6 +165,13 @@ std::vector<std::vector<core::Point>> marching_squares_impl(const CoverageField&
                 case 5:  // saddle
                 case 10: {
                     const bool center_high = v_center >= level;
+                    // NOTE: an asymptotic-decider analysis suggests the `==`
+                    // test below may be inverted (a high center should join the
+                    // two high corners). Flipping it to `!=` is topologically
+                    // cleaner but measurably regresses the noisy-fringe ellipse
+                    // regression (IoU 0.83 -> 0.66, nodes 807 -> 211) because it
+                    // fragments the fringe and under-fills the shape. Kept as-is
+                    // until a ground-truth saddle test justifies the change.
                     if ((index == 5U) == center_high) {
                         emit(e_left, e_top);
                         emit(e_right, e_bottom);
@@ -176,6 +197,13 @@ std::vector<std::vector<core::Point>> marching_squares_impl(const CoverageField&
     for (std::size_t seed = 0; seed < segments.size(); ++seed) {
         if (used[seed]) {
             continue;
+        }
+        if (cancel_flag != nullptr && (seed % 256U == 0U) &&
+            cancel_flag->load(std::memory_order_relaxed)) {
+            if (cancelled != nullptr) {
+                *cancelled = true;
+            }
+            return {};
         }
         std::vector<core::Point> loop;
         std::size_t current = seed;
@@ -236,6 +264,15 @@ std::vector<std::vector<core::Point>> marching_squares_impl(const CoverageField&
             }
             current = next;
         }
+        // Degenerate input can leave an open chain (e.g. a zero-length step
+        // removed at emission). Close it onto its seed rather than dropping the
+        // whole tail; a cancelled scan has already returned above.
+        if (!closed && loop.size() >= 3) {
+            if (make_key(loop.back()) != start_key) {
+                loop.push_back(segments[seed].a);
+            }
+            closed = true;
+        }
         if (closed && loop.size() >= 3) {
             // Final pass: drop redundant collinear vertices (walk seams and
             // compressed runs must not leave duplicates behind).
@@ -262,16 +299,18 @@ std::vector<std::vector<core::Point>> marching_squares_impl(const CoverageField&
             }
         }
     }
-    // Deterministic order: lexicographic by first vertex.
-    std::sort(loops.begin(), loops.end(), [](const std::vector<core::Point>& a,
+    // Deterministic total order: lexicographic by full vertex sequence, so two
+    // loops sharing a first vertex (e.g. hole and outer ring at a corner) still
+    // have a stable order independent of sort implementation.
+    const auto point_less = [](const core::Point& a, const core::Point& b) noexcept {
+        if (a.x != b.x) {
+            return a.x < b.x;
+        }
+        return a.y < b.y;
+    };
+    std::sort(loops.begin(), loops.end(), [&](const std::vector<core::Point>& a,
                                               const std::vector<core::Point>& b) {
-        if (a.empty() || b.empty()) {
-            return a.size() < b.size();
-        }
-        if (a.front().x != b.front().x) {
-            return a.front().x < b.front().x;
-        }
-        return a.front().y < b.front().y;
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), point_less);
     });
     return loops;
 }

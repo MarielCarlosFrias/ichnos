@@ -31,7 +31,13 @@ constexpr double kZn = 108.883;
 struct ClusterSeed {
     Lab lab{};
     std::uint64_t pixels{0};
-    std::vector<Lab> members;  ///< Member colors (bounded for large inputs).
+};
+
+struct Rgba {
+    std::uint8_t r{0};
+    std::uint8_t g{0};
+    std::uint8_t b{0};
+    std::uint8_t a{0};
 };
 
 }  // namespace
@@ -88,13 +94,16 @@ double delta_e(Lab x, Lab y) noexcept {
     return std::sqrt(w_l * dL * dL + da * da + db * db);
 }
 
-std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
-                                      std::size_t count,
-                                      std::size_t max_colors,
-                                      double merge_delta_e,
-                                      double min_fraction,
-                                      const std::atomic<bool>* cancel_flag) {
-    if (pixels == nullptr || count == 0) {
+namespace {
+
+template <typename PixelAt>
+std::vector<ColorCluster> quantize_lab_impl(PixelAt pixel_at,
+                                            std::size_t count,
+                                            std::size_t max_colors,
+                                            double merge_delta_e,
+                                            double min_fraction,
+                                            const std::atomic<bool>* cancel_flag) {
+    if (count == 0) {
         return {};
     }
     const std::size_t budget = std::clamp<std::size_t>(max_colors, 2, 256);
@@ -103,12 +112,13 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
     std::unordered_map<std::uint32_t, std::uint64_t> histogram;
     histogram.reserve(std::min<std::size_t>(count, 1U << 16U));
     for (std::size_t i = 0; i < count; ++i) {
-        if (pixels[i].a < 128U) {
+        const Rgba px = pixel_at(i);
+        if (px.a < 128U) {
             continue;
         }
-        const std::uint32_t key = (static_cast<std::uint32_t>(pixels[i].r) << 16U) |
-                                  (static_cast<std::uint32_t>(pixels[i].g) << 8U) |
-                                  static_cast<std::uint32_t>(pixels[i].b);
+        const std::uint32_t key = (static_cast<std::uint32_t>(px.r) << 16U) |
+                                  (static_cast<std::uint32_t>(px.g) << 8U) |
+                                  static_cast<std::uint32_t>(px.b);
         ++histogram[key];
     }
     if (histogram.empty()) {
@@ -128,11 +138,29 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
                               static_cast<std::uint8_t>(key & 0xFFU), 255};
         samples.push_back({rgb_to_lab(rgb), rgb, n});
     }
+    // Total order independent of unordered_map iteration: pixel count, then
+    // Lab, then RGB (which is unique per histogram key). Without the final
+    // tie-breakers equal-count/equal-L colors stayed in hash order.
     std::sort(samples.begin(), samples.end(), [](const Sample& x, const Sample& y) {
         if (x.pixels != y.pixels) {
             return x.pixels > y.pixels;
         }
-        return x.lab.L < y.lab.L;
+        if (x.lab.L != y.lab.L) {
+            return x.lab.L < y.lab.L;
+        }
+        if (x.lab.a != y.lab.a) {
+            return x.lab.a < y.lab.a;
+        }
+        if (x.lab.b != y.lab.b) {
+            return x.lab.b < y.lab.b;
+        }
+        if (x.rgb.r != y.rgb.r) {
+            return x.rgb.r < y.rgb.r;
+        }
+        if (x.rgb.g != y.rgb.g) {
+            return x.rgb.g < y.rgb.g;
+        }
+        return x.rgb.b < y.rgb.b;
     });
 
     // 2. Seed clusters: each distinct color becomes a cluster, but when the
@@ -146,7 +174,6 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
             ClusterSeed seed;
             seed.lab = s.lab;
             seed.pixels = s.pixels;
-            seed.members.push_back(s.lab);
             seeds.push_back(std::move(seed));
         }
     } else {
@@ -191,7 +218,27 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
             std::sort(work.begin() + static_cast<std::ptrdiff_t>(box.first),
                       work.begin() + static_cast<std::ptrdiff_t>(box.last),
                       [&](const Sample& x, const Sample& y) {
-                          return axis_value(x.lab) < axis_value(y.lab);
+                          const double vx = axis_value(x.lab);
+                          const double vy = axis_value(y.lab);
+                          if (vx != vy) {
+                              return vx < vy;
+                          }
+                          if (x.lab.L != y.lab.L) {
+                              return x.lab.L < y.lab.L;
+                          }
+                          if (x.lab.a != y.lab.a) {
+                              return x.lab.a < y.lab.a;
+                          }
+                          if (x.lab.b != y.lab.b) {
+                              return x.lab.b < y.lab.b;
+                          }
+                          if (x.rgb.r != y.rgb.r) {
+                              return x.rgb.r < y.rgb.r;
+                          }
+                          if (x.rgb.g != y.rgb.g) {
+                              return x.rgb.g < y.rgb.g;
+                          }
+                          return x.rgb.b < y.rgb.b;
                       });
             // Largest gap split: isolates visually separated colors.
             std::size_t best_split = box.first;
@@ -238,7 +285,6 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
                 wa += work[i].lab.a * static_cast<double>(work[i].pixels);
                 wb += work[i].lab.b * static_cast<double>(work[i].pixels);
                 total += work[i].pixels;
-                seed.members.push_back(work[i].lab);
             }
             if (total == 0) {
                 continue;
@@ -280,11 +326,6 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
         merged.lab = {(seeds[best_i].lab.L * w0 + seeds[best_j].lab.L * w1) / w,
                       (seeds[best_i].lab.a * w0 + seeds[best_j].lab.a * w1) / w,
                       (seeds[best_i].lab.b * w0 + seeds[best_j].lab.b * w1) / w};
-        merged.members.reserve(seeds[best_i].members.size() + seeds[best_j].members.size());
-        merged.members.insert(merged.members.end(), seeds[best_i].members.begin(),
-                              seeds[best_i].members.end());
-        merged.members.insert(merged.members.end(), seeds[best_j].members.begin(),
-                              seeds[best_j].members.end());
         seeds[best_i] = std::move(merged);
         seeds.erase(seeds.begin() + static_cast<std::ptrdiff_t>(best_j));
     }
@@ -364,6 +405,41 @@ std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
         result.push_back(cluster);
     }
     return result;
+}
+
+}  // namespace
+
+std::vector<ColorCluster> quantize_lab(const core::Color* pixels,
+                                      std::size_t count,
+                                      std::size_t max_colors,
+                                      double merge_delta_e,
+                                      double min_fraction,
+                                      const std::atomic<bool>* cancel_flag) {
+    if (pixels == nullptr) {
+        return {};
+    }
+    return quantize_lab_impl(
+        [pixels](std::size_t i) -> Rgba {
+            return {pixels[i].r, pixels[i].g, pixels[i].b, pixels[i].a};
+        },
+        count, max_colors, merge_delta_e, min_fraction, cancel_flag);
+}
+
+std::vector<ColorCluster> quantize_lab_rgba(const std::uint8_t* rgba,
+                                            std::size_t count,
+                                            std::size_t max_colors,
+                                            double merge_delta_e,
+                                            double min_fraction,
+                                            const std::atomic<bool>* cancel_flag) {
+    if (rgba == nullptr) {
+        return {};
+    }
+    return quantize_lab_impl(
+        [rgba](std::size_t i) -> Rgba {
+            return {rgba[i * 4U + 0U], rgba[i * 4U + 1U], rgba[i * 4U + 2U],
+                    rgba[i * 4U + 3U]};
+        },
+        count, max_colors, merge_delta_e, min_fraction, cancel_flag);
 }
 
 }  // namespace ichnos::trace::detail

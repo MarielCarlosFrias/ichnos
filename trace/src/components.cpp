@@ -54,58 +54,85 @@ namespace {
 
 std::vector<LoopComponent> split_loops_into_components(
     const std::vector<std::vector<core::Point>>& loops) {
-    // Innermost containing loop per loop (parent), then root per chain.
-    std::vector<std::size_t> parent(loops.size(), static_cast<std::size_t>(-1));
-    std::vector<double> parent_area(loops.size(), std::numeric_limits<double>::max());
-    for (std::size_t i = 0; i < loops.size(); ++i) {
+    constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+    const std::size_t n = loops.size();
+
+    // Areas and a cheap strict ordering. Containment must be strict: a loop
+    // never contains a loop of equal/greater area (touching or duplicate rings
+    // would otherwise form cycles).
+    std::vector<double> area(n, 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (loops[i].size() >= 3) {
+            area[i] = std::abs(geom::signed_polygon_area(loops[i]));
+        }
+    }
+
+    // Innermost strictly larger container per loop (parent). The probe is a
+    // vertex of the loop, which is on its own boundary but strictly inside any
+    // enclosing ring; strict area ordering makes the parent chain acyclic.
+    std::vector<std::size_t> parent(n, kNone);
+    std::vector<double> parent_area(n, std::numeric_limits<double>::max());
+    for (std::size_t i = 0; i < n; ++i) {
         if (loops[i].size() < 3) {
             continue;
         }
         const core::Point probe = loops[i].front();
-        for (std::size_t j = 0; j < loops.size(); ++j) {
+        for (std::size_t j = 0; j < n; ++j) {
             if (j == i || loops[j].size() < 3) {
                 continue;
+            }
+            if (area[j] <= area[i] + 1e-9) {
+                continue;  // not a strict container
             }
             if (!point_in_loop(probe, loops[j])) {
                 continue;
             }
-            const double area = std::abs(geom::signed_polygon_area(loops[j]));
-            if (area < parent_area[i]) {
+            if (area[j] < parent_area[i]) {
                 parent[i] = j;
-                parent_area[i] = area;
+                parent_area[i] = area[j];
             }
         }
     }
 
-    std::vector<LoopComponent> comps;
-    std::vector<std::size_t> comp_of_root(loops.size(), static_cast<std::size_t>(-1));
-    for (std::size_t i = 0; i < loops.size(); ++i) {
-        std::size_t root = i;
+    // Depth parity alternates along the containment chain: even depth = filled
+    // outer ring, odd depth = hole. Nested rings (an O inside an O) therefore
+    // start a new component at depth 2 instead of becoming a hole of the
+    // outermost ring. The hop guard keeps a malformed chain from looping.
+    std::vector<std::size_t> depth(n, 0);
+    for (std::size_t i = 0; i < n; ++i) {
+        std::size_t cur = i;
         std::size_t hops = 0;
-        while (parent[root] != static_cast<std::size_t>(-1) && hops++ <= loops.size()) {
-            root = parent[root];
+        while (parent[cur] != kNone) {
+            if (++hops > n) {
+                parent[cur] = kNone;  // defensive: break a malformed cycle
+                break;
+            }
+            cur = parent[cur];
         }
-        if (parent[i] == static_cast<std::size_t>(-1) && i == root) {
-            comp_of_root[i] = comps.size();
+        depth[i] = hops;
+    }
+
+    std::vector<LoopComponent> comps;
+    std::vector<std::size_t> comp_of_outer(n, kNone);
+    // First pass: every even-depth loop is the outer ring of its own component.
+    // Input order is preserved for roots.
+    for (std::size_t i = 0; i < n; ++i) {
+        if (depth[i] % 2U == 0U) {
+            comp_of_outer[i] = comps.size();
             comps.push_back(LoopComponent{});
             comps.back().loops.push_back(loops[i]);
         }
     }
-    // Second pass: attach contained loops to their root's component.
-    for (std::size_t i = 0; i < loops.size(); ++i) {
-        std::size_t root = i;
-        std::size_t hops = 0;
-        while (parent[root] != static_cast<std::size_t>(-1) && hops++ <= loops.size()) {
-            root = parent[root];
-        }
-        if (root == i) {
+    // Second pass: odd-depth loops are holes of their immediate (even) parent.
+    for (std::size_t i = 0; i < n; ++i) {
+        if (depth[i] % 2U == 0U) {
             continue;
         }
-        const std::size_t ci = comp_of_root[root];
-        if (ci == static_cast<std::size_t>(-1)) {
+        const std::size_t p = parent[i];
+        if (p == kNone || comp_of_outer[p] == kNone) {
             continue;  // defensive: broken containment chain
         }
-        comps[ci].loops.push_back(loops[i]);
+        comps[comp_of_outer[p]].loops.push_back(loops[i]);
     }
     for (auto& comp : comps) {
         core::Rect union_bounds{};

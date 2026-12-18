@@ -49,4 +49,13 @@ struct ColorCluster {
                                                     double min_fraction,
                                                     const std::atomic<bool>* cancel_flag);
 
+/// Same quantizer fed by a tightly packed RGBA8 buffer (no intermediate
+/// core::Color copy needed when the source is already an image byte buffer).
+[[nodiscard]] std::vector<ColorCluster> quantize_lab_rgba(const std::uint8_t* rgba,
+                                                          std::size_t count,
+                                                          std::size_t max_colors,
+                                                          double merge_delta_e,
+                                                          double min_fraction,
+                                                          const std::atomic<bool>* cancel_flag);
+
 }  // namespace ichnos::trace::detail

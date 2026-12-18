@@ -17,6 +17,11 @@ struct QualityReport {
     std::size_t color_count{0};
     std::size_t svg_bytes{0};
 
+    /// False when the two rasters are empty or have different dimensions. In
+    /// that case the numeric metrics below are neutral defaults (1.0/0.0), not
+    /// measurements; callers must check this flag before trusting them.
+    bool dimensions_match{true};
+
     double iou{1.0};             ///< Intersection-over-union of the foreground masks.
     double ssim{1.0};            ///< SSIM, Gaussian 11x11, sigma 1.5 (canonical definition).
     double max_error_px{0.0};    ///< Symmetric Hausdorff distance between boundaries (px).

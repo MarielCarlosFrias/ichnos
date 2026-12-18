@@ -1242,10 +1242,6 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
         StageTimer timer(stage_ms, "contours");
         loops = detail::marching_squares(field, 0.5F, cancel_flag);
     }
-    // The coverage field is dead once the contours exist: release it before the
-    // fitting stage so the peak stays flat.
-    field.value.clear();
-    field.value.shrink_to_fit();
     if (is_cancelled(cancel_flag)) {
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }
@@ -1265,6 +1261,12 @@ core::Expected<TraceResult> trace_monochrome(const ImageBuffer& image, const Tra
         StageTimer timer(stage_ms, "stroke_analysis");
         stroke = analyze_stroke_band(field, options, cancel_flag);
     }
+    // The coverage field is dead once the contours AND the stroke band are
+    // extracted: release it before the fitting stage so the peak stays flat.
+    // It must outlive analyze_stroke_band(), which reads coverage.value[0..w*h)
+    // — clearing it earlier read out of bounds on the emptied vector.
+    field.value.clear();
+    field.value.shrink_to_fit();
     if (is_cancelled(cancel_flag)) {
         return core::Unexpected(core::Error{core::ErrorCode::InvalidState, "Trace cancelled"});
     }

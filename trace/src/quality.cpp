@@ -17,35 +17,46 @@ struct GreyImage {
     std::vector<float> luma;  ///< Rec.709 luma in 0..255 (float keeps SSIM light in memory)
 };
 
+/// Composites one RGBA pixel over white. Transparent pixels therefore read as
+/// white instead of as their (usually meaningless) stored RGB, which is what
+/// the rest of the pipeline (to_luminance, renderer background) assumes.
+[[nodiscard]] std::array<double, 3> composite_over_white(const std::uint8_t* rgba) noexcept {
+    const double a = static_cast<double>(rgba[3]) / 255.0;
+    const double inv = 1.0 - a;
+    return {static_cast<double>(rgba[0]) * a + 255.0 * inv,
+            static_cast<double>(rgba[1]) * a + 255.0 * inv,
+            static_cast<double>(rgba[2]) * a + 255.0 * inv};
+}
+
 [[nodiscard]] GreyImage to_grey(const ImageBuffer& image) {
     GreyImage out;
     out.width = image.width();
     out.height = image.height();
     const std::size_t count = static_cast<std::size_t>(out.width) * out.height;
     out.luma.resize(count);
+    const auto& data = image.data();
     for (std::size_t i = 0; i < count; ++i) {
-        const std::uint32_t r = image.data()[i * 4U + 0U];
-        const std::uint32_t g = image.data()[i * 4U + 1U];
-        const std::uint32_t b = image.data()[i * 4U + 2U];
-        out.luma[i] = static_cast<float>(0.2126 * static_cast<double>(r) +
-                                         0.7152 * static_cast<double>(g) +
-                                         0.0722 * static_cast<double>(b));
+        const std::array<double, 3> rgb = composite_over_white(&data[i * 4U]);
+        out.luma[i] = static_cast<float>(0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]);
     }
     return out;
 }
 
-/// Median RGB of the four 5x5 corners: the deterministic background estimate.
+/// Median RGB of the four 5x5 corners, composited over white: the deterministic
+/// background estimate. Transparent corners are white, matching the renderer.
 [[nodiscard]] std::array<double, 3> estimate_background(const ImageBuffer& image) {
-    std::vector<std::array<std::uint32_t, 3>> pixels;
+    std::vector<std::array<double, 3>> pixels;
     const std::uint32_t w = image.width();
     const std::uint32_t h = image.height();
     const std::uint32_t k = std::min<std::uint32_t>(5U, std::min(w, h));
     const std::uint32_t corners[4][2] = {{0, 0}, {w - k, 0}, {0, h - k}, {w - k, h - k}};
+    const auto& data = image.data();
     for (const auto& c : corners) {
         for (std::uint32_t y = 0; y < k; ++y) {
             for (std::uint32_t x = 0; x < k; ++x) {
-                const core::Color px = image.pixel(c[0] + x, c[1] + y);
-                pixels.push_back({px.r, px.g, px.b});
+                const std::size_t idx =
+                    (static_cast<std::size_t>(c[1] + y) * w) + c[0] + x;
+                pixels.push_back(composite_over_white(&data[idx * 4U]));
             }
         }
     }
@@ -53,29 +64,35 @@ struct GreyImage {
         return {255.0, 255.0, 255.0};
     }
     std::array<double, 3> median{};
-    for (int ch = 0; ch < 3; ++ch) {
-        std::vector<std::uint32_t> values;
+    for (std::size_t ch = 0; ch < 3U; ++ch) {
+        std::vector<double> values;
         values.reserve(pixels.size());
         for (const auto& p : pixels) {
-            values.push_back(p[static_cast<std::size_t>(ch)]);
+            values.push_back(p[ch]);
         }
         std::sort(values.begin(), values.end());
-        median[static_cast<std::size_t>(ch)] =
-            static_cast<double>(values[values.size() / 2U]);
+        median[ch] = values[values.size() / 2U];
     }
     return median;
 }
 
-/// Foreground mask: pixels further than 32/255 from the corner-median background.
+/// Foreground mask: opaque pixels further than 32/255 from the corner-median
+/// background. Pixels with alpha < 128 are background: they composite to the
+/// canvas (white), exactly like the renderer's transparent background.
 [[nodiscard]] std::vector<std::uint8_t> foreground_mask(const ImageBuffer& image,
                                                         const std::array<double, 3>& background) {
     const std::size_t count =
         static_cast<std::size_t>(image.width()) * static_cast<std::size_t>(image.height());
     std::vector<std::uint8_t> mask(count, 0);
+    const auto& data = image.data();
     for (std::size_t i = 0; i < count; ++i) {
-        const double dr = static_cast<double>(image.data()[i * 4U + 0U]) - background[0];
-        const double dg = static_cast<double>(image.data()[i * 4U + 1U]) - background[1];
-        const double db = static_cast<double>(image.data()[i * 4U + 2U]) - background[2];
+        if (data[i * 4U + 3U] < 128U) {
+            continue;  // transparent/background
+        }
+        const std::array<double, 3> rgb = composite_over_white(&data[i * 4U]);
+        const double dr = rgb[0] - background[0];
+        const double dg = rgb[1] - background[1];
+        const double db = rgb[2] - background[2];
         const double dist = std::sqrt(dr * dr + dg * dg + db * db);
         mask[i] = (dist > 32.0) ? 1U : 0U;
     }
@@ -220,7 +237,8 @@ struct GreyImage {
 double ssim_canonical(const ImageBuffer& reference, const ImageBuffer& rendered) {
     if (reference.empty() || rendered.empty() || reference.width() != rendered.width() ||
         reference.height() != rendered.height()) {
-        return 1.0;
+        // Not comparable: 0.0 is a measurement failure, not a perfect match.
+        return 0.0;
     }
     const GreyImage a = to_grey(reference);
     const GreyImage b = to_grey(rendered);
@@ -278,6 +296,11 @@ QualityReport evaluate_quality(const ImageBuffer& reference, const ImageBuffer& 
     QualityReport report;
     if (reference.empty() || rendered.empty() || reference.width() != rendered.width() ||
         reference.height() != rendered.height()) {
+        // Metrics are undefined for mismatched rasters. Flag it explicitly and
+        // report a failed SSIM instead of silently claiming a perfect match.
+        // (iou keeps its neutral default for API compatibility; check the flag.)
+        report.dimensions_match = false;
+        report.ssim = 0.0;
         return report;
     }
     const std::uint32_t w = reference.width();

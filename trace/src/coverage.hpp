@@ -28,12 +28,16 @@ struct CoverageField {
 };
 
 /// Extracts closed sub-pixel contours at the given level (default 0.5) using
-/// marching squares with linear interpolation along cell edges.
+/// marching squares with linear interpolation along cell edges. When
+/// `cancelled` is non-null it is set to true if the scan was interrupted; the
+/// returned vector is then incomplete and callers must abort, not fit it.
 [[nodiscard]] std::vector<std::vector<core::Point>> marching_squares(
-    const CoverageField& field, float level, const std::atomic<bool>* cancel_flag);
+    const CoverageField& field, float level, const std::atomic<bool>* cancel_flag,
+    bool* cancelled = nullptr);
 
 /// Implementation over an already padded field (internal).
 [[nodiscard]] std::vector<std::vector<core::Point>> marching_squares_impl(
-    const CoverageField& field, float level, const std::atomic<bool>* cancel_flag);
+    const CoverageField& field, float level, const std::atomic<bool>* cancel_flag,
+    bool* cancelled = nullptr);
 
 }  // namespace ichnos::trace::detail
