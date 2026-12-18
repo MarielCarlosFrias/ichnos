@@ -190,3 +190,36 @@ TEST_CASE("SVG group opacity is not inherited by children") {
     REQUIRE(r != nullptr);
     CHECK(r->style.opacity == 1.0);  // the child does NOT inherit it
 }
+
+// Regression: negative dimensions are invalid in SVG (clamped to 0), and
+// percentage geometry resolves against the viewport (width/height axes).
+TEST_CASE("SVG parser clamps negative dimensions and resolves percentage geometry") {
+    const std::string svg = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">
+  <rect id="neg" x="0" y="0" width="-50" height="-30" rx="-5"/>
+  <rect id="pct" x="50%" y="50%" width="25%" height="20%"/>
+</svg>)svg";
+    auto parsed = parse_svg(svg);
+    REQUIRE(parsed.has_value());
+    const auto* root = parsed->document.find_object(parsed->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto* grp = std::get_if<GroupGeometry>(&root->geometry);
+    REQUIRE(grp != nullptr);
+    REQUIRE(grp->children.size() == 2);
+
+    const auto* neg = parsed->document.find_object(grp->children[0]);
+    REQUIRE(neg != nullptr);
+    const auto* rn = std::get_if<RectGeometry>(&neg->geometry);
+    REQUIRE(rn != nullptr);
+    CHECK(rn->width == 0.0);
+    CHECK(rn->height == 0.0);
+    CHECK(rn->rx == 0.0);
+
+    const auto* pct = parsed->document.find_object(grp->children[1]);
+    REQUIRE(pct != nullptr);
+    const auto* rp = std::get_if<RectGeometry>(&pct->geometry);
+    REQUIRE(rp != nullptr);
+    CHECK(rp->x == 100.0);
+    CHECK(rp->y == 50.0);
+    CHECK(rp->width == 50.0);
+    CHECK(rp->height == 20.0);
+}

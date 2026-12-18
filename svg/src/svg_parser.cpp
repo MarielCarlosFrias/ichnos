@@ -736,6 +736,29 @@ private:
         return {};
     }
 
+    // Parse a geometry length/coordinate: unit suffixes (px, pt, ...) via
+    // parse_number_or, plus percentages resolved against the viewport axis
+    // (`horizontal` picks width vs height). Negative results are allowed here
+    // (coordinates may be negative); callers clamp dimensions separately.
+    [[nodiscard]] double parse_length(std::string_view sv, double fallback,
+                                      bool horizontal) const {
+        sv = trim(sv);
+        if (!sv.empty() && sv.back() == '%') {
+            const double pct = parse_number_or(sv.substr(0, sv.size() - 1), 0.0);
+            const double viewport = horizontal ? result_.document.width()
+                                               : result_.document.height();
+            return pct / 100.0 * viewport;
+        }
+        return parse_number_or(sv, fallback);
+    }
+
+    // A dimension (width/height/radii): never negative per SVG; clamp stray
+    // negative values to 0 instead of propagating invalid geometry.
+    [[nodiscard]] double parse_dimension(std::string_view sv, double fallback,
+                                         bool horizontal) const {
+        return std::max(0.0, parse_length(sv, fallback, horizontal));
+    }
+
     [[nodiscard]] core::Expected<std::optional<core::SceneObject>> build_scene_object(
         const std::string& tag, const AttrMap& attrs, const core::Style& style) const {
         core::SceneObject obj;
@@ -756,39 +779,41 @@ private:
         }
         if (tag == "rect") {
             core::RectGeometry r;
-            r.x = attrs.contains("x") ? parse_number_or(attrs.at("x"), 0.0) : 0.0;
-            r.y = attrs.contains("y") ? parse_number_or(attrs.at("y"), 0.0) : 0.0;
-            r.width = attrs.contains("width") ? parse_number_or(attrs.at("width"), 0.0) : 0.0;
-            r.height = attrs.contains("height") ? parse_number_or(attrs.at("height"), 0.0) : 0.0;
-            r.rx = attrs.contains("rx") ? parse_number_or(attrs.at("rx"), 0.0) : 0.0;
-            r.ry = attrs.contains("ry") ? parse_number_or(attrs.at("ry"), 0.0) : r.rx;
+            r.x = attrs.contains("x") ? parse_length(attrs.at("x"), 0.0, true) : 0.0;
+            r.y = attrs.contains("y") ? parse_length(attrs.at("y"), 0.0, false) : 0.0;
+            r.width = attrs.contains("width") ? parse_dimension(attrs.at("width"), 0.0, true) : 0.0;
+            r.height =
+                attrs.contains("height") ? parse_dimension(attrs.at("height"), 0.0, false) : 0.0;
+            r.rx = attrs.contains("rx") ? parse_dimension(attrs.at("rx"), 0.0, true) : 0.0;
+            r.ry = attrs.contains("ry") ? parse_dimension(attrs.at("ry"), r.rx, false) : r.rx;
             obj.geometry = r;
             return std::optional<core::SceneObject>{std::move(obj)};
         }
         if (tag == "ellipse") {
             core::EllipseGeometry e;
-            e.cx = attrs.contains("cx") ? parse_number_or(attrs.at("cx"), 0.0) : 0.0;
-            e.cy = attrs.contains("cy") ? parse_number_or(attrs.at("cy"), 0.0) : 0.0;
-            e.rx = attrs.contains("rx") ? parse_number_or(attrs.at("rx"), 0.0) : 0.0;
-            e.ry = attrs.contains("ry") ? parse_number_or(attrs.at("ry"), 0.0) : 0.0;
+            e.cx = attrs.contains("cx") ? parse_length(attrs.at("cx"), 0.0, true) : 0.0;
+            e.cy = attrs.contains("cy") ? parse_length(attrs.at("cy"), 0.0, false) : 0.0;
+            e.rx = attrs.contains("rx") ? parse_dimension(attrs.at("rx"), 0.0, true) : 0.0;
+            e.ry = attrs.contains("ry") ? parse_dimension(attrs.at("ry"), 0.0, false) : 0.0;
             obj.geometry = e;
             return std::optional<core::SceneObject>{std::move(obj)};
         }
         if (tag == "circle") {
             core::EllipseGeometry e;
-            e.cx = attrs.contains("cx") ? parse_number_or(attrs.at("cx"), 0.0) : 0.0;
-            e.cy = attrs.contains("cy") ? parse_number_or(attrs.at("cy"), 0.0) : 0.0;
-            const double r = attrs.contains("r") ? parse_number_or(attrs.at("r"), 0.0) : 0.0;
+            e.cx = attrs.contains("cx") ? parse_length(attrs.at("cx"), 0.0, true) : 0.0;
+            e.cy = attrs.contains("cy") ? parse_length(attrs.at("cy"), 0.0, false) : 0.0;
+            const double r =
+                attrs.contains("r") ? parse_dimension(attrs.at("r"), 0.0, true) : 0.0;
             e.rx = r;
             e.ry = r;
             obj.geometry = e;
             return std::optional<core::SceneObject>{std::move(obj)};
         }
         if (tag == "line") {
-            const double x1 = attrs.contains("x1") ? parse_number_or(attrs.at("x1"), 0.0) : 0.0;
-            const double y1 = attrs.contains("y1") ? parse_number_or(attrs.at("y1"), 0.0) : 0.0;
-            const double x2 = attrs.contains("x2") ? parse_number_or(attrs.at("x2"), 0.0) : 0.0;
-            const double y2 = attrs.contains("y2") ? parse_number_or(attrs.at("y2"), 0.0) : 0.0;
+            const double x1 = attrs.contains("x1") ? parse_length(attrs.at("x1"), 0.0, true) : 0.0;
+            const double y1 = attrs.contains("y1") ? parse_length(attrs.at("y1"), 0.0, false) : 0.0;
+            const double x2 = attrs.contains("x2") ? parse_length(attrs.at("x2"), 0.0, true) : 0.0;
+            const double y2 = attrs.contains("y2") ? parse_length(attrs.at("y2"), 0.0, false) : 0.0;
             core::PathData path;
             path.move_to({x1, y1});
             path.line_to({x2, y2});
