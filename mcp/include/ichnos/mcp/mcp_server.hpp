@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -32,8 +33,16 @@ private:
     core::Document doc_;
     trace::ImageBuffer trace_reference_;  ///< Source raster of the last trace (quality reports).
     core::CommandHistory history_;
+    std::string mcp_root_;  ///< ICHNOS_MCP_ROOT: opt-in filesystem sandbox for file tools.
 
     [[nodiscard]] QJsonObject dispatch_tool(const QString& name, const QJsonObject& args);
+
+    /// Confine a user-supplied path to ICHNOS_MCP_ROOT (when set). Absolute and
+    /// relative paths are both accepted; symlinks are resolved so a link inside
+    /// the root cannot point outside it. With the variable unset the path is
+    /// returned unchanged (the sandbox is opt-in, since MCP is a local tool).
+    [[nodiscard]] core::Expected<std::filesystem::path> sandbox_path(
+        std::string_view user_path) const;
 
     // Tool handlers
     [[nodiscard]] QJsonObject tool_new_document(const QJsonObject& args);

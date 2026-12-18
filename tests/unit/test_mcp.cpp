@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 
@@ -239,6 +240,61 @@ TEST_CASE("MCP group preserves subtrees atomically and edit_object visibility is
     CHECK(find_visible(doc_tree(12), r1) == false);
     (void)call_rpc(srv, R"({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"undo","arguments":{}}})");
     CHECK(find_visible(doc_tree(14), r1) == true);
+}
+
+// Regression: with ICHNOS_MCP_ROOT set, the file tools (validate/export_svg/
+// trace_image) must refuse paths outside the root; inside it they work.
+TEST_CASE("MCP file tools respect the ICHNOS_MCP_ROOT sandbox") {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "ichnos_mcp_sandbox_root";
+    const fs::path outside = fs::temp_directory_path() / "ichnos_mcp_sandbox_outside.svg";
+    fs::remove_all(root);
+    fs::create_directories(root);
+    {
+        std::ofstream out(outside);
+        out << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
+               "<rect width=\"5\" height=\"5\"/></svg>";
+        std::ofstream inside(root / "inside.svg");
+        inside << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">"
+                  "<rect width=\"5\" height=\"5\"/></svg>";
+    }
+
+    const auto call = [](McpServer& srv, int id, const QString& name, const QJsonObject& args_obj) {
+        QJsonObject params;
+        params["name"] = name;
+        params["arguments"] = args_obj;
+        QJsonObject req;
+        req["jsonrpc"] = "2.0";
+        req["id"] = id;
+        req["method"] = "tools/call";
+        req["params"] = params;
+        return parse_tool_json(call_rpc(srv, QString::fromUtf8(
+                                  QJsonDocument(req).toJson(QJsonDocument::Compact))));
+    };
+    const QString outside_q = QString::fromStdString(outside.string());
+    const QString inside_q = QString::fromStdString((root / "inside.svg").string());
+
+    qputenv("ICHNOS_MCP_ROOT", root.string().c_str());
+    QJsonObject payload_outside, payload_export_outside, payload_inside;
+    {
+        McpServer srv;  // reads the env var in the constructor
+        payload_outside = call(srv, 1, "validate", QJsonObject{{"path", outside_q}});
+        payload_export_outside =
+            call(srv, 2, "export_svg", QJsonObject{{"path", outside_q}});
+        payload_inside = call(srv, 3, "validate", QJsonObject{{"path", inside_q}});
+    }
+    qputenv("ICHNOS_MCP_ROOT", "");  // disable for any later test in this process
+
+    CHECK(payload_outside.value("ok").toBool() == false);
+    CHECK(payload_outside.value("error").toString().contains("ICHNOS_MCP_ROOT"));
+    CHECK(payload_export_outside.value("ok").toBool() == false);
+    CHECK(payload_export_outside.value("error").toString().contains("ICHNOS_MCP_ROOT"));
+    // A path inside the root is allowed (the file is a valid SVG).
+    CHECK(payload_inside.value("ok").toBool() == true);
+    CHECK(payload_inside.value("valid").toBool() == true);
+
+    fs::remove_all(root);
+    fs::remove_all(outside);
 }
 
 int main(int argc, char* argv[]) {

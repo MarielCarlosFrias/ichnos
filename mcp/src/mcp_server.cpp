@@ -12,8 +12,11 @@
 #include <QPainterPath>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <system_error>
 #include <unordered_set>
 #include <variant>
 #include <vector>
@@ -239,6 +242,42 @@ namespace {
 
 McpServer::McpServer() {
     doc_.set_dimensions(512.0, 512.0, {0.0, 0.0, 512.0, 512.0});
+    if (const char* root = std::getenv("ICHNOS_MCP_ROOT"); root != nullptr && *root != '\0') {
+        mcp_root_ = root;
+    }
+}
+
+core::Expected<std::filesystem::path> McpServer::sandbox_path(std::string_view user_path) const {
+    const std::filesystem::path requested{std::string(user_path)};
+    if (mcp_root_.empty()) {
+        return requested;  // sandbox is opt-in; no root configured
+    }
+    std::error_code ec;
+    const auto root = std::filesystem::weakly_canonical(std::filesystem::path(mcp_root_), ec);
+    if (ec || !root.is_absolute()) {
+        return core::Unexpected(
+            core::Error{core::ErrorCode::IoError, "Invalid ICHNOS_MCP_ROOT directory"});
+    }
+    // Resolve against the root (relative paths) or canonicalize as-is
+    // (absolute paths); weakly_canonical also resolves symlinks so a link
+    // inside the root cannot escape it.
+    const auto candidate = requested.is_absolute()
+                               ? std::filesystem::weakly_canonical(requested, ec)
+                               : std::filesystem::weakly_canonical(root / requested, ec);
+    if (ec || !candidate.is_absolute()) {
+        return core::Unexpected(
+            core::Error{core::ErrorCode::IoError, "Failed to resolve sandboxed path"});
+    }
+    auto root_it = root.begin();
+    auto cand_it = candidate.begin();
+    for (; root_it != root.end(); ++root_it, ++cand_it) {
+        if (cand_it == candidate.end() || *root_it != *cand_it) {
+            return core::Unexpected(
+                core::Error{core::ErrorCode::SecurityViolation,
+                            "Path is outside ICHNOS_MCP_ROOT"});
+        }
+    }
+    return candidate;
 }
 
 QJsonArray McpServer::tool_schemas() {
@@ -803,7 +842,11 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
     if (path_str.isEmpty()) {
         return make_error_payload("Missing required 'path' to raster image.");
     }
-    auto img_res = render::load_raster_image(std::filesystem::path(path_str.toStdString()));
+    const auto sandboxed = sandbox_path(path_str.toStdString());
+    if (!sandboxed) {
+        return make_error_payload(QString::fromStdString(sandboxed.error().message));
+    }
+    auto img_res = render::load_raster_image(*sandboxed);
     if (!img_res) {
         return make_error_payload(QString::fromStdString(img_res.error().message));
     }
@@ -933,10 +976,16 @@ QJsonObject McpServer::tool_render_preview(const QJsonObject& args) {
 }
 
 QJsonObject McpServer::tool_validate(const QJsonObject& args) {
-    core::Expected<svg::SvgParseResult> parsed =
-        args.contains("path")
-            ? svg::load_svg_file(std::filesystem::path(args.value("path").toString().toStdString()))
-            : svg::parse_svg(args.value("svg").toString().toStdString());
+    const auto parsed = [&]() -> core::Expected<svg::SvgParseResult> {
+        if (args.contains("path")) {
+            const auto sandboxed = sandbox_path(args.value("path").toString().toStdString());
+            if (!sandboxed) {
+                return core::Unexpected(sandboxed.error());
+            }
+            return svg::load_svg_file(*sandboxed);
+        }
+        return svg::parse_svg(args.value("svg").toString().toStdString());
+    }();
     if (!parsed) {
         return make_error_payload(QString::fromStdString(parsed.error().message));
     }
@@ -968,8 +1017,11 @@ QJsonObject McpServer::tool_export_svg(const QJsonObject& args) {
         return make_error_payload(QString::fromStdString(svg_res.error().message));
     }
     if (args.contains("path")) {
-        const auto p = std::filesystem::path(args.value("path").toString().toStdString());
-        if (auto wr = svg::write_file_atomic(p, *svg_res); !wr) {
+        const auto sandboxed = sandbox_path(args.value("path").toString().toStdString());
+        if (!sandboxed) {
+            return make_error_payload(QString::fromStdString(sandboxed.error().message));
+        }
+        if (auto wr = svg::write_file_atomic(*sandboxed, *svg_res); !wr) {
             return make_error_payload(QString::fromStdString(wr.error().message));
         }
         return make_tool_result({{"ok", true},
