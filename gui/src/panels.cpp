@@ -671,8 +671,15 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
         if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
             return;
         }
-        auto cmd = std::make_unique<core::RenameObjectCommand>(selected_id_,
-                                                               name_edit_->text().toStdString());
+        const auto* obj = doc_->find_object(selected_id_);
+        if (obj == nullptr) {
+            return;
+        }
+        const std::string new_name = name_edit_->text().toStdString();
+        if (new_name == obj->name) {
+            return;  // no change: do not push a no-op undo entry
+        }
+        auto cmd = std::make_unique<core::RenameObjectCommand>(selected_id_, new_name);
         if (history_->execute(*doc_, std::move(cmd))) {
             emit document_modified();
         }
@@ -794,8 +801,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 if (const auto* obj = doc_->find_object(selected_id_)) {
                     core::Style st = obj->style;
                     st.fill = core::GradientRef{id.toStdString()};
-                    if (history_->execute(*doc_,
-                                          std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                    if (history_->execute_coalesced(
+                            *doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st),
+                            "grad_angle")) {
                         emit document_modified();
                         refresh();
                     }
@@ -861,8 +869,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 }
                 core::Style st = obj->style;
                 st.stroke_width = val;
-                if (history_->execute(*doc_,
-                                      std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                if (history_->execute_coalesced(
+                        *doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st),
+                        "stroke_width")) {
                     emit document_modified();
                 }
             });
@@ -879,8 +888,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 }
                 core::Style st = obj->style;
                 st.opacity = val;
-                if (history_->execute(*doc_,
-                                      std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                if (history_->execute_coalesced(
+                        *doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st),
+                        "opacity")) {
                     emit document_modified();
                 }
             });
@@ -925,7 +935,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 if (obj == nullptr) return;
                 core::Style st = obj->style;
                 st.fill_opacity = val;
-                if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                if (history_->execute_coalesced(
+                        *doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st),
+                        "fill_opacity")) {
                     emit document_modified();
                 }
             });
@@ -938,7 +950,9 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
                 if (obj == nullptr) return;
                 core::Style st = obj->style;
                 st.stroke_opacity = val;
-                if (history_->execute(*doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st))) {
+                if (history_->execute_coalesced(
+                        *doc_, std::make_unique<core::ModifyStyleCommand>(selected_id_, st),
+                        "stroke_opacity")) {
                     emit document_modified();
                 }
             });
@@ -1026,7 +1040,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
             emit document_modified();
         }
     };
-    auto apply_pos = [this, apply_transform]() {
+    auto apply_pos = [this]() {
         if (updating_ || doc_ == nullptr || history_ == nullptr || !selected_id_.is_valid()) {
             return;
         }
@@ -1040,7 +1054,15 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
         if (std::abs(dx) < 1e-9 && std::abs(dy) < 1e-9) {
             return;
         }
-        apply_transform(core::Transform::translation(dx, dy).multiplied(obj->transform));
+        // The spinbox holds the absolute target, so the composed delta lands on
+        // the same transform regardless of how many ticks it took: coalesce the
+        // whole drag into one undoable step.
+        const core::Transform t = core::Transform::translation(dx, dy).multiplied(obj->transform);
+        if (history_->execute_coalesced(*doc_,
+                                        std::make_unique<core::ModifyTransformCommand>(selected_id_, t),
+                                        "pos")) {
+            emit document_modified();
+        }
     };
     connect(pos_x_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
     connect(pos_y_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_pos);
