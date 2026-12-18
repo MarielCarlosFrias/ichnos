@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace ichnos::geom {
@@ -22,24 +23,37 @@ namespace {
     return (p.x - proj_x) * (p.x - proj_x) + (p.y - proj_y) * (p.y - proj_y);
 }
 
-void rdp_recursive(const std::vector<core::Point>& pts, std::size_t first, std::size_t last,
+// Iterative Ramer-Douglas-Peucker over an explicit stack. The recursive form
+// recursed O(n) deep in the worst case (the farthest point repeatedly landing
+// on a range endpoint), which overflows the call stack on the long paths the
+// parser accepts (up to max_path_segments points). Same result, bounded memory.
+void rdp_iterative(const std::vector<core::Point>& pts, std::size_t first, std::size_t last,
                    double eps_sq, std::vector<bool>& keep) {
     if (last <= first + 1) {
         return;
     }
-    double max_dist_sq = -1.0;
-    std::size_t max_idx = first;
-    for (std::size_t i = first + 1; i < last; ++i) {
-        const double d_sq = perpendicular_distance_sq(pts[i], pts[first], pts[last]);
-        if (d_sq > max_dist_sq) {
-            max_dist_sq = d_sq;
-            max_idx = i;
+    std::vector<std::pair<std::size_t, std::size_t>> stack;
+    stack.push_back({first, last});
+    while (!stack.empty()) {
+        const auto [lo, hi] = stack.back();
+        stack.pop_back();
+        if (hi <= lo + 1) {
+            continue;
         }
-    }
-    if (max_dist_sq > eps_sq) {
-        keep[max_idx] = true;
-        rdp_recursive(pts, first, max_idx, eps_sq, keep);
-        rdp_recursive(pts, max_idx, last, eps_sq, keep);
+        double max_dist_sq = -1.0;
+        std::size_t max_idx = lo;
+        for (std::size_t i = lo + 1; i < hi; ++i) {
+            const double d_sq = perpendicular_distance_sq(pts[i], pts[lo], pts[hi]);
+            if (d_sq > max_dist_sq) {
+                max_dist_sq = d_sq;
+                max_idx = i;
+            }
+        }
+        if (max_dist_sq > eps_sq) {
+            keep[max_idx] = true;
+            stack.push_back({max_idx, hi});
+            stack.push_back({lo, max_idx});
+        }
     }
 }
 
@@ -80,7 +94,7 @@ std::vector<core::Point> simplify_rdp(const std::vector<core::Point>& points, do
         std::vector<bool> keep(points.size(), false);
         keep.front() = true;
         keep.back() = true;
-        rdp_recursive(points, 0, points.size() - 1, eps_sq, keep);
+        rdp_iterative(points, 0, points.size() - 1, eps_sq, keep);
         std::vector<core::Point> result;
         result.reserve(points.size());
         for (std::size_t i = 0; i < points.size(); ++i) {
