@@ -27,6 +27,16 @@ class CommandHistory {
 public:
     [[nodiscard]] Expected<void> execute(Document& doc, std::unique_ptr<ICommand> cmd);
 
+    /// Executes `cmd`, merging it into the immediately preceding command when
+    /// that command carries the same non-empty `key` and sits at the top of the
+    /// stack (no pending redo). Continuous edits (slider drags, spin repeats)
+    /// collapse into a single undoable step instead of one entry per tick: the
+    /// merged-away command is undone first, so undoing the result returns to the
+    /// pre-edit state. A different key (or a non-coalesced command in between)
+    /// never merges, so an unrelated edit is never clobbered.
+    [[nodiscard]] Expected<void> execute_coalesced(Document& doc, std::unique_ptr<ICommand> cmd,
+                                                   std::string key);
+
     [[nodiscard]] bool can_undo() const noexcept {
         return cursor_ > 0;
     }
@@ -51,11 +61,13 @@ public:
 
     void clear() noexcept {
         commands_.clear();
+        keys_.clear();
         cursor_ = 0;
     }
 
 private:
     std::vector<std::unique_ptr<ICommand>> commands_;
+    std::vector<std::string> keys_;  ///< Parallel to commands_; empty = not coalescable.
     std::size_t cursor_{0};
 };
 

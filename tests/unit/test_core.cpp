@@ -139,6 +139,57 @@ TEST_CASE("Document object management and CommandHistory undo/redo") {
     CHECK(children_after.back() == box_id);
 }
 
+TEST_CASE("CommandHistory coalesces same-key edits into one undoable step") {
+    Document doc;
+    CommandHistory history;
+
+    SceneObject rect;
+    rect.name = "box";
+    rect.geometry = RectGeometry{0.0, 0.0, 10.0, 10.0, 0.0, 0.0};
+    rect.style.opacity = 1.0;
+    REQUIRE(history.execute(doc, std::make_unique<AddObjectCommand>(std::move(rect))).has_value());
+    const ObjectId id =
+        std::get<GroupGeometry>(doc.find_object(doc.root_id())->geometry).children[0];
+    const std::size_t size_after_add = history.size();
+
+    // Simulate a slider drag: three opacity edits sharing one key.
+    for (const double op : {0.3, 0.6, 0.9}) {
+        Style st = doc.find_object(id)->style;
+        st.opacity = op;
+        REQUIRE(history.execute_coalesced(doc,
+                                          std::make_unique<ModifyStyleCommand>(id, st),
+                                          "opacity")
+                    .has_value());
+    }
+    // The three edits collapsed into a single command.
+    CHECK(history.size() == size_after_add + 1);
+    CHECK(doc.find_object(id)->style.opacity == 0.9);
+
+    // One undo returns to the pre-drag state (the coalesced command stays
+    // redoable, so size() is unchanged by undo).
+    REQUIRE(history.undo(doc).has_value());
+    CHECK(doc.find_object(id)->style.opacity == 1.0);
+    CHECK(history.can_redo());
+    REQUIRE(history.redo(doc).has_value());
+    CHECK(doc.find_object(id)->style.opacity == 0.9);
+    REQUIRE(history.undo(doc).has_value());  // back to pre-drag for the next section
+
+    // A non-coalesced command in between blocks merging with a later same-key
+    // edit, so an unrelated command is never undone.
+    Style green = doc.find_object(id)->style;
+    green.fill = Color{0, 255, 0, 255};
+    REQUIRE(history.execute(doc, std::make_unique<ModifyStyleCommand>(id, green)).has_value());
+    const std::size_t size_before = history.size();
+    Style st2 = doc.find_object(id)->style;
+    st2.opacity = 0.5;
+    REQUIRE(history.execute_coalesced(doc, std::make_unique<ModifyStyleCommand>(id, st2), "opacity")
+                .has_value());
+    CHECK(history.size() == size_before + 1);  // not merged with the fill command
+    REQUIRE(history.undo(doc).has_value());
+    CHECK(doc.find_object(id)->style.opacity == 1.0);  // the opacity edit undoes on its own
+    CHECK(std::get<Color>(doc.find_object(id)->style.fill) == (Color{0, 255, 0, 255}));
+}
+
 int main() {
     return ichnos::test::run_all();
 }

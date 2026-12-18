@@ -16,8 +16,63 @@ Expected<void> CommandHistory::execute(Document& doc, std::unique_ptr<ICommand> 
     }
     if (cursor_ < commands_.size()) {
         commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(cursor_), commands_.end());
+        keys_.erase(keys_.begin() + static_cast<std::ptrdiff_t>(cursor_), keys_.end());
     }
     commands_.push_back(std::move(cmd));
+    keys_.emplace_back();
+    cursor_ = commands_.size();
+    return {};
+}
+
+Expected<void> CommandHistory::execute_coalesced(Document& doc, std::unique_ptr<ICommand> cmd,
+                                                 std::string key) {
+    if (!cmd) {
+        return Unexpected(Error{ErrorCode::InvalidArgument, "Null command"});
+    }
+    if (key.empty()) {
+        return execute(doc, std::move(cmd));
+    }
+    // Merge only at the top of the stack (no pending redo) when the previous
+    // command was coalesced with the same key. keys_ stays parallel to
+    // commands_, so a non-coalesced command in between (empty key) blocks the
+    // merge and an unrelated edit is never undone.
+    const bool can_merge = cursor_ == commands_.size() && !commands_.empty() &&
+                           keys_.size() == commands_.size() && keys_.back() == key;
+    std::unique_ptr<ICommand> merged_away;
+    std::string merged_away_key;
+    if (can_merge) {
+        merged_away = std::move(commands_.back());
+        merged_away_key = std::move(keys_.back());
+        keys_.pop_back();
+        if (auto und = merged_away->undo(doc); !und) {
+            // Could not roll back: restore the stack and fail cleanly.
+            commands_.push_back(std::move(merged_away));
+            keys_.push_back(std::move(merged_away_key));
+            return und;
+        }
+        commands_.pop_back();
+        cursor_ = commands_.size();
+    } else {
+        if (cursor_ < commands_.size()) {
+            commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(cursor_),
+                            commands_.end());
+            keys_.erase(keys_.begin() + static_cast<std::ptrdiff_t>(cursor_), keys_.end());
+        }
+    }
+    auto res = cmd->execute(doc);
+    if (!res) {
+        if (merged_away) {
+            // The replacement failed: re-apply the merged-away command so the
+            // document and history are exactly as they were before the call.
+            (void)merged_away->execute(doc);
+            commands_.push_back(std::move(merged_away));
+            keys_.push_back(std::move(merged_away_key));
+            cursor_ = commands_.size();
+        }
+        return res;
+    }
+    commands_.push_back(std::move(cmd));
+    keys_.push_back(std::move(key));
     cursor_ = commands_.size();
     return {};
 }
