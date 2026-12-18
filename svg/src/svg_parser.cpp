@@ -83,6 +83,67 @@ namespace {
                 i += 5;
                 continue;
             }
+            // Numeric character reference: &#DEC; or &#xHEX;. Real-world SVGs
+            // encode non-ASCII text this way; leaving it literal corrupts the
+            // glyph. Invalid code points (surrogates, > U+10FFFF, no digits,
+            // missing ';') fall through and are emitted verbatim.
+            if (rest.size() > 3 && rest[1] == '#') {
+                std::size_t j = 2;
+                unsigned base = 10;
+                if (rest.size() > 4 && (rest[2] == 'x' || rest[2] == 'X')) {
+                    base = 16;
+                    j = 3;
+                }
+                std::size_t k = j;
+                unsigned long long code = 0;
+                bool any_digit = false;
+                bool valid = true;
+                while (k < rest.size() && rest[k] != ';') {
+                    const char c = rest[k];
+                    unsigned digit = 0;
+                    if (c >= '0' && c <= '9') {
+                        digit = static_cast<unsigned>(c - '0');
+                    } else if (base == 16 && c >= 'a' && c <= 'f') {
+                        digit = static_cast<unsigned>(c - 'a' + 10);
+                    } else if (base == 16 && (c == 'x' || c == 'X')) {
+                        valid = false;  // second 'x' — malformed
+                        break;
+                    } else if (base == 16 && c >= 'A' && c <= 'F') {
+                        digit = static_cast<unsigned>(c - 'A' + 10);
+                    } else {
+                        valid = false;
+                        break;
+                    }
+                    code = code * base + digit;
+                    if (code > 0x10FFFFULL) {
+                        valid = false;
+                        break;
+                    }
+                    ++k;
+                    any_digit = true;
+                }
+                if (valid && any_digit && k < rest.size() && rest[k] == ';' && code > 0 &&
+                    !(code >= 0xD800ULL && code <= 0xDFFFULL)) {
+                    unsigned long long cp = code;
+                    if (cp < 0x80ULL) {
+                        out.push_back(static_cast<char>(cp));
+                    } else if (cp < 0x800ULL) {
+                        out.push_back(static_cast<char>(0xC0ULL | (cp >> 6)));
+                        out.push_back(static_cast<char>(0x80ULL | (cp & 0x3FULL)));
+                    } else if (cp < 0x10000ULL) {
+                        out.push_back(static_cast<char>(0xE0ULL | (cp >> 12)));
+                        out.push_back(static_cast<char>(0x80ULL | ((cp >> 6) & 0x3FULL)));
+                        out.push_back(static_cast<char>(0x80ULL | (cp & 0x3FULL)));
+                    } else {
+                        out.push_back(static_cast<char>(0xF0ULL | (cp >> 18)));
+                        out.push_back(static_cast<char>(0x80ULL | ((cp >> 12) & 0x3FULL)));
+                        out.push_back(static_cast<char>(0x80ULL | ((cp >> 6) & 0x3FULL)));
+                        out.push_back(static_cast<char>(0x80ULL | (cp & 0x3FULL)));
+                    }
+                    i += k;  // land on ';'; the loop increment steps past it
+                    continue;
+                }
+            }
         }
         out.push_back(text[i]);
     }
@@ -609,6 +670,38 @@ private:
             if (attrs.contains("stop-opacity")) {
                 stop.opacity = std::clamp(parse_number_or(attrs.at("stop-opacity"), 1.0), 0.0, 1.0);
             }
+            // A stop can also carry its colour in the CSS `style` attribute
+            // (style="stop-color:#fff;stop-opacity:.5"); presentation attributes
+            // win, so only fill in what the attributes did not set.
+            if (const auto sit = attrs.find("style"); sit != attrs.end()) {
+                std::string_view css = sit->second;
+                bool have_color = attrs.contains("stop-color");
+                bool have_opacity = attrs.contains("stop-opacity");
+                while (!css.empty()) {
+                    const std::size_t semi = css.find(';');
+                    const std::string_view decl =
+                        (semi == std::string_view::npos) ? css : css.substr(0, semi);
+                    const std::size_t colon = decl.find(':');
+                    if (colon != std::string_view::npos) {
+                        const auto key = trim(decl.substr(0, colon));
+                        const auto val = trim(decl.substr(colon + 1));
+                        if (!have_color && iequals(key, "stop-color")) {
+                            if (auto c = core::Color::parse(val)) {
+                                stop.color = *c;
+                                have_color = true;
+                            }
+                        } else if (!have_opacity && iequals(key, "stop-opacity")) {
+                            stop.opacity =
+                                std::clamp(parse_number_or(val, 1.0), 0.0, 1.0);
+                            have_opacity = true;
+                        }
+                    }
+                    if (semi == std::string_view::npos) {
+                        break;
+                    }
+                    css.remove_prefix(semi + 1);
+                }
+            }
             const auto& gid = stack_.back().active_gradient_id;
             if (stack_.back().active_gradient_is_radial) {
                 radial_grads_[gid].stops.push_back(stop);
@@ -697,8 +790,17 @@ private:
             return std::optional<core::SceneObject>{std::move(obj)};
         }
         if (tag == "polyline" || tag == "polygon") {
-            const auto pts = attrs.contains("points") ? parse_number_list(attrs.at("points"))
-                                                      : std::vector<double>{};
+            auto pts = attrs.contains("points") ? parse_number_list(attrs.at("points"))
+                                                : std::vector<double>{};
+            // Bound the point count like path segments: a huge points list
+            // otherwise allocates without limit (the file-size cap still applies,
+            // but a few MB can hold millions of coordinates).
+            const std::size_t max_points = limits_.max_path_segments;
+            if (pts.size() / 2 > max_points) {
+                pts.resize(max_points * 2);
+                result_.warnings.push_back(
+                    "Truncated <polygon>/<polyline> points at the segment limit");
+            }
             core::PathData path;
             for (std::size_t i = 0; i + 1 < pts.size(); i += 2) {
                 if (i == 0) {
@@ -717,7 +819,12 @@ private:
             const std::string d = attrs.contains("d") ? attrs.at("d") : "";
             auto path_res = core::PathData::from_svg_d(d, limits_.max_path_segments);
             if (!path_res) {
-                return core::Unexpected(path_res.error());
+                // Per SVG spec an invalid 'd' makes the element inert: skip it
+                // and keep parsing. Aborting the whole document here meant one
+                // malformed path discarded every other shape.
+                result_.warnings.push_back(
+                    "Skipped malformed <path> element: " + path_res.error().message);
+                return std::optional<core::SceneObject>{std::nullopt};
             }
             obj.geometry = std::move(*path_res);
             return std::optional<core::SceneObject>{std::move(obj)};

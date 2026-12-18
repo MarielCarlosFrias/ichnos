@@ -124,3 +124,44 @@ TEST_CASE("Path traversal guard and atomic file I/O + autosave") {
 
     std::filesystem::remove_all(base);
 }
+
+// Regression: a malformed <path> 'd' must be skipped (per SVG spec the element
+// is inert), not abort the whole document; numeric character references must be
+// decoded.
+TEST_CASE("SVG parser skips malformed paths and decodes numeric entities") {
+    const std::string svg = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+  <rect id="r" x="0" y="0" width="10" height="10" fill="#ff0000"/>
+  <path id="bad" d="M 0 0 L Q 10 10" fill="#00ff00"/>
+  <circle id="c" cx="50" cy="50" r="10" fill="#0000ff"/>
+</svg>)svg";
+    auto parsed = parse_svg(svg);
+    REQUIRE(parsed.has_value());  // old behaviour: the bad path aborted the doc
+    // root + rect + circle survive; the malformed path is skipped.
+    CHECK(parsed->document.object_count() == 3);
+    bool saw_path_warning = false;
+    for (const auto& w : parsed->warnings) {
+        if (w.find("malformed") != std::string::npos) {
+            saw_path_warning = true;
+        }
+    }
+    CHECK(saw_path_warning);
+
+    // Numeric character references decode in attribute values: fill="&#35;00ff00"
+    // is "#00ff00" (green). Before the fix the entity stayed literal and the
+    // colour failed to parse.
+    const std::string ent_svg = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect id="rr" x="0" y="0" width="5" height="5" fill="&#35;00ff00"/></svg>)svg";
+    auto parsed2 = parse_svg(ent_svg);
+    REQUIRE(parsed2.has_value());
+    const auto* root2 = parsed2->document.find_object(parsed2->document.root_id());
+    REQUIRE(root2 != nullptr);
+    const auto* grp = std::get_if<GroupGeometry>(&root2->geometry);
+    REQUIRE(grp != nullptr);
+    REQUIRE(!grp->children.empty());
+    const auto* rect = parsed2->document.find_object(grp->children.front());
+    REQUIRE(rect != nullptr);
+    const auto* fill = std::get_if<Color>(&rect->style.fill);
+    REQUIRE(fill != nullptr);
+    CHECK(fill->r == 0);
+    CHECK(fill->g == 255);
+    CHECK(fill->b == 0);
+}
