@@ -165,3 +165,28 @@ TEST_CASE("SVG parser skips malformed paths and decodes numeric entities") {
     CHECK(fill->g == 255);
     CHECK(fill->b == 0);
 }
+
+// Regression: `opacity` is not an inherited SVG property. A group's opacity
+// used to leak into every child, and the renderer then applied it twice (a 0.5
+// group rendered its children at 0.25). The child must keep its own opacity.
+TEST_CASE("SVG group opacity is not inherited by children") {
+    const std::string svg = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+  <g id="g" opacity="0.5"><rect id="r" x="0" y="0" width="10" height="10" fill="#ff0000"/></g>
+</svg>)svg";
+    auto parsed = parse_svg(svg);
+    REQUIRE(parsed.has_value());
+    const auto* root = parsed->document.find_object(parsed->document.root_id());
+    REQUIRE(root != nullptr);
+    const auto* root_grp = std::get_if<GroupGeometry>(&root->geometry);
+    REQUIRE(root_grp != nullptr);
+    REQUIRE(root_grp->children.size() == 1);
+    const auto* g = parsed->document.find_object(root_grp->children.front());
+    REQUIRE(g != nullptr);
+    CHECK(g->style.opacity == 0.5);  // the group keeps its own opacity
+    const auto* g_grp = std::get_if<GroupGeometry>(&g->geometry);
+    REQUIRE(g_grp != nullptr);
+    REQUIRE(g_grp->children.size() == 1);
+    const auto* r = parsed->document.find_object(g_grp->children.front());
+    REQUIRE(r != nullptr);
+    CHECK(r->style.opacity == 1.0);  // the child does NOT inherit it
+}

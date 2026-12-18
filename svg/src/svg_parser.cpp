@@ -324,6 +324,12 @@ void apply_style_property(std::string_view key, std::string_view val, core::Styl
 
 core::Style parse_style(const AttrMap& attrs, const core::Style& inherited) {
     core::Style style = inherited;
+    // `opacity` is NOT an inherited SVG property (unlike fill/stroke and their
+    // opacities): it applies to the element as a whole and is composited as one
+    // group. Inheriting it made the renderer apply a group's opacity once on the
+    // group and again on every child (a 0.5 group rendered children at 0.25).
+    // Reset it so only an element's own opacity attribute takes effect.
+    style.opacity = 1.0;
     for (const auto& [k, v] : attrs) {
         if (k != "style") {
             apply_style_property(k, v, style);
