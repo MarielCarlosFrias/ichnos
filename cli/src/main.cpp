@@ -1,12 +1,14 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "ichnos/core/document.hpp"
@@ -97,6 +99,17 @@ template <typename T>
 [[nodiscard]] bool parse_num(std::string_view sv, T& out) {
     const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
     return ec == std::errc{} && ptr == sv.data() + sv.size();
+}
+
+// Emit a double as a JSON number. nan/inf are not valid JSON literals, so they
+// become null (a degenerate quality metric is "no measurement", not a number).
+[[nodiscard]] std::string json_num(double v) {
+    if (!std::isfinite(v)) {
+        return "null";
+    }
+    std::ostringstream oss;
+    oss << v;
+    return oss.str();
 }
 
 // Explicit overrides collected while parsing; composed after parsing so that
@@ -368,9 +381,26 @@ struct CliTraceConfig {
     return true;
 }
 
+// True when two paths denote the same existing file (symlink/relative aware).
+[[nodiscard]] bool refers_to_same_file(const std::filesystem::path& a,
+                                       const std::filesystem::path& b) {
+    std::error_code ec;
+    const auto ca = std::filesystem::weakly_canonical(a, ec);
+    const auto cb = std::filesystem::weakly_canonical(b, ec);
+    if (ec) {
+        return !a.empty() && std::filesystem::absolute(a) == std::filesystem::absolute(b);
+    }
+    return ca == cb;
+}
+
 int run_trace(const CliTraceConfig& cfg) {
     if (cfg.input.empty() || cfg.output.empty()) {
         std::cerr << "Error: trace requires <input_image> and -o <output.svg>\n";
+        return 1;
+    }
+    if (refers_to_same_file(cfg.input, cfg.output)) {
+        std::cerr << "Error: the output path must differ from the input image "
+                     "(it would be overwritten).\n";
         return 1;
     }
 
@@ -468,10 +498,10 @@ int run_trace(const CliTraceConfig& cfg) {
                   << ",\"svg_bytes\":" << svg_res->size()
                   << ",\"elapsed_ms\":" << trace_res->stats.elapsed_ms;
         if (have_quality) {
-            std::cout << ",\"iou\":" << quality.iou
-                      << ",\"ssim\":" << quality.ssim
-                      << ",\"hausdorff_max_px\":" << quality.max_error_px
-                      << ",\"hausdorff_mean_px\":" << quality.mean_error_px;
+            std::cout << ",\"iou\":" << json_num(quality.iou)
+                      << ",\"ssim\":" << json_num(quality.ssim)
+                      << ",\"hausdorff_max_px\":" << json_num(quality.max_error_px)
+                      << ",\"hausdorff_mean_px\":" << json_num(quality.mean_error_px);
             if (!quality.stage_ms.empty()) {
                 std::cout << ",\"stage_ms\":{";
                 bool first_stage = true;
@@ -480,7 +510,7 @@ int run_trace(const CliTraceConfig& cfg) {
                         std::cout << ",";
                     }
                     first_stage = false;
-                    std::cout << "\"" << name << "\":" << ms;
+                    std::cout << "\"" << json_escape(name) << "\":" << json_num(ms);
                 }
                 std::cout << "}";
             }
@@ -544,10 +574,18 @@ int run_batch(const CliTraceConfig& cfg) {
 
     std::size_t ok_count = 0;
     std::size_t fail_count = 0;
+    std::vector<std::string> failed_files;
+    std::unordered_set<std::string> used_names;
     for (const auto& file : files) {
         CliTraceConfig item = cfg;
         item.input = file;
-        item.output = cfg.output / (file.stem().string() + ".svg");
+        // Unique output name: two inputs sharing a stem (logo.png / logo.jpg)
+        // would otherwise silently overwrite each other's SVG.
+        std::string unique = file.stem().string() + ".svg";
+        for (int suffix = 2; !used_names.insert(unique).second;
+             unique = file.stem().string() + "_" + std::to_string(suffix++) + ".svg") {
+        }
+        item.output = cfg.output / unique;
         if (cfg.auto_analyze) {
             auto img_res = ichnos::render::load_raster_image(file);
             if (img_res) {
@@ -559,13 +597,24 @@ int run_batch(const CliTraceConfig& cfg) {
             ++ok_count;
         } else {
             ++fail_count;
+            failed_files.push_back(file.filename().string());
         }
     }
 
     if (cfg.json) {
         std::cout << "{\"batch_complete\":true,\"succeeded\":" << ok_count
-                  << ",\"failed\":" << fail_count << "}\n";
+                  << ",\"failed\":" << fail_count << ",\"failed_files\":[";
+        for (std::size_t i = 0; i < failed_files.size(); ++i) {
+            if (i > 0) {
+                std::cout << ",";
+            }
+            std::cout << "\"" << json_escape(failed_files[i]) << "\"";
+        }
+        std::cout << "]}\n";
     } else {
+        for (const auto& name : failed_files) {
+            std::cerr << "Failed: " << name << '\n';
+        }
         std::cout << "Batch complete: " << ok_count << " succeeded, " << fail_count << " failed.\n";
     }
     return fail_count == 0 ? 0 : 1;
@@ -587,8 +636,8 @@ int run_validate(const CliTraceConfig& cfg) {
         return 1;
     }
     if (cfg.json) {
-        std::cout << "{\"valid\":true,\"width\":" << res->document.width()
-                  << ",\"height\":" << res->document.height()
+        std::cout << "{\"valid\":true,\"width\":" << json_num(res->document.width())
+                  << ",\"height\":" << json_num(res->document.height())
                   << ",\"objects\":" << res->document.object_count()
                   << ",\"nodes\":" << res->document.total_path_nodes()
                   << ",\"warnings\":" << res->warnings.size() << "}\n";
@@ -604,6 +653,11 @@ int run_validate(const CliTraceConfig& cfg) {
 int run_render(const CliTraceConfig& cfg) {
     if (cfg.input.empty() || cfg.output.empty()) {
         std::cerr << "Error: render requires <input.svg> and -o <output.png>\n";
+        return 1;
+    }
+    if (refers_to_same_file(cfg.input, cfg.output)) {
+        std::cerr << "Error: the output path must differ from the input SVG "
+                     "(it would be overwritten).\n";
         return 1;
     }
     auto svg_res = ichnos::svg::load_svg_file(cfg.input);

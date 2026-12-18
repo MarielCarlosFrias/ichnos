@@ -173,6 +173,49 @@ TEST_CASE("CLI trace, batch, validate, and render commands") {
 
     std::filesystem::remove_all(tmp_dir);
 }
+
+// Regression: batch outputs must not collide when two inputs share a stem
+// (logo.png / logo.jpeg), and trace/render must refuse to overwrite the input.
+TEST_CASE("CLI batch avoids stem collisions and rejects input overwrite") {
+    const std::filesystem::path tmp_dir =
+        std::filesystem::temp_directory_path() / "ichnos_cli_collide";
+    std::filesystem::remove_all(tmp_dir);
+    const std::filesystem::path in_dir = tmp_dir / "in";
+    const std::filesystem::path out_dir = tmp_dir / "out";
+    std::filesystem::create_directories(in_dir);
+    std::filesystem::create_directories(out_dir);
+
+    auto img_res = ImageBuffer::create(24, 24, Color::white());
+    REQUIRE(img_res.has_value());
+    for (std::uint32_t y = 4; y < 20; ++y) {
+        for (std::uint32_t x = 4; x < 20; ++x) {
+            img_res->set_pixel(x, y, Color::black());
+        }
+    }
+    const std::filesystem::path png = in_dir / "logo.png";
+    REQUIRE(save_png(*img_res, png).has_value());
+    // Same stem, different extension: QImageReader decodes by content, so the
+    // copied bytes still trace. Both must produce distinct SVG outputs.
+    std::filesystem::copy_file(png, in_dir / "logo.jpeg",
+                               std::filesystem::copy_options::overwrite_existing);
+
+    const std::string cli = ICHNOS_CLI_BIN;
+    const std::string cmd_batch = "\"" + cli + "\" batch \"" + in_dir.string() + "\" -o \"" +
+                                  out_dir.string() + "\" --mode mono > /dev/null 2>&1";
+    CHECK(std::system(cmd_batch.c_str()) == 0);
+    // Two distinct outputs: the second gets a "_2" suffix instead of clobbering.
+    CHECK(std::filesystem::exists(out_dir / "logo.svg"));
+    bool second_exists = std::filesystem::exists(out_dir / "logo_2.svg") ||
+                         std::filesystem::exists(out_dir / "logo_3.svg");
+    CHECK(second_exists);
+
+    // trace -o pointing at the input image must be rejected (non-zero exit).
+    const std::string cmd_overwrite = "\"" + cli + "\" trace \"" + png.string() + "\" -o \"" +
+                                      png.string() + "\" --mode mono > /dev/null 2>&1";
+    CHECK(std::system(cmd_overwrite.c_str()) != 0);
+
+    std::filesystem::remove_all(tmp_dir);
+}
 TEST_CASE("CLI flags are order independent and version comes from CMake") {
     const std::filesystem::path tmp_dir = std::filesystem::temp_directory_path() / "ichnos_cli_order";
     std::filesystem::remove_all(tmp_dir);
