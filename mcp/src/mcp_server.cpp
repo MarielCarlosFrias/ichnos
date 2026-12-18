@@ -820,11 +820,19 @@ QJsonObject McpServer::tool_trace_image(const QJsonObject& args) {
         analysis_json["effective_colors"] = static_cast<qint64>(analysis.effective_colors);
         analysis_json["detail"] = QString::fromStdString(analysis.detail);
     }
-    const QString mode = args.value("mode").toString("color");
-    if (mode == "mono") opts.mode = trace::TraceMode::Monochrome;
-    else if (mode == "sprite") opts.mode = trace::TraceMode::PixelArt;
-    else if (mode == "centerline") opts.mode = trace::TraceMode::Centerline;
-    else opts.mode = trace::TraceMode::Color;
+    // Only an explicit 'mode' overrides the auto-suggested pipeline. Reading it
+    // with a "color" default used to clobber the mode chosen by auto:true, so
+    // the analysis suggestion never took effect unless the client also passed
+    // mode. With no mode and no auto, keep the historical Color default.
+    if (args.contains("mode")) {
+        const QString mode = args.value("mode").toString("color");
+        if (mode == "mono") opts.mode = trace::TraceMode::Monochrome;
+        else if (mode == "sprite") opts.mode = trace::TraceMode::PixelArt;
+        else if (mode == "centerline") opts.mode = trace::TraceMode::Centerline;
+        else opts.mode = trace::TraceMode::Color;
+    } else if (!args.value("auto").toBool()) {
+        opts.mode = trace::TraceMode::Color;
+    }
 
     if (args.contains("colors")) {
         opts.auto_colors = false;
