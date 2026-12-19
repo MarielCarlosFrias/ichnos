@@ -5,7 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-19
+
+### Added
+- **Free offline catalog & training:** in-app `Catalog & Training...` dialog (Welcome button, `Help → Catalog & Training...`, `F1`) with self-rendered SVG/PNG previews and one-click **Open in Editor** / **Trace Image**; ships 5 free templates, 6 training files (including a PNG trace exercise and reference result) and bilingual pt-BR/en guides covering how to build a figure and every tool, menu, panel and button. Assets are CC0-1.0 and are bundled in builds, `cmake --install`, the Linux AppImage/`.deb`, Windows zip/installer and macOS `.app`.
+
+### Fixed
+- **Windows build:** define `NOMINMAX` before `<windows.h>` in the AI runtime loader so `std::min`/`std::max` compile under MSVC, explicitly enable the `RC` language for the GUI icon/version resource, and drop an unused Windows-path variable in file I/O.
+- **Linux release build:** install `libgl1-mesa-dev` on the Ubuntu 22.04 release runner so Qt 6 Gui/OpenGL configures, and upload AppImage/Windows build logs as workflow artifacts on failure.
+- **CI runners:** replace the retired `macos-13`/`macos-14` runner labels with `macos-15-intel` and `macos-15`.
 
 ## [1.3.0] - 2026-12-19
 

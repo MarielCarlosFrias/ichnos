@@ -187,8 +187,8 @@ files and guides):
 
 To cut a release, push a version tag:
 ```bash
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.4.0
+git push origin v1.4.0
 ```
 
 ### Packaging locally

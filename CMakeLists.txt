@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(ichnos
-    VERSION 1.3.0
+    VERSION 1.4.0
     DESCRIPTION "Offline desktop SVG editor, vectorizer, CLI, and MCP server"
     LANGUAGES CXX
 )
