@@ -1,3 +1,4 @@
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -855,4 +856,39 @@ TEST_CASE("Theme names round-trip and unknown names fall back to dark") {
     CHECK(dark != paper);
     CHECK(dark != light);
     CHECK(midnight != nord);
+}
+
+// Regression: panel chrome must follow DesignTokens (no literal grey/amber), and
+// switching theme must restyle already-constructed panels in place.
+TEST_CASE("Panel chrome follows theme tokens on every theme switch") {
+    const std::array<ThemeMode, 5> modes{ThemeMode::Dark, ThemeMode::Midnight, ThemeMode::Nord,
+                                         ThemeMode::Paper, ThemeMode::Light};
+    for (const ThemeMode mode : modes) {
+        const DesignTokens t = DesignTokens::for_theme(mode);
+        REQUIRE(t.warning.isValid());
+        REQUIRE(contrast_ink(t.accent_primary).isValid());
+        CHECK(contrast_ink(t.bg_window) != t.bg_window);
+    }
+
+    LayersPanel layers;
+    PropertiesPanel props;
+    TracePanel trace;
+    for (auto it = modes.rbegin(); it != modes.rend(); ++it) {
+        const DesignTokens t = DesignTokens::for_theme(*it);
+        layers.set_tokens(t);
+        props.set_tokens(t);
+        trace.set_tokens(t);
+
+        const auto uses_muted = [&t](QWidget& w) {
+            for (const QLabel* label : w.findChildren<QLabel*>()) {
+                if (label->styleSheet().contains(t.text_muted.name())) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        CHECK(uses_muted(layers));
+        CHECK(uses_muted(props));
+        CHECK(uses_muted(trace));
+    }
 }

@@ -16,17 +16,17 @@ namespace {
            0.0722 * channel(c.blue());
 }
 
-// Text colour that stays readable on top of `accent`: pick white or near-black,
-// whichever yields the higher WCAG contrast ratio. A fixed dark ink failed AA
-// on the Paper theme's mid-brown accent (~3.8:1).
-[[nodiscard]] QColor on_accent_colour(const QColor& accent) noexcept {
-    const double lum = srgb_luminance(accent);
+}  // namespace
+
+// Text colour that stays readable on top of an arbitrary background: pick white
+// or near-black, whichever yields the higher WCAG contrast ratio. A fixed dark
+// ink failed AA on the Paper theme's mid-brown accent (~3.8:1).
+QColor contrast_ink(const QColor& background) noexcept {
+    const double lum = srgb_luminance(background);
     const double contrast_white = 1.05 / (lum + 0.05);
     const double contrast_black = (lum + 0.05) / 0.05;  // black luminance = 0
     return contrast_white >= contrast_black ? QColor("#FFFFFF") : QColor("#0B1117");
 }
-
-}  // namespace
 
 DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
     DesignTokens t;
@@ -45,6 +45,7 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.accent_subtle = QColor(56, 189, 248, 38);
         t.danger = QColor("#F87171");
         t.success = QColor("#34D399");
+        t.warning = QColor("#FBBF24");
     } else if (mode == ThemeMode::Midnight) {
         // OLED black: no backlight glow, high contrast, same cyan accent.
         t.bg_window = QColor("#050507");
@@ -61,6 +62,7 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.accent_subtle = QColor(56, 189, 248, 44);
         t.danger = QColor("#FB7185");
         t.success = QColor("#34D399");
+        t.warning = QColor("#FBBF24");
     } else if (mode == ThemeMode::Nord) {
         // Nord (arctic, polar night) palette: https://www.nordtheme.com/
         t.bg_window = QColor("#2E3440");
@@ -77,6 +79,7 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.accent_subtle = QColor(136, 192, 208, 40);
         t.danger = QColor("#BF616A");
         t.success = QColor("#A3BE8C");
+        t.warning = QColor("#EBCB8B");
     } else if (mode == ThemeMode::Paper) {
         // Warm sepia "paper" light theme for long, paper-like editing sessions.
         t.bg_window = QColor("#F5EFE6");
@@ -93,6 +96,7 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.accent_subtle = QColor(180, 83, 9, 28);
         t.danger = QColor("#B91C1C");
         t.success = QColor("#15803D");
+        t.warning = QColor("#B45309");
     } else {
         t.bg_window = QColor("#F4F5F7");
         t.bg_surface = QColor("#FFFFFF");
@@ -108,6 +112,7 @@ DesignTokens DesignTokens::for_theme(ThemeMode mode) noexcept {
         t.accent_subtle = QColor(2, 132, 199, 28);
         t.danger = QColor("#DC2626");
         t.success = QColor("#059669");
+        t.warning = QColor("#B45309");
     }
     return t;
 }
@@ -220,7 +225,7 @@ QString build_stylesheet(const DesignTokens& t) {
         .arg(t.radius_md)
         .arg(t.bg_elevated.name(), t.accent_primary.name(), t.text_secondary.name())
         .replace(QStringLiteral("@@ON_ACCENT@@"),
-                 on_accent_colour(t.accent_primary).name());
+                 contrast_ink(t.accent_primary).name());
 }
 
 }  // namespace ichnos::gui

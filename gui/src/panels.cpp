@@ -46,29 +46,34 @@ namespace {
 // 24 px layer thumbnail: the object's own fill/stroke rendered tiny, so a
 // color layer reads as its color swatch and shapes as their silhouette.
 // Form label with a small leading glyph, so each row scans by icon + word.
-[[nodiscard]] QWidget* make_field_label(ToolIcon icon, const QString& text, QWidget* parent) {
+[[nodiscard]] QWidget* make_field_label(ToolIcon icon, const QString& text, QWidget* parent,
+                                        const DesignTokens& tokens) {
     auto* w = new QWidget(parent);
     auto* lay = new QHBoxLayout(w);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(5);
     auto* ic = new QLabel(w);
-    ic->setPixmap(make_tool_icon(icon, QColor("#9CA3AF"), 16).pixmap(16, 16));
+    // Remember the glyph so a theme switch can recolour it without rebuilding.
+    ic->setProperty("fieldIcon", static_cast<int>(icon));
+    ic->setPixmap(make_tool_icon(icon, tokens.text_muted, 16).pixmap(16, 16));
     lay->addWidget(ic);
     lay->addWidget(new QLabel(text, w));
     lay->addStretch();
     return w;
 }
 
-void paint_swatch(QPushButton* btn, const QString& background_css, const QColor& bg_for_text) {
-    const double lum =
-        (0.2126 * bg_for_text.red() + 0.7152 * bg_for_text.green() + 0.0722 * bg_for_text.blue()) / 255.0;
-    const QString fg = lum > 0.6 ? QStringLiteral("#111827") : QStringLiteral("#F9FAFB");
+void paint_swatch(QPushButton* btn, const QString& background_css, const QColor& bg_for_text,
+                  const DesignTokens& tokens) {
+    // A transparent swatch shows the panel behind it, so its label must use the
+    // theme text colour; a painted swatch gets white/near-black, whichever reads.
+    const bool transparent = background_css == QStringLiteral("transparent");
+    const QColor fg = transparent ? tokens.text_primary : contrast_ink(bg_for_text);
     btn->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border-radius: 6px; "
                                       "padding: 4px 8px; }")
-                           .arg(background_css, fg));
+                           .arg(background_css, fg.name()));
 }
 
-[[nodiscard]] QIcon layer_thumbnail(const core::SceneObject& obj) {
+[[nodiscard]] QIcon layer_thumbnail(const core::SceneObject& obj, const DesignTokens& tokens) {
     QPixmap pm(48, 48);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
@@ -84,10 +89,10 @@ void paint_swatch(QPushButton* btn, const QString& background_css, const QColor&
                                       const auto& c = std::get<core::Color>(obj.style.stroke);
                                       return QColor(c.r, c.g, c.b, c.a);
                                   }()
-                                : QColor("#9CA3AF");
-    const QPen pen(stroke_c.alpha() > 0 ? stroke_c : QColor("#9CA3AF"), 2.0);
+                                : tokens.text_muted;
+    const QPen pen(stroke_c.alpha() > 0 ? stroke_c : tokens.text_muted, 2.0);
     p.setPen(pen);
-    p.setBrush(QColor(128, 128, 128, 55));
+    p.setBrush(tokens.bg_elevated);
     p.drawRoundedRect(QRectF(3.0, 3.0, 42.0, 42.0), 5.0, 5.0);
     if (fill_c.alpha() > 0) {
         p.setBrush(fill_c);
@@ -141,33 +146,36 @@ void paint_swatch(QPushButton* btn, const QString& background_css, const QColor&
     return QIcon(pm);
 }
 
-[[nodiscard]] QIcon eye_icon(bool visible) {
+[[nodiscard]] QIcon eye_icon(bool visible, const DesignTokens& tokens) {
     QPixmap pm(48, 48);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const QColor c = visible ? QColor("#6B7280") : QColor("#4B5563");
+    // Visible eyes read as active chrome; hidden ones dim and take a red slash.
+    const QColor c = visible ? tokens.text_secondary : tokens.text_muted;
     p.setPen(QPen(c, 5.0));
     p.drawEllipse(QPointF(24.0, 24.0), 19.0, 13.0);
     p.setBrush(c);
     p.drawEllipse(QPointF(24.0, 24.0), 7.0, 7.0);
     if (!visible) {
-        p.setPen(QPen(QColor("#EF4444"), 5.0));
+        p.setPen(QPen(tokens.danger, 5.0));
         p.drawLine(QPointF(8.0, 40.0), QPointF(40.0, 8.0));
     }
     p.end();
     return QIcon(pm);
 }
 
-[[nodiscard]] QIcon lock_icon(bool locked) {
+[[nodiscard]] QIcon lock_icon(bool locked, const DesignTokens& tokens) {
     QPixmap pm(48, 48);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const QColor c = locked ? QColor("#F59E0B") : QColor("#6B7280");
+    const QColor c = locked ? tokens.warning : tokens.text_muted;
     p.setPen(QPen(c, 6.0));
     p.drawArc(QRectF(13.0, 5.0, 22.0, 22.0), 0 * 16, 180 * 16);
-    p.setBrush(locked ? c : QColor(107, 114, 128, 150));
+    QColor unlocked_fill = tokens.text_muted;
+    unlocked_fill.setAlpha(150);
+    p.setBrush(locked ? c : unlocked_fill);
     p.drawRoundedRect(QRectF(9.0, 19.0, 30.0, 22.0), 4.0, 4.0);
     p.end();
     return QIcon(pm);
@@ -178,13 +186,13 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(6);
 
-    auto* desc = new QLabel(tr("Every object in the document, topmost first (drawn last = on top). "
-                               "Click to select, double-click a name to rename, eye toggles "
-                               "visibility, lock prevents canvas selection, right-click for more."),
-                            this);
-    desc->setWordWrap(true);
-    desc->setStyleSheet("color:#6B7280;font-size:11px;");
-    layout->addWidget(desc);
+    desc_label_ = new QLabel(tr("Every object in the document, topmost first (drawn last = on top). "
+                                "Click to select, double-click a name to rename, eye toggles "
+                                "visibility, lock prevents canvas selection, right-click for more."),
+                             this);
+    desc_label_->setWordWrap(true);
+    desc_label_->setStyleSheet(muted_label_qss(tokens_));
+    layout->addWidget(desc_label_);
 
     tree_ = new QTreeWidget(this);
     tree_->setHeaderHidden(true);
@@ -198,10 +206,11 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
                         "eye toggles visibility, lock prevents canvas selection."));
     layout->addWidget(tree_);
 
-    auto* hint = new QLabel(tr("Double-click a name to rename · right-click a row for more actions."), this);
-    hint->setWordWrap(true);
-    hint->setStyleSheet("color:#6B7280;font-size:11px;");
-    layout->addWidget(hint);
+    hint_label_ = new QLabel(
+        tr("Double-click a name to rename · right-click a row for more actions."), this);
+    hint_label_->setWordWrap(true);
+    hint_label_->setStyleSheet(muted_label_qss(tokens_));
+    layout->addWidget(hint_label_);
 
     connect(tree_, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
@@ -236,6 +245,17 @@ LayersPanel::LayersPanel(QWidget* parent) : QWidget(parent) {
 
     connect(tree_, &QTreeWidget::customContextMenuRequested, this,
             [this](const QPoint& pos) { show_context_menu(pos); });
+}
+
+void LayersPanel::set_tokens(const DesignTokens& tokens) {
+    tokens_ = tokens;
+    if (desc_label_ != nullptr) {
+        desc_label_->setStyleSheet(muted_label_qss(tokens_));
+    }
+    if (hint_label_ != nullptr) {
+        hint_label_->setStyleSheet(muted_label_qss(tokens_));
+    }
+    refresh();  // rows are rebuilt, so their icons and colours pick up the tokens
 }
 
 void LayersPanel::set_document(core::Document* doc, core::CommandHistory* history) {
@@ -283,8 +303,9 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
     lay->setContentsMargins(4, 2, 4, 2);
     lay->setSpacing(6);
     auto* thumb = new QLabel(row);
-    thumb->setPixmap(obj->is_group() ? make_tool_icon(ToolIcon::Layers, QColor("#9CA3AF"), 18).pixmap(20, 20)
-                                     : layer_thumbnail(*obj).pixmap(20, 20));
+    thumb->setPixmap(obj->is_group()
+                         ? make_tool_icon(ToolIcon::Layers, tokens_.text_muted, 18).pixmap(20, 20)
+                         : layer_thumbnail(*obj, tokens_).pixmap(20, 20));
     lay->addWidget(thumb);
     auto* name_label = new QLabel(label, row);
     name_label->setMinimumWidth(0);
@@ -295,17 +316,16 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
         name_label->setFont(font);
     }
     if (!obj->visible) {
-        name_label->setStyleSheet(QStringLiteral("color: #6B7280;"));
+        name_label->setStyleSheet(QStringLiteral("color:%1;").arg(tokens_.text_muted.name()));
     }
     lay->addWidget(name_label, 1);
 
-    auto* eye_btn = new QPushButton(eye_icon(obj->visible), QString(), row);
+    auto* eye_btn = new QPushButton(eye_icon(obj->visible, tokens_), QString(), row);
     eye_btn->setFlat(true);
     eye_btn->setFixedSize(26, 26);
     eye_btn->setIconSize(QSize(20, 20));
     eye_btn->setToolTip(obj->visible ? tr("Hide this object") : tr("Show this object"));
-    eye_btn->setStyleSheet("QPushButton { border: none; background: transparent; } "
-                           "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    eye_btn->setStyleSheet(flat_icon_button_qss(tokens_));
     connect(eye_btn, &QPushButton::clicked, this, [this, id]() {
         const auto* o = doc_ != nullptr ? doc_->find_object(id) : nullptr;
         if (o == nullptr || history_ == nullptr) {
@@ -317,14 +337,13 @@ void LayersPanel::populate_node(core::ObjectId id, QTreeWidgetItem* parent_item)
     });
     lay->addWidget(eye_btn);
 
-    auto* lock_btn = new QPushButton(lock_icon(obj->locked), QString(), row);
+    auto* lock_btn = new QPushButton(lock_icon(obj->locked, tokens_), QString(), row);
     lock_btn->setFlat(true);
     lock_btn->setFixedSize(26, 26);
     lock_btn->setIconSize(QSize(20, 20));
     lock_btn->setToolTip(obj->locked ? tr("Unlock (allow selecting on the canvas)")
                                      : tr("Lock (prevent selecting on the canvas)"));
-    lock_btn->setStyleSheet("QPushButton { border: none; background: transparent; } "
-                            "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    lock_btn->setStyleSheet(flat_icon_button_qss(tokens_));
     connect(lock_btn, &QPushButton::clicked, this, [this, id]() {
         const auto* o = doc_ != nullptr ? doc_->find_object(id) : nullptr;
         if (o == nullptr || history_ == nullptr) {
@@ -440,14 +459,14 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     empty_label_->setAlignment(Qt::AlignCenter);
     inner_layout->addWidget(empty_label_);
 
-    auto* props_desc =
+    props_desc_ =
         new QLabel(tr("Appearance and geometry of the selected object. Position, Size and Rotation "
                       "describe its bounding box on the canvas — you can also drag the selection "
                       "handles (and the rotation circle) directly on the canvas."),
                    this);
-    props_desc->setWordWrap(true);
-    props_desc->setStyleSheet("color:#6B7280;font-size:11px;");
-    inner_layout->addWidget(props_desc);
+    props_desc_->setWordWrap(true);
+    props_desc_->setStyleSheet(muted_label_qss(tokens_));
+    inner_layout->addWidget(props_desc_);
 
     form_widget_ = new QWidget(this);
     auto* form = new QFormLayout(form_widget_);
@@ -471,18 +490,16 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     eye_btn_->setFlat(true);
     eye_btn_->setFixedSize(26, 26);
     eye_btn_->setIconSize(QSize(20, 20));
-    eye_btn_->setStyleSheet("QPushButton { border: none; background: transparent; } "
-                            "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    eye_btn_->setStyleSheet(flat_icon_button_qss(tokens_));
     lock_btn_ = new QPushButton(form_widget_);
     lock_btn_->setFlat(true);
     lock_btn_->setFixedSize(26, 26);
     lock_btn_->setIconSize(QSize(20, 20));
-    lock_btn_->setStyleSheet("QPushButton { border: none; background: transparent; } "
-                             "QPushButton:hover { background: rgba(128,128,128,0.25); border-radius: 4px; }");
+    lock_btn_->setStyleSheet(flat_icon_button_qss(tokens_));
     name_row->addWidget(name_edit_);
     name_row->addWidget(eye_btn_);
     name_row->addWidget(lock_btn_);
-    form->addRow(make_field_label(ToolIcon::Tag, tr("Name:"), form_widget_), name_row);
+    form->addRow(make_field_label(ToolIcon::Tag, tr("Name:"), form_widget_, tokens_), name_row);
 
     fill_type_combo_ = new QComboBox(form_widget_);
     fill_type_combo_->addItem(tr("Solid"));
@@ -498,7 +515,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* fill_row = new QHBoxLayout();
     fill_row->addWidget(fill_type_combo_);
     fill_row->addWidget(fill_btn_);
-    form->addRow(make_field_label(ToolIcon::Bucket, tr("Fill:"), form_widget_), fill_row);
+    form->addRow(make_field_label(ToolIcon::Bucket, tr("Fill:"), form_widget_, tokens_), fill_row);
 
     grad_row_ = new QWidget(form_widget_);
     auto* grad_lay = new QHBoxLayout(grad_row_);
@@ -525,28 +542,28 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     no_stroke_btn_->setToolTip(tr("Remove the outline stroke entirely."));
     stroke_row->addWidget(stroke_btn_);
     stroke_row->addWidget(no_stroke_btn_);
-    form->addRow(make_field_label(ToolIcon::StrokePen, tr("Stroke:"), form_widget_), stroke_row);
+    form->addRow(make_field_label(ToolIcon::StrokePen, tr("Stroke:"), form_widget_, tokens_), stroke_row);
 
     stroke_width_spin_ = new QDoubleSpinBox(form_widget_);
     stroke_width_spin_->setRange(0.0, 100.0);
     stroke_width_spin_->setSingleStep(0.5);
     stroke_width_spin_->setSuffix(tr(" px"));
     stroke_width_spin_->setToolTip(tr("Outline thickness in document units (px)."));
-    form->addRow(make_field_label(ToolIcon::Ruler, tr("Stroke Width:"), form_widget_), stroke_width_spin_);
+    form->addRow(make_field_label(ToolIcon::Ruler, tr("Stroke Width:"), form_widget_, tokens_), stroke_width_spin_);
 
     linecap_combo_ = new QComboBox(form_widget_);
     linecap_combo_->addItem(tr("Butt"));
     linecap_combo_->addItem(tr("Round"));
     linecap_combo_->addItem(tr("Square"));
     linecap_combo_->setToolTip(tr("How open stroke ends are capped."));
-    form->addRow(make_field_label(ToolIcon::StrokePen, tr("Line Cap:"), form_widget_), linecap_combo_);
+    form->addRow(make_field_label(ToolIcon::StrokePen, tr("Line Cap:"), form_widget_, tokens_), linecap_combo_);
 
     linejoin_combo_ = new QComboBox(form_widget_);
     linejoin_combo_->addItem(tr("Miter"));
     linejoin_combo_->addItem(tr("Round"));
     linejoin_combo_->addItem(tr("Bevel"));
     linejoin_combo_->setToolTip(tr("How stroke corners are joined."));
-    form->addRow(make_field_label(ToolIcon::Expand, tr("Line Join:"), form_widget_), linejoin_combo_);
+    form->addRow(make_field_label(ToolIcon::Expand, tr("Line Join:"), form_widget_, tokens_), linejoin_combo_);
 
     opacity_spin_ = new QDoubleSpinBox(form_widget_);
     opacity_spin_->setRange(0.0, 1.0);
@@ -558,19 +575,19 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* opacity_row = new QHBoxLayout();
     opacity_row->addWidget(opacity_slider_);
     opacity_row->addWidget(opacity_spin_);
-    form->addRow(make_field_label(ToolIcon::Droplet, tr("Opacity:"), form_widget_), opacity_row);
+    form->addRow(make_field_label(ToolIcon::Droplet, tr("Opacity:"), form_widget_, tokens_), opacity_row);
 
     fill_opacity_spin_ = new QDoubleSpinBox(form_widget_);
     fill_opacity_spin_->setRange(0.0, 1.0);
     fill_opacity_spin_->setSingleStep(0.05);
     fill_opacity_spin_->setToolTip(tr("Opacity of the fill only, independent of the stroke."));
-    form->addRow(make_field_label(ToolIcon::Droplet, tr("Fill Opacity:"), form_widget_), fill_opacity_spin_);
+    form->addRow(make_field_label(ToolIcon::Droplet, tr("Fill Opacity:"), form_widget_, tokens_), fill_opacity_spin_);
 
     stroke_opacity_spin_ = new QDoubleSpinBox(form_widget_);
     stroke_opacity_spin_->setRange(0.0, 1.0);
     stroke_opacity_spin_->setSingleStep(0.05);
     stroke_opacity_spin_->setToolTip(tr("Opacity of the stroke only, independent of the fill."));
-    form->addRow(make_field_label(ToolIcon::Droplet, tr("Stroke Opacity:"), form_widget_), stroke_opacity_spin_);
+    form->addRow(make_field_label(ToolIcon::Droplet, tr("Stroke Opacity:"), form_widget_, tokens_), stroke_opacity_spin_);
 
     section("Geometry (bounding box)");
 
@@ -578,13 +595,13 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     pos_x_spin_->setRange(-10000.0, 10000.0);
     pos_x_spin_->setSuffix(tr(" px"));
     pos_x_spin_->setToolTip(tr("Left edge of the object's bounding box, in document units."));
-    form->addRow(make_field_label(ToolIcon::Crosshair, tr("Position X:"), form_widget_), pos_x_spin_);
+    form->addRow(make_field_label(ToolIcon::Crosshair, tr("Position X:"), form_widget_, tokens_), pos_x_spin_);
 
     pos_y_spin_ = new QDoubleSpinBox(form_widget_);
     pos_y_spin_->setRange(-10000.0, 10000.0);
     pos_y_spin_->setSuffix(tr(" px"));
     pos_y_spin_->setToolTip(tr("Top edge of the object's bounding box, in document units."));
-    form->addRow(make_field_label(ToolIcon::Crosshair, tr("Position Y:"), form_widget_), pos_y_spin_);
+    form->addRow(make_field_label(ToolIcon::Crosshair, tr("Position Y:"), form_widget_, tokens_), pos_y_spin_);
 
     size_w_spin_ = new QDoubleSpinBox(form_widget_);
     size_w_spin_->setRange(0.0, 100000.0);
@@ -603,8 +620,8 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* sizew_row = new QHBoxLayout();
     sizew_row->addWidget(size_w_spin_);
     sizew_row->addWidget(aspect_btn_);
-    form->addRow(make_field_label(ToolIcon::Expand, tr("Size W:"), form_widget_), sizew_row);
-    form->addRow(make_field_label(ToolIcon::Expand, tr("Size H:"), form_widget_), size_h_spin_);
+    form->addRow(make_field_label(ToolIcon::Expand, tr("Size W:"), form_widget_, tokens_), sizew_row);
+    form->addRow(make_field_label(ToolIcon::Expand, tr("Size H:"), form_widget_, tokens_), size_h_spin_);
 
     rot_spin_ = new QDoubleSpinBox(form_widget_);
     rot_spin_->setRange(0.0, 360.0);
@@ -618,7 +635,7 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     auto* rot_row = new QHBoxLayout();
     rot_row->addWidget(rot_slider_);
     rot_row->addWidget(rot_spin_);
-    form->addRow(make_field_label(ToolIcon::RotateArrow, tr("Rotation:"), form_widget_), rot_row);
+    form->addRow(make_field_label(ToolIcon::RotateArrow, tr("Rotation:"), form_widget_, tokens_), rot_row);
 
     section("Quick actions");
     auto* actions_row = new QHBoxLayout();
@@ -1130,6 +1147,30 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     connect(rot_spin_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, apply_rotation);
 }
 
+void PropertiesPanel::set_tokens(const DesignTokens& tokens) {
+    tokens_ = tokens;
+    if (props_desc_ != nullptr) {
+        props_desc_->setStyleSheet(muted_label_qss(tokens_));
+    }
+    if (eye_btn_ != nullptr) {
+        eye_btn_->setStyleSheet(flat_icon_button_qss(tokens_));
+    }
+    if (lock_btn_ != nullptr) {
+        lock_btn_->setStyleSheet(flat_icon_button_qss(tokens_));
+    }
+    if (form_widget_ != nullptr) {
+        for (QLabel* label : form_widget_->findChildren<QLabel*>()) {
+            const QVariant kind = label->property("fieldIcon");
+            if (kind.isValid()) {
+                label->setPixmap(make_tool_icon(static_cast<ToolIcon>(kind.toInt()),
+                                                tokens_.text_muted, 16)
+                                     .pixmap(16, 16));
+            }
+        }
+    }
+    refresh();
+}
+
 void PropertiesPanel::set_document(core::Document* doc, core::CommandHistory* history) {
     doc_ = doc;
     history_ = history;
@@ -1157,9 +1198,9 @@ void PropertiesPanel::refresh() {
     form_widget_->show();
     name_edit_->setText(QString::fromStdString(obj->name));
 
-    eye_btn_->setIcon(eye_icon(obj->visible));
+    eye_btn_->setIcon(eye_icon(obj->visible, tokens_));
     eye_btn_->setToolTip(obj->visible ? tr("Hide this object") : tr("Show this object"));
-    lock_btn_->setIcon(lock_icon(obj->locked));
+    lock_btn_->setIcon(lock_icon(obj->locked, tokens_));
     lock_btn_->setToolTip(obj->locked ? tr("Unlock (allow selecting on the canvas)")
                                       : tr("Lock (prevent selecting on the canvas)"));
 
@@ -1205,7 +1246,7 @@ void PropertiesPanel::refresh() {
         fill_text_base = QColor(255, 255, 255);
     }
     fill_type_combo_->setCurrentIndex(fill_type);
-    paint_swatch(fill_btn_, fill_bg, fill_text_base);
+    paint_swatch(fill_btn_, fill_bg, fill_text_base, tokens_);
     fill_btn_->setEnabled(fill_type == 0);
     grad_row_->setVisible(fill_type >= 2);
     if (auto* fl = qobject_cast<QFormLayout*>(form_widget_->layout())) {
@@ -1215,8 +1256,8 @@ void PropertiesPanel::refresh() {
     {
         const QColor sc(grad_start_color_.r, grad_start_color_.g, grad_start_color_.b);
         const QColor ec(grad_end_color_.r, grad_end_color_.g, grad_end_color_.b);
-        paint_swatch(grad_start_btn_, sc.name(), sc);
-        paint_swatch(grad_end_btn_, ec.name(), ec);
+        paint_swatch(grad_start_btn_, sc.name(), sc, tokens_);
+        paint_swatch(grad_end_btn_, ec.name(), ec, tokens_);
         grad_start_btn_->setText(QString::fromStdString(grad_start_color_.to_hex()));
         grad_end_btn_->setText(QString::fromStdString(grad_end_color_.to_hex()));
     }
@@ -1224,10 +1265,10 @@ void PropertiesPanel::refresh() {
     if (const auto* c = std::get_if<core::Color>(&obj->style.stroke)) {
         const QString hex = QString::fromStdString(c->to_hex());
         stroke_btn_->setText(hex);
-        paint_swatch(stroke_btn_, hex, QColor(c->r, c->g, c->b));
+        paint_swatch(stroke_btn_, hex, QColor(c->r, c->g, c->b), tokens_);
     } else {
         stroke_btn_->setText(tr("None"));
-        paint_swatch(stroke_btn_, QStringLiteral("transparent"), QColor(255, 255, 255));
+        paint_swatch(stroke_btn_, QStringLiteral("transparent"), QColor(255, 255, 255), tokens_);
     }
 
     linecap_combo_->setCurrentIndex(static_cast<int>(obj->style.stroke_linecap));

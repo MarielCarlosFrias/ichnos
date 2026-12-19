@@ -25,13 +25,16 @@ namespace ichnos::gui {
 namespace {
 
 // Form label with a small leading glyph, so each row scans by icon + word.
-[[nodiscard]] QWidget* make_field_label(ToolIcon icon, const QString& text, QWidget* parent) {
+[[nodiscard]] QWidget* make_field_label(ToolIcon icon, const QString& text, QWidget* parent,
+                                        const DesignTokens& tokens) {
     auto* w = new QWidget(parent);
     auto* lay = new QHBoxLayout(w);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(5);
     auto* ic = new QLabel(w);
-    ic->setPixmap(make_tool_icon(icon, QColor("#9CA3AF"), 16).pixmap(16, 16));
+    // Remember the glyph so a theme switch can recolour it without rebuilding.
+    ic->setProperty("fieldIcon", static_cast<int>(icon));
+    ic->setPixmap(make_tool_icon(icon, tokens.text_muted, 16).pixmap(16, 16));
     lay->addWidget(ic);
     lay->addWidget(new QLabel(text, w));
     lay->addStretch();
@@ -94,6 +97,11 @@ BeforeAfterPreview::BeforeAfterPreview(QWidget* parent) : QWidget(parent) {
     setAccessibleName(tr("Before and After Vectorization Preview"));
 }
 
+void BeforeAfterPreview::set_tokens(const DesignTokens& tokens) {
+    tokens_ = tokens;
+    update();
+}
+
 void BeforeAfterPreview::set_images(const QImage& before_img, const QImage& after_img) {
     before_ = before_img;
     after_ = after_img;
@@ -107,10 +115,10 @@ void BeforeAfterPreview::set_split_ratio(double ratio) {
 
 void BeforeAfterPreview::paintEvent(QPaintEvent* /*event*/) {
     QPainter p(this);
-    p.fillRect(rect(), QColor("#0D0E10"));
+    p.fillRect(rect(), tokens_.bg_canvas_backdrop);
 
     if (before_.isNull()) {
-        p.setPen(QColor("#94A3B8"));
+        p.setPen(tokens_.text_secondary);
         p.drawText(rect(), Qt::AlignCenter, tr("Open or drop an image to vectorize"));
         return;
     }
@@ -135,9 +143,9 @@ void BeforeAfterPreview::paintEvent(QPaintEvent* /*event*/) {
     }
     p.restore();
 
-    p.setPen(QPen(QColor("#38BDF8"), 2.0));
+    p.setPen(QPen(tokens_.accent_primary, 2.0));
     p.drawLine(split_x, target.top(), split_x, target.bottom());
-    p.setBrush(QColor("#38BDF8"));
+    p.setBrush(tokens_.accent_primary);
     p.drawEllipse(QPoint(split_x, target.center().y()), 5, 5);
 }
 
@@ -266,13 +274,13 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
                             "and the traced result (right)."));
     layout->addWidget(preview_);
 
-    auto* trace_desc =
+    trace_desc_ =
         new QLabel(tr("Drop a PNG/JPG into the preview above, or use File > Trace Image. "
                       "Options retrace automatically; drag the preview handle to compare."),
                    this);
-    trace_desc->setWordWrap(true);
-    trace_desc->setStyleSheet("color:#6B7280;font-size:11px;");
-    layout->addWidget(trace_desc);
+    trace_desc_->setWordWrap(true);
+    trace_desc_->setStyleSheet(muted_label_qss(tokens_));
+    layout->addWidget(trace_desc_);
 
     auto* form = new QFormLayout();
     form->setSpacing(5);
@@ -290,7 +298,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
                                "Monochrome: a single-color silhouette with a B/W cutoff. "
                                "Pixel Art: crisp merged blocks for sprites. "
                                "Centerline: single-stroke paths for line drawings."));
-    form->addRow(make_field_label(ToolIcon::Palette, tr("Mode:"), this), mode_combo_);
+    form->addRow(make_field_label(ToolIcon::Palette, tr("Mode:"), this, tokens_), mode_combo_);
 
     preset_combo_ = new QComboBox(this);
     preset_combo_->addItem(tr("Logo"), static_cast<int>(trace::TracePreset::Logo));
@@ -299,7 +307,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     preset_combo_->addItem(tr("Sketch"), static_cast<int>(trace::TracePreset::Sketch));
     preset_combo_->setToolTip(tr("Starting bundle tuned per image type (tolerances, speck removal). "
                                  "Changing the preset resets the sliders below."));
-    form->addRow(make_field_label(ToolIcon::Sliders, tr("Preset:"), this), preset_combo_);
+    form->addRow(make_field_label(ToolIcon::Sliders, tr("Preset:"), this, tokens_), preset_combo_);
 
     auto_colors_cb_ = new QCheckBox(tr("Auto-detect colors"), this);
     auto_colors_cb_->setToolTip(tr("Count the image's colors automatically instead of using the "
@@ -322,7 +330,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     colors_row->addWidget(colors_val_);
     colors_slider_->setToolTip(tr("Maximum number of flat colors in the output. Fewer colors = "
                                   "simpler SVG, more merging of similar shades."));
-    form->addRow(make_field_label(ToolIcon::Palette, tr("Colors:"), this), colors_row);
+    form->addRow(make_field_label(ToolIcon::Palette, tr("Colors:"), this, tokens_), colors_row);
 
     auto* detail_row = new QHBoxLayout();
     detail_slider_ = new QSlider(Qt::Horizontal, this);
@@ -333,7 +341,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     detail_row->addWidget(detail_val_);
     detail_slider_->setToolTip(tr("How far contours may deviate from the original (px). "
                                   "Lower = more faithful, more nodes; higher = smoother and leaner."));
-    form->addRow(make_field_label(ToolIcon::Wave, tr("Smoothness:"), this), detail_row);
+    form->addRow(make_field_label(ToolIcon::Wave, tr("Smoothness:"), this, tokens_), detail_row);
 
     auto* denoise_row = new QHBoxLayout();
     denoise_slider_ = new QSlider(Qt::Horizontal, this);
@@ -343,7 +351,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     denoise_row->addWidget(denoise_slider_);
     denoise_row->addWidget(denoise_val_);
     denoise_slider_->setToolTip(tr("Pre-blur to calm noise/JPEG artifacts before tracing. 0% = off."));
-    form->addRow(make_field_label(ToolIcon::BlurDots, tr("Denoise:"), this), denoise_row);
+    form->addRow(make_field_label(ToolIcon::BlurDots, tr("Denoise:"), this, tokens_), denoise_row);
 
     auto* speckle_row = new QHBoxLayout();
     speckle_slider_ = new QSlider(Qt::Horizontal, this);
@@ -354,7 +362,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     speckle_row->addWidget(speckle_val_);
     speckle_slider_->setToolTip(tr("Remove contour specks smaller than this area (px). "
                                    "Higher cleans dirt but may erase fine details."));
-    form->addRow(make_field_label(ToolIcon::Speckle, tr("Despeckle:"), this), speckle_row);
+    form->addRow(make_field_label(ToolIcon::Speckle, tr("Despeckle:"), this, tokens_), speckle_row);
 
     auto_thresh_cb_ = new QCheckBox(tr("Auto threshold (Otsu)"), this);
     auto_thresh_cb_->setToolTip(tr("Choose the black/white cutoff automatically (Otsu's method). "
@@ -367,7 +375,7 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
     thresh_slider_->setValue(128);
     thresh_slider_->setToolTip(tr("Manual luminance cutoff, 0 (all white) to 255 (all black). "
                                   "Only used when Auto threshold is off."));
-    form->addRow(make_field_label(ToolIcon::Contrast, tr("Threshold:"), this), thresh_slider_);
+    form->addRow(make_field_label(ToolIcon::Contrast, tr("Threshold:"), this, tokens_), thresh_slider_);
 
     invert_cb_ = new QCheckBox(tr("Invert B&W mask"), this);
     invert_cb_->setToolTip(tr("Swap foreground and background for the B&W modes."));
@@ -564,6 +572,24 @@ TracePanel::TracePanel(QWidget* parent) : QWidget(parent) {
 
 TracePanel::~TracePanel() {
     cancel_worker();
+}
+
+void TracePanel::set_tokens(const DesignTokens& tokens) {
+    tokens_ = tokens;
+    if (preview_ != nullptr) {
+        preview_->set_tokens(tokens_);
+    }
+    if (trace_desc_ != nullptr) {
+        trace_desc_->setStyleSheet(muted_label_qss(tokens_));
+    }
+    for (QLabel* label : findChildren<QLabel*>()) {
+        const QVariant kind = label->property("fieldIcon");
+        if (kind.isValid()) {
+            label->setPixmap(
+                make_tool_icon(static_cast<ToolIcon>(kind.toInt()), tokens_.text_muted, 16)
+                    .pixmap(16, 16));
+        }
+    }
 }
 
 void TracePanel::update_mode_controls() {

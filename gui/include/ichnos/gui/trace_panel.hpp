@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "ichnos/core/document.hpp"
+#include "ichnos/gui/design_tokens.hpp"
 #include "ichnos/trace/image.hpp"
 #include "ichnos/trace/quality.hpp"
 #include "ichnos/trace/trace.hpp"
@@ -31,6 +32,7 @@ class BeforeAfterPreview final : public QWidget {
 public:
     explicit BeforeAfterPreview(QWidget* parent = nullptr);
 
+    void set_tokens(const DesignTokens& tokens);
     void set_images(const QImage& before_img, const QImage& after_img);
     void set_split_ratio(double ratio);
     [[nodiscard]] double split_ratio() const noexcept {
@@ -43,6 +45,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
 
 private:
+    DesignTokens tokens_{DesignTokens::for_theme(ThemeMode::Dark)};
     QImage before_;
     QImage after_;
     double split_ratio_{0.5};
@@ -56,6 +59,7 @@ public:
     explicit TracePanel(QWidget* parent = nullptr);
     ~TracePanel() override;
 
+    void set_tokens(const DesignTokens& tokens);
     void set_source_image(trace::ImageBuffer image);
     [[nodiscard]] bool has_source_image() const noexcept {
         return full_image_.has_value();
@@ -84,6 +88,7 @@ signals:
                      std::shared_ptr<ichnos::trace::QualityReport> quality);
 
 private:
+    DesignTokens tokens_{DesignTokens::for_theme(ThemeMode::Dark)};
     std::optional<trace::ImageBuffer> full_image_;
     std::optional<trace::ImageBuffer> preview_image_;
     QImage source_qimage_;
@@ -114,6 +119,7 @@ private:
     QCheckBox* diff_check_{nullptr};
     QImage diff_image_;
     QImage after_image_;
+    QLabel* trace_desc_{nullptr};
     QLabel* metrics_label_{nullptr};
     QPushButton* cancel_btn_{nullptr};
     QPushButton* apply_btn_{nullptr};

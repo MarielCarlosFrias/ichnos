@@ -42,6 +42,7 @@ struct DesignTokens {
     QColor accent_subtle;
     QColor danger;
     QColor success;
+    QColor warning;
 
     // Spacing & Geometry (px)
     int space_xs{4};
@@ -62,6 +63,22 @@ struct DesignTokens {
 
     [[nodiscard]] static DesignTokens for_theme(ThemeMode mode) noexcept;
 };
+
+/// Picks near-white or near-black ink that maximises WCAG contrast on `background`.
+[[nodiscard]] QColor contrast_ink(const QColor& background) noexcept;
+
+/// Muted helper-text style (token colour + small type size).
+[[nodiscard]] inline QString muted_label_qss(const DesignTokens& t) {
+    return QStringLiteral("color:%1;font-size:%2px;").arg(t.text_muted.name()).arg(t.font_size_sm);
+}
+
+/// Borderless icon button with a token-coloured hover surface.
+[[nodiscard]] inline QString flat_icon_button_qss(const DesignTokens& t) {
+    return QStringLiteral("QPushButton { border: none; background: transparent; } "
+                          "QPushButton:hover { background: %1; border-radius: %2px; }")
+        .arg(t.bg_elevated.name())
+        .arg(t.radius_sm);
+}
 
 /// Generates the complete Qt Style Sheet (QSS) from DesignTokens.
 [[nodiscard]] QString build_stylesheet(const DesignTokens& tokens);

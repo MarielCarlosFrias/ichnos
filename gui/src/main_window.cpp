@@ -775,6 +775,15 @@ void MainWindow::apply_theme(ThemeMode mode) {
     tokens_ = DesignTokens::for_theme(mode);
     qApp->setStyleSheet(build_stylesheet(tokens_));
     canvas_->set_tokens(tokens_);
+    if (layers_panel_ != nullptr) {
+        layers_panel_->set_tokens(tokens_);
+    }
+    if (props_panel_ != nullptr) {
+        props_panel_->set_tokens(tokens_);
+    }
+    if (trace_panel_ != nullptr) {
+        trace_panel_->set_tokens(tokens_);
+    }
 
     const QColor ic = tokens_.text_primary;
     act_select_->setIcon(make_tool_icon(ToolIcon::Select, ic));

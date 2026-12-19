@@ -17,6 +17,7 @@
 #include "ichnos/core/command.hpp"
 #include "ichnos/core/document.hpp"
 #include "ichnos/core/types.hpp"
+#include "ichnos/gui/design_tokens.hpp"
 
 namespace ichnos::gui {
 
@@ -27,6 +28,7 @@ class LayersPanel final : public QWidget {
 public:
     explicit LayersPanel(QWidget* parent = nullptr);
 
+    void set_tokens(const DesignTokens& tokens);
     void set_document(core::Document* doc, core::CommandHistory* history);
     void refresh();
     void select_object(core::ObjectId id);
@@ -36,9 +38,12 @@ signals:
     void document_modified();
 
 private:
+    DesignTokens tokens_{DesignTokens::for_theme(ThemeMode::Dark)};
     core::Document* doc_{nullptr};
     core::CommandHistory* history_{nullptr};
     QTreeWidget* tree_{nullptr};
+    QLabel* desc_label_{nullptr};
+    QLabel* hint_label_{nullptr};
     bool updating_{false};
 
     void populate_node(core::ObjectId id, QTreeWidgetItem* parent_item);
@@ -52,6 +57,7 @@ class PropertiesPanel final : public QWidget {
 public:
     explicit PropertiesPanel(QWidget* parent = nullptr);
 
+    void set_tokens(const DesignTokens& tokens);
     void set_document(core::Document* doc, core::CommandHistory* history);
     void set_selected_id(core::ObjectId id);
     void refresh();
@@ -61,12 +67,14 @@ signals:
     void active_fill_changed(ichnos::core::Color color);
 
 private:
+    DesignTokens tokens_{DesignTokens::for_theme(ThemeMode::Dark)};
     core::Document* doc_{nullptr};
     core::CommandHistory* history_{nullptr};
     core::ObjectId selected_id_{};
     bool updating_{false};
 
     QLabel* empty_label_{nullptr};
+    QLabel* props_desc_{nullptr};
     QWidget* form_widget_{nullptr};
     QLineEdit* name_edit_{nullptr};
     QPushButton* fill_btn_{nullptr};
