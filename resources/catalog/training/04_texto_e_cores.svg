@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect id="fundo" x="0" y="0" width="512" height="512" fill="#ffffff"/>
+  <circle id="amostra_azul" cx="80" cy="84" r="40" fill="#0284c7"/>
+  <circle id="amostra_verde" cx="180" cy="84" r="40" fill="#16a34a"/>
+  <circle id="amostra_rosa" cx="280" cy="84" r="40" fill="#db2777"/>
+  <circle id="amostra_amarela" cx="380" cy="84" r="40" fill="#f59e0b"/>
+  <rect id="cartao" x="56" y="176" width="400" height="272" rx="32" ry="32" fill="#e2e8f0" stroke="#334155" stroke-width="6"/>
+  <rect id="faixa_cartao" x="56" y="176" width="400" height="64" rx="32" ry="32" fill="#0284c7"/>
+  <circle id="medalha" cx="128" cy="336" r="44" fill="#f59e0b" stroke="#b45309" stroke-width="6"/>
+  <rect id="texto_placeholder_1" x="208" y="304" width="188" height="18" rx="9" ry="9" fill="#94a3b8"/>
+  <rect id="texto_placeholder_2" x="208" y="344" width="140" height="18" rx="9" ry="9" fill="#cbd5e1"/>
+</svg>

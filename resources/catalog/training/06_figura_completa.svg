@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e3a8a"/>
+    </linearGradient>
+  </defs>
+  <rect id="fundo_ceu" x="0" y="0" width="512" height="512" rx="48" ry="48" fill="url(#ceu)"/>
+  <g id="estrelas">
+    <circle cx="88" cy="96" r="7" fill="#fde68a"/>
+    <circle cx="156" cy="212" r="5" fill="#fde68a"/>
+    <circle cx="418" cy="132" r="9" fill="#fde68a"/>
+    <circle cx="380" cy="248" r="6" fill="#fde68a"/>
+    <circle cx="104" cy="356" r="5" fill="#fde68a"/>
+    <circle cx="410" cy="368" r="7" fill="#fde68a"/>
+    <path id="estrela_guia" d="M96 430 L104 448 L124 450 L109 463 L113 482 L96 472 L79 482 L83 463 L68 450 L88 448 Z" fill="#fde68a"/>
+  </g>
+  <g id="foguete">
+    <path id="chama_externa" d="M230 384 C208 424 220 458 256 484 C292 458 304 424 282 384 Z" fill="#f97316"/>
+    <path id="chama_interna" d="M240 392 C228 420 238 444 256 460 C274 444 284 420 272 392 Z" fill="#fde047"/>
+    <path id="aleta_esquerda" d="M204 304 L144 384 L204 358 Z" fill="#0284c7"/>
+    <path id="aleta_direita" d="M308 304 L368 384 L308 358 Z" fill="#0284c7"/>
+    <path id="corpo" d="M256 64 C300 120 314 220 310 344 C308 366 296 380 280 380 L232 380 C216 380 204 366 202 344 C198 220 212 120 256 64 Z" fill="#e11d48"/>
+    <rect id="faixa" x="201" y="286" width="110" height="28" rx="8" ry="8" fill="#f8fafc"/>
+    <circle id="janela_borda" cx="256" cy="200" r="40" fill="#f8fafc"/>
+    <circle id="janela_vidro" cx="256" cy="200" r="28" fill="#38bdf8"/>
+    <circle id="janela_brilho" cx="246" cy="190" r="9" fill="#e0f2fe"/>
+  </g>
+</svg>

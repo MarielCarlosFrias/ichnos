@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect id="fundo" x="0" y="0" width="512" height="512" fill="#f8fafc"/>
+  <path id="poligono_exemplo" d="M80 80 L160 56 L220 112 L180 164 L100 148 Z" fill="#14b8a6" stroke="#0f172a" stroke-width="5"/>
+  <line id="linha_exemplo" x1="48" y1="220" x2="464" y2="220" stroke="#f97316" stroke-width="8" stroke-linecap="round"/>
+  <path id="curva_exemplo" d="M48 340 C120 120 210 420 300 200 C360 80 440 160 464 320" fill="none" stroke="#7c3aed" stroke-width="10" stroke-linecap="round"/>
+  <circle id="ponto_inicio" cx="48" cy="340" r="10" fill="#7c3aed"/>
+  <circle id="ponto_fim" cx="464" cy="320" r="10" fill="#7c3aed"/>
+</svg>

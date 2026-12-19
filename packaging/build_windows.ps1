@@ -56,6 +56,7 @@ foreach ($exe in @("gui\ichnos-gui.exe", "cli\ichnos-cli.exe", "mcp\ichnos-mcp.e
 Copy-Item (Join-Path $Root "resources\icons\*.png") (Join-Path $stage "icons")
 Copy-Item (Join-Path $Root "resources\i18n\*.qm") (Join-Path $stage "i18n")
 Copy-Item (Join-Path $Root "resources\examples") (Join-Path $stage "examples") -Recurse
+Copy-Item (Join-Path $Root "resources\catalog") (Join-Path $stage "catalog") -Recurse
 Copy-Item (Join-Path $Root "LICENSE") $stage
 Copy-Item (Join-Path $Root "THIRD_PARTY_LICENSES.md") $stage
 Copy-Item (Join-Path $Root "README.md") $stage

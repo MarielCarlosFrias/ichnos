@@ -125,6 +125,7 @@ signals:
     void new_document_requested();
     void open_file_requested();
     void trace_image_requested();
+    void catalog_requested();
 };
 
 /// Ctrl+K searchable command palette executing registered actions.

@@ -97,6 +97,9 @@ install(FILES LICENSE THIRD_PARTY_LICENSES.md
 install(DIRECTORY resources/examples
     DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
 )
+install(DIRECTORY resources/catalog
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
+)
 install(DIRECTORY resources/i18n
     DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
 )

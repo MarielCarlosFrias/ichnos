@@ -1314,10 +1314,15 @@ WelcomeWidget::WelcomeWidget(QWidget* parent) : QWidget(parent) {
     new_btn->setObjectName("primaryButton");
     auto* open_btn = new QPushButton(tr("Open SVG..."), this);
     auto* trace_btn = new QPushButton(tr("Trace Image..."), this);
+    auto* catalog_btn = new QPushButton(tr("Catalog && Training..."), this);
+    catalog_btn->setObjectName(QStringLiteral("catalogButton"));
+    catalog_btn->setToolTip(
+        tr("Free templates, starter exercises and guides — 100% offline (also F1 in Help)."));
 
     btn_row->addWidget(new_btn);
     btn_row->addWidget(open_btn);
     btn_row->addWidget(trace_btn);
+    btn_row->addWidget(catalog_btn);
 
     auto* drop_hint = new QLabel(tr("Tip: Drag and drop any SVG, PNG, or JPG file anywhere."), this);
     drop_hint->setAlignment(Qt::AlignCenter);
@@ -1330,6 +1335,7 @@ WelcomeWidget::WelcomeWidget(QWidget* parent) : QWidget(parent) {
     connect(new_btn, &QPushButton::clicked, this, &WelcomeWidget::new_document_requested);
     connect(open_btn, &QPushButton::clicked, this, &WelcomeWidget::open_file_requested);
     connect(trace_btn, &QPushButton::clicked, this, &WelcomeWidget::trace_image_requested);
+    connect(catalog_btn, &QPushButton::clicked, this, &WelcomeWidget::catalog_requested);
 }
 
 CommandPalette::CommandPalette(const std::vector<QAction*>& actions, QWidget* parent)

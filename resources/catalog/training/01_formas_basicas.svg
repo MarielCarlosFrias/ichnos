@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect id="fundo" x="0" y="0" width="512" height="512" fill="#f8fafc"/>
+  <rect id="caixa_azul" x="64" y="72" width="150" height="110" rx="18" ry="18" fill="#0284c7"/>
+  <ellipse id="elipse_laranja" cx="390" cy="128" rx="80" ry="56" fill="#f97316"/>
+  <rect id="alvo_retangulo" x="80" y="300" width="160" height="120" fill="none" stroke="#64748b" stroke-width="4"/>
+  <ellipse id="alvo_elipse" cx="390" cy="360" rx="84" ry="64" fill="none" stroke="#64748b" stroke-width="4"/>
+  <ellipse id="guia_centro" cx="256" cy="256" rx="18" ry="18" fill="#cbd5e1"/>
+</svg>

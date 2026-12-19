@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect id="fundo" x="0" y="0" width="512" height="512" fill="#e0f2fe"/>
+  <circle id="moldura" cx="256" cy="256" r="222" fill="#f8fafc" stroke="#0284c7" stroke-width="14"/>
+  <circle id="avatar_fundo" cx="256" cy="256" r="196" fill="#bae6fd"/>
+  <circle id="cabeca" cx="256" cy="212" r="78" fill="#64748b"/>
+  <path id="ombros" d="M128 420 C136 344 190 310 256 310 C322 310 376 344 384 420 Z" fill="#64748b"/>
+  <circle id="detalhe_aro" cx="256" cy="256" r="222" fill="none" stroke="#0369a1" stroke-width="4"/>
+</svg>

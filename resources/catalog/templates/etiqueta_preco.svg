@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect id="fundo_transparente" x="0" y="0" width="512" height="512" fill="#ffffff"/>
+  <path id="etiqueta" d="M110 132 H346 L448 256 L346 380 H110 Q72 380 72 342 V170 Q72 132 110 132 Z" fill="#0ea5e9"/>
+  <path id="etiqueta_sombra" d="M310 132 H346 L448 256 L346 380 H310 L412 256 Z" fill="#0284c7"/>
+  <circle id="furo" cx="128" cy="256" r="24" fill="#ffffff"/>
+  <circle id="furo_borda" cx="128" cy="256" r="24" fill="none" stroke="#075985" stroke-width="8"/>
+  <rect id="linha_1" x="196" y="206" width="148" height="18" rx="9" ry="9" fill="#e0f2fe"/>
+  <rect id="linha_2" x="196" y="248" width="112" height="18" rx="9" ry="9" fill="#bae6fd"/>
+  <rect id="linha_3" x="196" y="290" width="80" height="18" rx="9" ry="9" fill="#bae6fd"/>
+</svg>

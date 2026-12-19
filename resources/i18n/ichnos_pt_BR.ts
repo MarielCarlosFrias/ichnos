@@ -27,12 +27,17 @@
     <message><source>Snap to &amp;Objects</source><translation>Alinhar a &amp;Objetos</translation></message>
     <message><source>While dragging an object, snap its edges and center to other objects and show smart guides.</source><translation>Ao arrastar um objeto, alinhe suas bordas e centro a outros objetos e mostre guias inteligentes.</translation></message>
     <message><source>&amp;Preferences...</source><translation>&amp;Preferências...</translation></message>
+    <message><source>&amp;Help</source><translation>A&amp;juda</translation></message>
+    <message><source>Catalog &amp;&amp; Training...</source><translation>Catálogo e Treinamento...</translation></message>
+    <message><source>Free templates, starter exercises and guides — offline and free to use.</source><translation>Modelos gratuitos, exercícios de treino e guias — offline e livres para usar.</translation></message>
 </context>
 <context>
     <name>ichnos::gui::WelcomeWidget</name>
     <message><source>New SVG Document</source><translation>Novo Documento SVG</translation></message>
     <message><source>Open SVG...</source><translation>Abrir SVG...</translation></message>
     <message><source>Trace Image...</source><translation>Vetorizar Imagem...</translation></message>
+    <message><source>Catalog &amp;&amp; Training...</source><translation>Catálogo e Treinamento...</translation></message>
+    <message><source>Free templates, starter exercises and guides — 100% offline (also F1 in Help).</source><translation>Modelos gratuitos, exercícios de treino e guias — 100% offline (também F1 em Ajuda).</translation></message>
 </context>
 <context>
     <name>ichnos::gui::TracePanel</name>
@@ -60,6 +65,27 @@
     <message><source>Interface language:</source><translation>Idioma da interface:</translation></message>
     <message><source>System default</source><translation>Padrão do sistema</translation></message>
     <message><source>Language changes take effect after restarting Ichnos.</source><translation>A mudança de idioma entra em vigor após reiniciar o Ichnos.</translation></message>
+</context>
+<context>
+    <name>ichnos::gui::CatalogDialog</name>
+    <message><source>Catalog &amp; Training</source><translation>Catálogo e Treinamento</translation></message>
+    <message><source>Free templates, starter exercises and guides — 100% offline and free to use (CC0 1.0).</source><translation>Modelos gratuitos, exercícios de treino e guias — 100% offline e livres para usar (CC0 1.0).</translation></message>
+    <message><source>Pick a training exercise, a free template or a guide.</source><translation>Escolha um exercício de treino, um modelo gratuito ou um guia.</translation></message>
+    <message><source>Open in Editor</source><translation>Abrir no Editor</translation></message>
+    <message><source>Open Catalog Folder</source><translation>Abrir Pasta do Catálogo</translation></message>
+    <message><source>Open the catalog folder with the SVG, PNG and guide files.</source><translation>Abre a pasta do catálogo com os arquivos SVG, PNG e guias.</translation></message>
+    <message><source>Close</source><translation>Fechar</translation></message>
+    <message><source>Catalog not found</source><translation>Catálogo não encontrado</translation></message>
+    <message><source>The offline catalog files could not be found. Reinstall Ichnos or set ICHNOS_CATALOG_DIR to a folder containing catalog.json.</source><translation>Os arquivos do catálogo offline não foram encontrados. Reinstale o Ichnos ou defina ICHNOS_CATALOG_DIR para uma pasta com catalog.json.</translation></message>
+    <message><source>TRAINING</source><translation>TREINAMENTO</translation></message>
+    <message><source>FREE TEMPLATE</source><translation>MODELO GRATUITO</translation></message>
+    <message><source>GUIDE</source><translation>GUIA</translation></message>
+    <message><source>CATALOG</source><translation>CATÁLOGO</translation></message>
+    <message><source>Guide file not found: %1</source><translation>Arquivo do guia não encontrado: %1</translation></message>
+    <message><source>No preview available</source><translation>Prévia indisponível</translation></message>
+    <message><source>Trace Image</source><translation>Vetorizar Imagem</translation></message>
+    <message><source>How to practice</source><translation>Como praticar</translation></message>
+    <message><source>Open this file in the editor and customize it.</source><translation>Abra este arquivo no editor e personalize-o.</translation></message>
 </context>
 </TS>
 

@@ -7,6 +7,7 @@
 #include <QClipboard>
 #include <QApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QComboBox>
 #include <QColor>
 #include <QDockWidget>
@@ -15,6 +16,8 @@
 #include <QMouseEvent>
 #include <QTimer>
 #include <QToolButton>
+#include <QPushButton>
+#include <QTextBrowser>
 #include <QCoreApplication>
 #include <chrono>
 #include <cstdio>
@@ -23,6 +26,7 @@
 #include <thread>
 
 #include "ichnos/gui/batch_trace.hpp"
+#include "ichnos/gui/catalog_dialog.hpp"
 #include "ichnos/gui/main_window.hpp"
 #include "ichnos/gui/panels.hpp"
 #include "ichnos/render/render.hpp"
@@ -1020,4 +1024,121 @@ TEST_CASE("Closing a dirty window prompts; Cancel keeps it open, Discard closes"
     schedule_modal_click(QMessageBox::Discard);
     CHECK(win.close());
     CHECK(!win.isVisible());
+}
+
+TEST_CASE("CatalogDialog loads the offline manifest, previews, guides and opens files") {
+    CatalogDialog dlg(nullptr, QStringLiteral(ICHNOS_CATALOG_SOURCE_DIR));
+    REQUIRE(dlg.entries().size() == 13);
+    CHECK(!dlg.catalog_directory().isEmpty());
+
+    auto* list = dlg.findChild<QListWidget*>(QStringLiteral("catalogList"));
+    auto* title = dlg.findChild<QLabel*>(QStringLiteral("catalogTitle"));
+    auto* preview = dlg.findChild<QLabel*>(QStringLiteral("catalogPreview"));
+    auto* details = dlg.findChild<QTextBrowser*>(QStringLiteral("catalogDetails"));
+    auto* open_btn = dlg.findChild<QPushButton*>(QStringLiteral("catalogOpenButton"));
+    auto* folder_btn = dlg.findChild<QPushButton*>(QStringLiteral("catalogFolderButton"));
+    REQUIRE(list != nullptr);
+    REQUIRE(title != nullptr);
+    REQUIRE(preview != nullptr);
+    REQUIRE(details != nullptr);
+    REQUIRE(open_btn != nullptr);
+    REQUIRE(folder_btn != nullptr);
+    CHECK(list->count() == 13);
+    CHECK(folder_btn->isEnabled());
+
+    // Manifest paths can never escape the catalog directory.
+    CHECK(dlg.resolve_file(QStringLiteral("../CMakeLists.txt")).isEmpty());
+    CHECK(dlg.resolve_file(QStringLiteral("training/../../CMakeLists.txt")).isEmpty());
+    CHECK(dlg.resolve_file(QStringLiteral("")).isEmpty());
+
+    // First entry: training SVG with preview, steps and "Open in Editor".
+    list->setCurrentRow(0);
+    CHECK(title->text() == dlg.entries()[0].title);
+    CHECK(!preview->pixmap().isNull());
+    CHECK(open_btn->isEnabled());
+    CHECK(!open_btn->isHidden());
+    CHECK(open_btn->text() == QStringLiteral("Open in Editor"));
+    CHECK(!details->toPlainText().isEmpty());
+    CHECK(dlg.selected_file() == dlg.resolve_file(QStringLiteral("training/01_formas_basicas.svg")));
+
+    // Raster training entry offers "Trace Image".
+    list->setCurrentRow(4);
+    CHECK(open_btn->text() == QStringLiteral("Trace Image"));
+    CHECK(!preview->pixmap().isNull());
+    CHECK(dlg.selected_file().endsWith(QStringLiteral("05_rastreio.png")));
+
+    // Guide entry renders Markdown and hides the open/preview controls.
+    int guide_row = -1;
+    for (std::size_t i = 0; i < dlg.entries().size(); ++i) {
+        if (dlg.entries()[i].kind == QStringLiteral("guide")) {
+            guide_row = static_cast<int>(i);
+            break;
+        }
+    }
+    REQUIRE(guide_row >= 0);
+    list->setCurrentRow(guide_row);
+    CHECK(open_btn->isHidden());
+    CHECK(preview->isHidden());
+    CHECK(details->toPlainText().size() > 200);
+
+    // Clicking Open emits the absolute file path and accepts the dialog.
+    list->setCurrentRow(0);
+    QString requested;
+    QObject::connect(&dlg, &CatalogDialog::open_file_requested, &dlg,
+                     [&requested](const QString& path) { requested = path; });
+    open_btn->click();
+    CHECK(requested == dlg.resolve_file(QStringLiteral("training/01_formas_basicas.svg")));
+    CHECK(dlg.result() == static_cast<int>(QDialog::Accepted));
+}
+
+TEST_CASE("CatalogDialog reports a missing catalog without enabling actions") {
+    CatalogDialog dlg(nullptr, QStringLiteral("/tmp/opencode/ichnos-missing-catalog"));
+    CHECK(dlg.entries().empty());
+    auto* title = dlg.findChild<QLabel*>(QStringLiteral("catalogTitle"));
+    auto* open_btn = dlg.findChild<QPushButton*>(QStringLiteral("catalogOpenButton"));
+    auto* folder_btn = dlg.findChild<QPushButton*>(QStringLiteral("catalogFolderButton"));
+    REQUIRE(title != nullptr);
+    REQUIRE(open_btn != nullptr);
+    REQUIRE(folder_btn != nullptr);
+    CHECK(title->text() == QStringLiteral("Catalog not found"));
+    CHECK(!open_btn->isEnabled());
+    CHECK(!folder_btn->isEnabled());
+}
+
+TEST_CASE("Every catalog file exists and SVG/PNG assets parse") {
+    CatalogDialog dlg(nullptr, QStringLiteral(ICHNOS_CATALOG_SOURCE_DIR));
+    REQUIRE(!dlg.entries().empty());
+    for (const CatalogEntry& entry : dlg.entries()) {
+        const QString path = dlg.resolve_file(entry.file);
+        REQUIRE(!path.isEmpty());
+        REQUIRE(QFileInfo::exists(path));
+        if (path.endsWith(QStringLiteral(".svg"))) {
+            auto parsed = load_svg_file(std::filesystem::path(path.toStdString()));
+            REQUIRE(parsed.has_value());
+            CHECK(parsed->document.object_count() > 1);
+        } else if (path.endsWith(QStringLiteral(".png"))) {
+            auto img = load_raster_image(std::filesystem::path(path.toStdString()));
+            REQUIRE(img.has_value());
+            CHECK(img->width() == 512U);
+            CHECK(img->height() == 512U);
+        } else if (path.endsWith(QStringLiteral(".md"))) {
+            CHECK(QFileInfo(path).size() > 200);
+        }
+    }
+}
+
+TEST_CASE("Welcome screen and Help menu expose the offline catalog") {
+    MainWindow win;
+    auto* catalog_btn = win.findChild<QPushButton*>(QStringLiteral("catalogButton"));
+    REQUIRE(catalog_btn != nullptr);
+    CHECK(catalog_btn->text().contains(QStringLiteral("Catalog")));
+    QAction* catalog_action = nullptr;
+    for (QAction* act : win.findChildren<QAction*>()) {
+        if (act->text().contains(QStringLiteral("Catalog"))) {
+            catalog_action = act;
+            break;
+        }
+    }
+    REQUIRE(catalog_action != nullptr);
+    CHECK(catalog_action->shortcut() == QKeySequence(Qt::Key_F1));
 }

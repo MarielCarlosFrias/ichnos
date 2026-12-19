@@ -29,6 +29,7 @@
 #include <unordered_set>
 
 #include "icons.hpp"
+#include "ichnos/gui/catalog_dialog.hpp"
 #include "ichnos/gui/preferences_dialog.hpp"
 #include "ichnos/gui/settings.hpp"
 #include "ichnos/render/render.hpp"
@@ -437,6 +438,7 @@ void MainWindow::setup_ui() {
     connect(welcome_, &WelcomeWidget::new_document_requested, this, &MainWindow::new_document);
     connect(welcome_, &WelcomeWidget::open_file_requested, this, &MainWindow::on_open_dialog);
     connect(welcome_, &WelcomeWidget::trace_image_requested, this, &MainWindow::on_trace_dialog);
+    connect(welcome_, &WelcomeWidget::catalog_requested, this, &MainWindow::on_catalog);
 
     connect(canvas_, &CanvasWidget::selection_changed, this, [this](core::ObjectId id) {
         layers_panel_->select_object(id);
@@ -695,6 +697,13 @@ void MainWindow::setup_actions() {
                               ToolIcon::Text,
                               tr("Type text and insert it as outlined curve paths (no font needed later).")));
 
+    // Help Menu
+    QMenu* help_menu = menuBar()->addMenu(tr("&Help"));
+    register_action(with_icon(help_menu->addAction(tr("Catalog && Training..."), QKeySequence(Qt::Key_F1),
+                                        this, &MainWindow::on_catalog),
+                              ToolIcon::Folder,
+                              tr("Free templates, starter exercises and guides — offline and free to use.")));
+
     // Tools
     tool_group_ = new QActionGroup(this);
     auto make_tool = [&](const QString& text, const QKeySequence& key, ToolMode mode) {
@@ -935,6 +944,26 @@ void MainWindow::on_trace_dialog() {
         this, tr("Trace Raster Image"), {}, tr("Images (*.png *.jpg *.jpeg *.bmp *.webp)"));
     if (!file.isEmpty()) {
         open_raster_for_trace(std::filesystem::path(file.toStdString()));
+    }
+}
+
+void MainWindow::on_catalog() {
+    CatalogDialog dlg(this);
+    QString chosen;
+    connect(&dlg, &CatalogDialog::open_file_requested, this,
+            [&chosen](const QString& path) { chosen = path; });
+    dlg.exec();
+    if (chosen.isEmpty()) {
+        return;
+    }
+    const QString suffix = QFileInfo(chosen).suffix().toLower();
+    const std::filesystem::path path(chosen.toStdString());
+    if (suffix == QStringLiteral("svg")) {
+        open_svg_file(path);
+    } else if (suffix == QStringLiteral("png") || suffix == QStringLiteral("jpg") ||
+               suffix == QStringLiteral("jpeg") || suffix == QStringLiteral("bmp") ||
+               suffix == QStringLiteral("webp")) {
+        open_raster_for_trace(path);
     }
 }
 

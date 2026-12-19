@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="fundo_banner" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#0369a1"/>
+    </linearGradient>
+  </defs>
+  <rect id="fundo" x="0" y="0" width="640" height="360" rx="28" ry="28" fill="url(#fundo_banner)"/>
+  <circle id="circulo_1" cx="560" cy="72" r="112" fill="#0ea5e9"/>
+  <circle id="circulo_2" cx="608" cy="312" r="88" fill="#38bdf8"/>
+  <path id="faixa_clara" d="M0 280 L640 176 L640 236 L0 340 Z" fill="#38bdf8"/>
+  <path id="curva" d="M52 236 C144 72 232 280 340 132" fill="none" stroke="#fde68a" stroke-width="14" stroke-linecap="round"/>
+  <circle id="ponto_curva" cx="52" cy="236" r="12" fill="#f8fafc"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect id="fundo" x="0" y="0" width="512" height="512" fill="#f8fafc"/>
+  <rect id="placa" x="56" y="64" width="200" height="168" rx="28" ry="28" fill="#0ea5e9"/>
+  <circle id="furo" cx="216" cy="148" r="70" fill="#f43f5e"/>
+  <rect id="bloco_a" x="64" y="304" width="130" height="100" rx="16" ry="16" fill="#22c55e"/>
+  <ellipse id="bloco_b" cx="272" cy="356" rx="82" ry="54" fill="#a855f7"/>
+  <path id="seta" d="M360 304 L452 304 L452 280 L488 326 L452 372 L452 348 L360 348 Z" fill="#f59e0b"/>
+</svg>

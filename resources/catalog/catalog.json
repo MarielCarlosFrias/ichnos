@@ -1,0 +1,343 @@
+{
+  "version": 1,
+  "license": "CC0-1.0",
+  "entries": [
+    {
+      "id": "training-01",
+      "kind": "training",
+      "file": "training/01_formas_basicas.svg",
+      "title": {
+        "pt_BR": "1. Formas básicas: retângulo, elipse e seleção",
+        "en": "1. Basic shapes: rectangle, ellipse and selection"
+      },
+      "summary": {
+        "pt_BR": "Aqueça com Selecionar, Retângulo e Elipse: mova, redimensione, rotacione e pinte as formas.",
+        "en": "Warm up with Select, Rectangle and Ellipse: move, resize, rotate and paint the shapes."
+      },
+      "steps": {
+        "pt_BR": [
+          "Selecione **Selecionar (V)** e clique na caixa azul. Arraste para mover, use os quadradinhos das bordas para redimensionar e o círculo de cima para rotacionar (Shift = 15 graus).",
+          "Abra a aba **Propriedades** e troque a cor de preenchimento, o contorno, a opacidade e a rotação.",
+          "Com **Retângulo (R)**, desenhe um retângulo dentro do alvo tracejado; segure Shift para um quadrado.",
+          "Com **Elipse (E)**, desenhe uma elipse dentro do alvo redondo; segure Shift para um círculo.",
+          "Crie uma cópia com Ctrl+D, experimente Desfazer (Ctrl+Z) e Refazer (Ctrl+Shift+Z) e salve com Ctrl+S."
+        ],
+        "en": [
+          "Select **Select (V)** and click the blue box. Drag to move, use the square edge handles to resize and the top circle to rotate (Shift = 15 degrees).",
+          "Open the **Properties** tab and change fill color, stroke, opacity and rotation.",
+          "With **Rectangle (R)**, draw a rectangle inside the dashed target; hold Shift for a square.",
+          "With **Ellipse (E)**, draw an ellipse inside the round target; hold Shift for a circle.",
+          "Duplicate with Ctrl+D, try Undo (Ctrl+Z) and Redo (Ctrl+Shift+Z), and save with Ctrl+S."
+        ]
+      }
+    },
+    {
+      "id": "training-02",
+      "kind": "training",
+      "file": "training/02_linhas_e_curvas.svg",
+      "title": {
+        "pt_BR": "2. Linhas, caneta e edição de nós",
+        "en": "2. Lines, pen and node editing"
+      },
+      "summary": {
+        "pt_BR": "Pratique Linha, Caneta, Mão livre, Polígono e Editar Nós em caminhos prontos.",
+        "en": "Practice Line, Pen, Freehand, Polygon and Node Edit on ready-made paths."
+      },
+      "steps": {
+        "pt_BR": [
+          "Escolha **Editar Nós (N)**, clique na curva roxa e arraste os pontos de âncora e as alças Bézier. Esc cancela um arrasto.",
+          "Com **Linha (L)**, desenhe um segmento horizontal; segure Shift para travar em 45 graus.",
+          "Com **Caneta (P)**, clique para cantos e arraste para curvas; duplo clique ou Enter finaliza e clicar no primeiro ponto fecha o caminho.",
+          "Teste **Mão livre (B)** e **Polígono (Y)** (Shift mantém o hexágono regular) em uma área livre.",
+          "Use **Desfazer (Ctrl+Z)** para voltar ao estado original antes de salvar."
+        ],
+        "en": [
+          "Choose **Node Edit (N)**, click the purple curve and drag anchors and Bezier handles. Esc cancels a drag.",
+          "With **Line (L)**, draw a horizontal segment; hold Shift to snap to 45 degrees.",
+          "With **Pen (P)**, click for corners and drag for curves; double-click or Enter finishes, and clicking the first point closes the path.",
+          "Try **Freehand (B)** and **Polygon (Y)** (Shift keeps a regular hexagon) in an empty area.",
+          "Use **Undo (Ctrl+Z)** to return to the original state before saving."
+        ]
+      }
+    },
+    {
+      "id": "training-03",
+      "kind": "training",
+      "file": "training/03_booleanas_e_grupos.svg",
+      "title": {
+        "pt_BR": "3. Booleanas, grupos e alinhamento",
+        "en": "3. Booleans, groups and alignment"
+      },
+      "summary": {
+        "pt_BR": "Una, subtraia, intersecte, espelhe e agrupe as formas sobrepostas.",
+        "en": "Union, subtract, intersect, mirror and group the overlapping shapes."
+      },
+      "steps": {
+        "pt_BR": [
+          "Clique na placa azul, Shift+clique no círculo vermelho e teste **Objeto → União / Subtrair / Interseção / Excluir (XOR)**. Desfaça entre cada teste.",
+          "Clique no bloco verde, Shift+clique na elipse roxa e use **Objeto → Agrupar Selecionados**; depois **Desagrupar**.",
+          "Selecione a seta amarela e teste **Espelhar Horizontal**, **Espelhar Vertical**, **Centralizar na Página**, **Trazer para Frente** e **Enviar para Trás**.",
+          "Ligue **Alinhar a Objetos (Ctrl+Shift+G)** e arraste uma forma perto da outra para ver as guias inteligentes.",
+          "Salve uma cópia com **Ctrl+Shift+S** para guardar suas experiências."
+        ],
+        "en": [
+          "Click the blue plate, Shift+click the red circle and try **Object → Boolean Union / Subtract / Intersect / Exclude (XOR)**. Undo between each test.",
+          "Click the green block, Shift+click the purple ellipse and use **Object → Group Selected**; then **Ungroup**.",
+          "Select the yellow arrow and try **Mirror Horizontal**, **Mirror Vertical**, **Align Center on Canvas**, **Bring to Front** and **Send to Back**.",
+          "Turn on **Snap to Objects (Ctrl+Shift+G)** and drag a shape near another to see the smart guides.",
+          "Save a copy with **Ctrl+Shift+S** to keep your experiments."
+        ]
+      }
+    },
+    {
+      "id": "training-04",
+      "kind": "training",
+      "file": "training/04_texto_e_cores.svg",
+      "title": {
+        "pt_BR": "4. Cores, gradientes e texto em curvas",
+        "en": "4. Colors, gradients and text as curves"
+      },
+      "summary": {
+        "pt_BR": "Use o conta-gotas, pinte com sólido ou gradiente e insira texto vetorial.",
+        "en": "Use the eyedropper, paint with solid or gradient fills and insert vector text."
+      },
+      "steps": {
+        "pt_BR": [
+          "Escolha **Conta-gotas (I)** e clique nas quatro amostras coloridas para adotar cada cor.",
+          "Selecione o cartão e em **Propriedades → Fill** alterne entre **Solid**, **Linear gradient** e **Radial gradient**; em **Stroke**, teste espessura, Line Cap e Line Join.",
+          "Use **Objeto → Inserir Texto (como Curvas)...** e digite um título; ou escolha **Texto (T)**, clique no canvas e digite.",
+          "Pinte o texto, redimensione, rotacione e teste a opacidade.",
+          "Exporte uma prévia em **Arquivo → Exportar PNG (Ctrl+Shift+E)**."
+        ],
+        "en": [
+          "Choose **Eyedropper (I)** and click the four color swatches to adopt each color.",
+          "Select the card and under **Properties → Fill** switch between **Solid**, **Linear gradient** and **Radial gradient**; under **Stroke**, try width, Line Cap and Line Join.",
+          "Use **Object → Insert Text (as Curves)...** and type a title; or pick **Text (T)**, click the canvas and type.",
+          "Fill the text, resize it, rotate it and try opacity.",
+          "Export a preview with **File → Export PNG (Ctrl+Shift+E)**."
+        ]
+      }
+    },
+    {
+      "id": "training-05",
+      "kind": "training",
+      "file": "training/05_rastreio.png",
+      "title": {
+        "pt_BR": "5. Vetorizar uma imagem (foguete)",
+        "en": "5. Trace an image (rocket)"
+      },
+      "summary": {
+        "pt_BR": "Transforme o PNG de exemplo em SVG pelo painel Vetorizar e compare com o resultado de referência.",
+        "en": "Turn the sample PNG into SVG with the Vectorize panel and compare with the reference result."
+      },
+      "steps": {
+        "pt_BR": [
+          "Abra o arquivo (ou arraste 05_rastreio.png para a janela). O painel **Vetorizar** abre com a imagem carregada.",
+          "Escolha **Modo: Color (Logo / Illustration)** e **Preset: Logo**. Ajuste Cores, Smoothness, Denoise e Despeckle e observe o preview antes/depois.",
+          "Clique com o botão direito nas amostras da **Paleta** para **Change colour...**, **Merge into...** ou **Hide this colour**.",
+          "Clique em **Apply to Editor / Aplicar no Editor**. O documento passa a conter os caminhos vetoriais agrupados por cor.",
+          "Salve como SVG (Ctrl+S) e exporte PNG. Compare com **training/05_rastreio_resultado.svg**."
+        ],
+        "en": [
+          "Open the file (or drag 05_rastreio.png into the window). The **Vectorize** panel opens with the image loaded.",
+          "Choose **Mode: Color (Logo / Illustration)** and **Preset: Logo**. Adjust Colors, Smoothness, Denoise and Despeckle and watch the before/after preview.",
+          "Right-click a **Palette** chip for **Change colour...**, **Merge into...** or **Hide this colour**.",
+          "Click **Apply to Editor**. The document now holds the vector paths grouped by color.",
+          "Save as SVG (Ctrl+S) and export PNG. Compare with **training/05_rastreio_resultado.svg**."
+        ]
+      }
+    },
+    {
+      "id": "training-06",
+      "kind": "training",
+      "file": "training/06_figura_completa.svg",
+      "title": {
+        "pt_BR": "6. Figura completa: pôster do foguete",
+        "en": "6. Finished figure: rocket poster"
+      },
+      "summary": {
+        "pt_BR": "Resultado final do guia 'Como criar uma figura', com grupos, gradiente e formas nomeadas.",
+        "en": "Final result of the 'How to create a figure' guide, with groups, a gradient and named shapes."
+      },
+      "steps": {
+        "pt_BR": [
+          "Abra e explore a aba **Camadas**: veja os grupos **estrelas** e **foguete** e seus objetos nomeados.",
+          "Percorra o passo a passo em **Como criar uma figura** (guia do catálogo) para montar sua própria versão.",
+          "Selecione objetos e experimente **Propriedades**, **Espelhar**, **Agrupar/Desagrupar** e ordem de desenho.",
+          "Edite as cores para criar uma variação e exporte em PNG (Ctrl+Shift+E)."
+        ],
+        "en": [
+          "Open the figure and explore the **Layers** tab: see the **estrelas** and **foguete** groups and their named objects.",
+          "Follow the steps in **How to create a figure** (catalog guide) to build your own version.",
+          "Select objects and try **Properties**, **Mirror**, **Group/Ungroup** and drawing order.",
+          "Change the colors to create a variation and export as PNG (Ctrl+Shift+E)."
+        ]
+      }
+    },
+    {
+      "id": "template-selo",
+      "kind": "template",
+      "file": "templates/selo_qualidade.svg",
+      "title": {
+        "pt_BR": "Selo de qualidade",
+        "en": "Quality seal"
+      },
+      "summary": {
+        "pt_BR": "Selo circular com estrela e fitas, pronto para certificados, conquistas e promoções.",
+        "en": "Circular seal with a star and ribbons, ready for certificates, achievements and promotions."
+      },
+      "steps": {
+        "pt_BR": [
+          "Abra no editor e troque as cores em **Propriedades**.",
+          "Selecione a estrela e redimensione ou rotacione com **Selecionar (V)**.",
+          "Use **Objeto → Inserir Texto (como Curvas)...** para adicionar um título no centro."
+        ],
+        "en": [
+          "Open in the editor and change colors in **Properties**.",
+          "Select the star and resize or rotate it with **Select (V)**.",
+          "Use **Object → Insert Text (as Curves)...** to add a title in the middle."
+        ]
+      }
+    },
+    {
+      "id": "template-etiqueta",
+      "kind": "template",
+      "file": "templates/etiqueta_preco.svg",
+      "title": {
+        "pt_BR": "Etiqueta de preço",
+        "en": "Price tag"
+      },
+      "summary": {
+        "pt_BR": "Etiqueta com furo e linhas de texto para produtos, descontos e ofertas.",
+        "en": "Tag with a hole and text lines for products, discounts and offers."
+      },
+      "steps": {
+        "pt_BR": [
+          "Selecione as linhas claras e substitua-as por texto com **Inserir Texto (como Curvas)...**.",
+          "Troque o azul por outra cor em **Propriedades → Fill** (ou use gradiente).",
+          "Duplique (Ctrl+D) para criar uma segunda etiqueta e gire-a levemente."
+        ],
+        "en": [
+          "Select the pale lines and replace them with text using **Insert Text (as Curves)...**.",
+          "Change the blue in **Properties → Fill** (or use a gradient).",
+          "Duplicate (Ctrl+D) to create a second tag and rotate it slightly."
+        ]
+      }
+    },
+    {
+      "id": "template-avatar",
+      "kind": "template",
+      "file": "templates/moldura_avatar.svg",
+      "title": {
+        "pt_BR": "Moldura de avatar",
+        "en": "Avatar frame"
+      },
+      "summary": {
+        "pt_BR": "Moldura circular com silhueta para perfis e redes sociais.",
+        "en": "Circular frame with a silhouette for profiles and social media."
+      },
+      "steps": {
+        "pt_BR": [
+          "Troque as cores do fundo e da moldura em **Propriedades**.",
+          "Use **Conta-gotas (I)** ou **Fill → Choose...** para combinar com sua marca.",
+          "Substitua a silhueta por uma forma ou texto e exporte em PNG (Ctrl+Shift+E)."
+        ],
+        "en": [
+          "Change the background and frame colors in **Properties**.",
+          "Use **Eyedropper (I)** or **Fill → Choose...** to match your brand.",
+          "Replace the silhouette with a shape or text and export as PNG (Ctrl+Shift+E)."
+        ]
+      }
+    },
+    {
+      "id": "template-icone",
+      "kind": "template",
+      "file": "templates/icone_app.svg",
+      "title": {
+        "pt_BR": "Ícone de aplicativo",
+        "en": "App icon"
+      },
+      "summary": {
+        "pt_BR": "Ícone arredondado com gradiente e rastro curvo, pronto para apps e atalhos.",
+        "en": "Rounded icon with a gradient and curved trace, ready for apps and shortcuts."
+      },
+      "steps": {
+        "pt_BR": [
+          "Edite o gradiente em **Propriedades → Gradient** (Start, End e ângulo).",
+          "Ajuste o rastro com **Editar Nós (N)** ou redesenhe com **Caneta (P)**.",
+          "Exporte em PNG (Ctrl+Shift+E) nos tamanhos desejados."
+        ],
+        "en": [
+          "Edit the gradient in **Properties → Gradient** (Start, End and angle).",
+          "Adjust the trace with **Node Edit (N)** or redraw it with **Pen (P)**.",
+          "Export PNG (Ctrl+Shift+E) at the sizes you need."
+        ]
+      }
+    },
+    {
+      "id": "template-banner",
+      "kind": "template",
+      "file": "templates/banner_redes.svg",
+      "title": {
+        "pt_BR": "Banner para redes sociais",
+        "en": "Social media banner"
+      },
+      "summary": {
+        "pt_BR": "Banner 640 × 360 com gradiente, curvas e área livre para título.",
+        "en": "640 × 360 banner with a gradient, curves and free space for a title."
+      },
+      "steps": {
+        "pt_BR": [
+          "Use **Inserir Texto (como Curvas)...** para criar o título na área escura.",
+          "Mude as cores do gradiente e dos círculos em **Propriedades**.",
+          "Salve o SVG e exporte PNG em **Arquivo → Exportar PNG**."
+        ],
+        "en": [
+          "Use **Insert Text (as Curves)...** to create the title in the dark area.",
+          "Change the gradient and circle colors in **Properties**.",
+          "Save the SVG and export PNG with **File → Export PNG**."
+        ]
+      }
+    },
+    {
+      "id": "guide-figure",
+      "kind": "guide",
+      "file": {
+        "pt_BR": "guides/como_criar_uma_figura.pt_BR.md",
+        "en": "guides/how_to_create_a_figure.en.md"
+      },
+      "title": {
+        "pt_BR": "Guia: como criar uma figura do zero",
+        "en": "Guide: how to create a figure from scratch"
+      },
+      "summary": {
+        "pt_BR": "Tutorial completo do documento em branco ao PNG exportado, com atalhos e dicas.",
+        "en": "Full tutorial from blank document to exported PNG, with shortcuts and tips."
+      },
+      "steps": {
+        "pt_BR": [],
+        "en": []
+      }
+    },
+    {
+      "id": "guide-tools",
+      "kind": "guide",
+      "file": {
+        "pt_BR": "guides/guia_ferramentas_e_botoes.pt_BR.md",
+        "en": "guides/tools_and_buttons.en.md"
+      },
+      "title": {
+        "pt_BR": "Guia de ferramentas e botões",
+        "en": "Tools and buttons guide"
+      },
+      "summary": {
+        "pt_BR": "Referência de cada ferramenta, menu, painel e botão do Ichnos.",
+        "en": "Reference for every Ichnos tool, menu, panel and button."
+      },
+      "steps": {
+        "pt_BR": [],
+        "en": []
+      }
+    }
+  ]
+}

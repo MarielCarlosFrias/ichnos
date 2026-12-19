@@ -52,7 +52,12 @@ All modes support built-in presets (`logo`, `icon`, `sprite`, `sketch`), configu
 - **Live Vectorization Workflow:** Side-by-side **Before / After** split slider, fast low-res preview while dragging sliders, full-res render on release, live node/color/byte metrics, and one-click import as color-grouped layers.
 - **Productivity & Resilience:** `Ctrl+K` Command Palette, drag-and-drop SVG/PNG/JPG anywhere, atomic file saves, periodic autosave + crash recovery, and i18n support (`en`, `pt-BR`).
 
-### 3. AI Agent Interface (`ichnos-mcp`)
+### 3. Free Offline Catalog & Training (`Help → Catalog & Training...`, `F1`)
+- **Ready-to-use files:** 5 free SVG templates (quality seal, price tag, avatar frame, app icon, social banner), 6 guided training files (`resources/catalog/training/`, including a PNG tracing exercise and its reference result), and 2 step-by-step guides in Portuguese and English covering how to build a figure and every tool, menu, panel and button.
+- **In the app:** open **Catalog & Training...** from the Welcome screen or press **F1** (`Help → Catalog & Training...`). Previews are rendered by Ichnos itself, guides display in the dialog, and **Open in Editor** / **Trace Image** loads the selected SVG or raster straight into the editor.
+- **Bundled everywhere:** the catalog is copied next to the GUI binary at build time and installed to `share/ichnos/catalog`; the AppImage, `.deb`, Windows zip/installer and macOS `.app` include it. Catalog files are public domain (**CC0 1.0**, see `resources/catalog/LICENSE.md`); the source code remains GPL-3.0.
+
+### 4. AI Agent Interface (`ichnos-mcp`)
 `ichnos-mcp` is a standalone, zero-network **JSON-RPC 2.0** MCP server over `stdin`/`stdout` exposing **23 tools** sharing the exact same core operations as the GUI and CLI:
 - **Creation & Presets:** `new_document`, `add_shape`, `add_path`, `add_text` (converted to vector curves), `add_component` (`star`, `shield`, `eye`, `leaf`, `arrow`), `get_palette_presets`
 - **Editing & Booleans:** `edit_object`, `delete_object`, `group`, `move`, `scale`, `rotate`, `align`, `mirror`, `set_style`, `boolean_op`, `undo`, `redo`
@@ -60,7 +65,7 @@ All modes support built-in presets (`logo`, `icon`, `sprite`, `sketch`), configu
 
 See [docs/MCP.md](docs/MCP.md) for full protocol details and schemas.
 
-### 4. Optional Offline AI (`ichnos-ai`)
+### 5. Optional Offline AI (`ichnos-ai`)
 - **Disabled by default** — Ichnos builds and runs completely without any AI runtime or model files.
 - Dynamically probes for `libonnxruntime.so` / `onnxruntime.dll` at runtime (`dlopen` / `LoadLibrary`), enforces a **1024 px** input cap, estimates working memory, and verifies **SHA-256** integrity before loading any user-imported `.onnx` model.
 
@@ -169,7 +174,8 @@ ctest --preset tsan --verbose
 ### Downloads & Release Artifacts (Windows, Linux, macOS)
 Every release tagged `v*` (or started manually from **Actions → Release → Run workflow**)
 is built by `.github/workflows/release.yml` and published to GitHub Releases with a
-`SHA256SUMS.txt`:
+`SHA256SUMS.txt`. Every artifact bundles the offline catalog (templates, training
+files and guides):
 
 | Platform | Artifact | How to run |
 | :--- | :--- | :--- |
@@ -260,7 +266,7 @@ Dependencies strictly point inward — `ichnos-core` has zero UI or Qt Widgets d
 ├── cli/         # ichnos-cli:  Headless CLI & batch processor
 ├── mcp/         # ichnos-mcp:  JSON-RPC 2.0 stdio MCP server (23 tools + render_preview)
 ├── gui/         # ichnos-gui:  Qt 6 Widgets desktop editor & live vectorization studio
-├── resources/   # Custom icons, i18n (.ts), desktop entry, and sample SVGs
+├── resources/   # Icons, i18n (.ts), desktop entry, examples and the offline catalog (CC0)
 ├── tests/       # Unit, GUI (offscreen), MCP, and libFuzzer harnesses
 ├── bench/       # Reproducible performance benchmarks
 └── docs/        # Architecture Decision Records (ADRs), MCP docs, and CI workflow template

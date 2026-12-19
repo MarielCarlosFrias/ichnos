@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect id="fundo" x="0" y="0" width="512" height="512" fill="#f8fafc"/>
+  <circle id="selo_externo" cx="256" cy="232" r="184" fill="#f59e0b"/>
+  <circle id="selo_interno" cx="256" cy="232" r="154" fill="#fffbeb" stroke="#b45309" stroke-width="10"/>
+  <path id="fita_esquerda" d="M150 380 L114 492 L186 458 L214 392 Z" fill="#b45309"/>
+  <path id="fita_direita" d="M362 380 L398 492 L326 458 L298 392 Z" fill="#b45309"/>
+  <path id="estrela" d="M256 104 L286 172 L360 180 L304 230 L320 302 L256 264 L192 302 L208 230 L152 180 L226 172 Z" fill="#b45309"/>
+  <circle id="miolo_estrela" cx="256" cy="220" r="22" fill="#fde68a"/>
+</svg>

@@ -40,6 +40,7 @@ cp "${ROOT_DIR}/resources/packaging/ichnos.icns" "${APP}/Contents/Resources/ichn
 cp "${ROOT_DIR}/resources/icons/"*.png "${APP}/Contents/Resources/icons/"
 cp "${ROOT_DIR}/resources/i18n/"*.qm "${APP}/Contents/Resources/i18n/"
 cp -R "${ROOT_DIR}/resources/examples" "${APP}/Contents/Resources/examples"
+cp -R "${ROOT_DIR}/resources/catalog" "${APP}/Contents/Resources/catalog"
 cp "${ROOT_DIR}/LICENSE" "${ROOT_DIR}/THIRD_PARTY_LICENSES.md" \
    "${APP}/Contents/Resources/"
 

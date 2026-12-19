@@ -122,6 +122,7 @@ private:
 
     void on_open_dialog();
     void on_trace_dialog();
+    void on_catalog();
     void on_save();
     void on_save_as();
     void on_export_png();

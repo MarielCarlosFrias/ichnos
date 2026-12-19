@@ -11,6 +11,7 @@ add_library(ichnos-gui-lib STATIC
     src/trace_panel.cpp
     src/settings.cpp
     src/preferences_dialog.cpp
+    src/catalog_dialog.cpp
     src/main_window.cpp
     include/ichnos/gui/design_tokens.hpp
     include/ichnos/gui/canvas_widget.hpp
@@ -19,6 +20,7 @@ add_library(ichnos-gui-lib STATIC
     include/ichnos/gui/main_window.hpp
     include/ichnos/gui/settings.hpp
     include/ichnos/gui/preferences_dialog.hpp
+    include/ichnos/gui/catalog_dialog.hpp
 )
 
 add_library(Ichnos::GuiLib ALIAS ichnos-gui-lib)
@@ -125,4 +127,13 @@ add_custom_command(TARGET ichnos-gui POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:ichnos-gui>/icons
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${ICONS_SRC_DIR} $<TARGET_FILE_DIR:ichnos-gui>/icons
     COMMENT "Installing icons next to the GUI binary"
+)
+
+# Offline catalog (free templates, training files and guides) next to the GUI
+# binary; the app also checks the install layouts and the build-tree fallback.
+set(CATALOG_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../resources/catalog)
+add_custom_command(TARGET ichnos-gui POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:ichnos-gui>/catalog
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CATALOG_SRC_DIR} $<TARGET_FILE_DIR:ichnos-gui>/catalog
+    COMMENT "Installing offline catalog next to the GUI binary"
 )
