@@ -19,3 +19,10 @@ e gate de tempo (alerta de regressao > 10 %).
 
 Regressao de qualidade ou desempenho quebra o build; baseline versionado em
 docs/audit/phases/.
+
+## Atualizacao (2026-12-19)
+
+Implementado em `.github/workflows/ci.yml` (build + ctest nos presets debug,
+asan-ubsan e release no Linux; build release no Windows e macOS) e
+`.github/workflows/release.yml` (artefatos `.AppImage`, `.deb`, `.zip`/`.exe` e
+`.dmg` publicados em GitHub Releases para tags `v*`).

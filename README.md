@@ -154,14 +154,57 @@ cmake --build --preset tsan
 ctest --preset tsan --verbose
 ```
 
-### Packaging (`.deb` and `AppImage`)
+### Run the Application
 ```bash
-# Build Debian package (.deb)
+# Linux / macOS — after the Release build above
+./build/release/gui/ichnos-gui
+
+# Windows (PowerShell, after building with the release preset)
+.\build\release\gui\ichnos-gui.exe
+```
+`ichnos-cli` and `ichnos-mcp` are built alongside it in `build/release/cli/` and
+`build/release/mcp/`. To install the binaries and resources system-wide (prefix
+`/usr/local` by default), run `cmake --install build/release`.
+
+### Downloads & Release Artifacts (Windows, Linux, macOS)
+Every release tagged `v*` (or started manually from **Actions → Release → Run workflow**)
+is built by `.github/workflows/release.yml` and published to GitHub Releases with a
+`SHA256SUMS.txt`:
+
+| Platform | Artifact | How to run |
+| :--- | :--- | :--- |
+| Linux x86_64 | `Ichnos-<ver>-x86_64.AppImage` | `chmod +x` and run; self-contained Qt, no install needed |
+| Linux x86_64 | `ichnos_<ver>_amd64.deb` | `sudo apt install ./ichnos_<ver>_amd64.deb`, then run `ichnos-gui` |
+| Windows x64 | `Ichnos-<ver>-windows-x64.zip` | Extract and run `ichnos-gui.exe` (portable) |
+| Windows x64 | `Ichnos-<ver>-windows-x64-setup.exe` | Run installer; creates Start Menu/Desktop shortcuts |
+| macOS | `Ichnos-<ver>-macos-x86_64.dmg` / `-arm64.dmg` | Open the DMG, drag **Ichnos** into **Applications** |
+
+To cut a release, push a version tag:
+```bash
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+### Packaging locally
+```bash
+# Debian package (.deb) — requires dpkg-dev for shared-library dependency scan
 cpack --config build/release/CPackConfig.cmake -G DEB -B build/release/pkg
 
-# Prepare Linux AppImage (requires appimagetool)
+# Linux AppImage — requires linuxdeploy, linuxdeploy-plugin-qt and appimagetool
+# on PATH (or LINUXDEPLOY / APPIMAGETOOL pointing to extracted binaries)
 ./packaging/build_appimage.sh
+
+# macOS .app + .dmg — requires macdeployqt from Qt (or QT_ROOT_DIR/MACDEPLOYQT)
+./packaging/build_macos.sh
+
+# Windows portable zip (+ NSIS setup.exe when makensis is installed) — run from
+# a Visual Studio developer shell with windeployqt on PATH or QT_ROOT_DIR set
+pwsh ./packaging/build_windows.ps1
 ```
+All three native scripts honor `SKIP_BUILD=1` (reuse `build/release`) and
+`DIST_DIR` (default `dist/`). The Windows installer is defined in
+`packaging/windows/ichnos.nsi`; app icons live in `resources/packaging/`
+(`ichnos.ico` for Windows, `ichnos.icns` for macOS, `ichnos.png` for AppImage/Linux).
 
 ---
 
