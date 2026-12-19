@@ -1,3 +1,4 @@
+#include "centerline.hpp"
 #include "ichnos/geom/geom.hpp"
 #include "ichnos/geom/primitive_fit.hpp"
 #include "ichnos/render/render.hpp"
@@ -1418,4 +1419,27 @@ TEST_CASE("Clean diagonal boundary traces without saddle leakage") {
         }
     }
     CHECK(!leaked);
+}
+
+// Regression: each thin line is walked exactly once by the centerline tracer
+// (visited edges are tracked in a set; an edge must never be re-emitted).
+TEST_CASE("Centerline extraction walks every thin line once") {
+    constexpr std::uint32_t w = 32;
+    constexpr std::uint32_t h = 16;
+    std::vector<std::uint8_t> mask(static_cast<std::size_t>(w) * h, 0);
+    for (const std::uint32_t y : {2U, 4U, 8U, 12U}) {
+        for (std::uint32_t x = 2; x < w - 2; ++x) {
+            mask[static_cast<std::size_t>(y) * w + x] = 1;
+        }
+    }
+    auto res = ichnos::trace::detail::extract_centerlines(mask, w, h, nullptr);
+    REQUIRE(res.has_value());
+    CHECK(res->size() == 4U);
+    std::size_t points = 0;
+    for (const auto& line : *res) {
+        CHECK(!line.closed);
+        CHECK(line.points.size() == w - 4U);  // every pixel, once, in order
+        points += line.points.size();
+    }
+    CHECK(points == 4U * (w - 4U));
 }

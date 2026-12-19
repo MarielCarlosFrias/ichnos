@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <unordered_set>
 
 namespace ichnos::trace::detail {
 
@@ -125,14 +126,15 @@ core::Expected<std::vector<SkeletonPolyline>> extract_centerlines(
     }
 
     std::vector<std::uint8_t> visited_vertex(total, 0);
-    std::vector<std::uint64_t> visited_edges;
+    // Hash set: every walk step probes each candidate edge, so a linear scan
+    // over a growing vector made extraction quadratic in the edge count.
+    std::unordered_set<std::uint64_t> visited_edges;
 
     auto is_edge_visited = [&](std::size_t a, std::size_t b) -> bool {
-        const std::uint64_t k = edge_key(a, b);
-        return std::find(visited_edges.begin(), visited_edges.end(), k) != visited_edges.end();
+        return visited_edges.contains(edge_key(a, b));
     };
     auto mark_edge = [&](std::size_t a, std::size_t b) {
-        visited_edges.push_back(edge_key(a, b));
+        visited_edges.insert(edge_key(a, b));
     };
 
     std::vector<SkeletonPolyline> polylines;
