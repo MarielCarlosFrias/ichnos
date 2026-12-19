@@ -1410,12 +1410,23 @@ ManageModelsDialog::ManageModelsDialog(QWidget* parent) : QDialog(parent) {
     resize(640, 480);
 
     auto* layout = new QVBoxLayout(this);
-    ai::AiEngine engine;
-    const auto status = engine.probe_runtime();
 
-    runtime_label_ = new QLabel(QString::fromStdString(status.status_message), this);
+    runtime_label_ = new QLabel(tr("Probing ONNX Runtime..."), this);
+    runtime_label_->setObjectName(QStringLiteral("runtimeStatusLabel"));
     runtime_label_->setWordWrap(true);
     layout->addWidget(runtime_label_);
+    probe_thread_ = std::thread([this]() {
+        ai::AiEngine engine;
+        const auto status = engine.probe_runtime();
+        QMetaObject::invokeMethod(
+            this,
+            [this, status]() {
+                if (runtime_label_ != nullptr) {
+                    runtime_label_->setText(QString::fromStdString(status.status_message));
+                }
+            },
+            Qt::QueuedConnection);
+    });
 
     auto* cat_label = new QLabel(tr("Recommended Models Catalog (for Vectorization):"), this);
     layout->addWidget(cat_label);
@@ -1470,6 +1481,14 @@ ManageModelsDialog::ManageModelsDialog(QWidget* parent) : QDialog(parent) {
     connect(close_btn, &QPushButton::clicked, this, &QDialog::accept);
 
     refresh_models();
+}
+
+ManageModelsDialog::~ManageModelsDialog() {
+    // The queued result is dropped with this QObject, so the worker only needs
+    // to finish before the dialog's storage goes away.
+    if (probe_thread_.joinable()) {
+        probe_thread_.join();
+    }
 }
 
 void ManageModelsDialog::refresh_models() {

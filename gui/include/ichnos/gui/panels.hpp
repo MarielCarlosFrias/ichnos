@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QWidget>
+#include <thread>
 #include <vector>
 
 #include "ichnos/core/command.hpp"
@@ -148,12 +149,16 @@ class ManageModelsDialog final : public QDialog {
 
 public:
     explicit ManageModelsDialog(QWidget* parent = nullptr);
+    ~ManageModelsDialog() override;
 
 private:
     QLabel* runtime_label_{nullptr};
     QListWidget* catalog_list_{nullptr};
     QListWidget* models_list_{nullptr};
     QLabel* catalog_detail_{nullptr};
+    // ONNX Runtime probing touches the loader/dlopen path; offload it so the
+    // dialog renders its catalog immediately even on slow network filesystems.
+    std::thread probe_thread_;
 
     void refresh_models();
     void on_import_model();

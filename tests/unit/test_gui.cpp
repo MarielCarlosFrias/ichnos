@@ -2,13 +2,18 @@
 #include <atomic>
 #include <cmath>
 #include <filesystem>
+#include <QAbstractButton>
+#include <QAction>
+#include <QClipboard>
 #include <QApplication>
 #include <QDir>
 #include <QComboBox>
 #include <QColor>
 #include <QDockWidget>
 #include <QLabel>
+#include <QMessageBox>
 #include <QMouseEvent>
+#include <QTimer>
 #include <QToolButton>
 #include <QCoreApplication>
 #include <chrono>
@@ -519,11 +524,15 @@ TEST_CASE("Vectorize palette chips are replaced, not accumulated, on retrace") {
 }
 
 int main(int argc, char* argv[]) {
-    // Isolate QSettings from the developer's real config: tests assert the
-    // documented defaults, which must not depend on ~/.config/Ichnos.
+    // Isolate QSettings and autosave/draft storage from the developer's real
+    // config/data: tests assert documented defaults and must not touch ~/.config
+    // or recover a real unsaved draft via MainWindow::showEvent.
     const QString cfg = QStringLiteral("/tmp/ichnos-test-config-%1").arg(QCoreApplication::applicationPid());
+    const QString data = QStringLiteral("/tmp/ichnos-test-data-%1").arg(QCoreApplication::applicationPid());
     QDir().mkpath(cfg);
+    QDir().mkpath(data);
     qputenv("XDG_CONFIG_HOME", cfg.toLocal8Bit());
+    qputenv("XDG_DATA_HOME", data.toLocal8Bit());
     QApplication app(argc, argv);
     return ichnos::test::run_all();
 }
@@ -891,4 +900,124 @@ TEST_CASE("Panel chrome follows theme tokens on every theme switch") {
         CHECK(uses_muted(props));
         CHECK(uses_muted(trace));
     }
+}
+
+namespace {
+
+// Answers the next modal QMessageBox from the event loop, so tests can drive
+// paths that call the blocking QMessageBox::warning()/question() helpers.
+void schedule_modal_click(QMessageBox::StandardButton button) {
+    auto* timer = new QTimer();
+    timer->setInterval(5);
+    QObject::connect(timer, &QTimer::timeout, timer, [timer, button]() {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (box == nullptr) {
+            return;
+        }
+        QAbstractButton* target = box->button(button);
+        if (target == nullptr || !target->isEnabled()) {
+            return;
+        }
+        timer->stop();
+        target->click();
+        timer->deleteLater();
+    });
+    timer->start();
+    // Failsafe: never leave the suite hung on an unexpected modal dialog.
+    QTimer::singleShot(5000, timer, [timer]() {
+        timer->stop();
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            box->reject();
+        }
+        timer->deleteLater();
+    });
+}
+
+[[nodiscard]] QAction* find_action_by_text(QWidget& root, const QString& text) {
+    for (QAction* action : root.findChildren<QAction*>()) {
+        QString label = action->text();
+        label.remove(QLatin1Char('&'));
+        if (label == text) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] QString make_svg_doc(int width, int height) {
+    return QStringLiteral(
+               "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%1\" height=\"%2\">"
+               "<rect x=\"2\" y=\"2\" width=\"12\" height=\"12\" fill=\"#2176c7\"/></svg>")
+        .arg(width)
+        .arg(height);
+}
+
+}  // namespace
+
+TEST_CASE("ManageModelsDialog probes ONNX Runtime off the UI thread") {
+    ManageModelsDialog dlg;
+    auto* status = dlg.findChild<QLabel*>(QStringLiteral("runtimeStatusLabel"));
+    REQUIRE(status != nullptr);
+    // Construction returns before the worker can post its result.
+    CHECK(status->text() == QStringLiteral("Probing ONNX Runtime..."));
+    // The catalog is populated synchronously and does not wait for the probe.
+    const QList<QListWidget*> lists = dlg.findChildren<QListWidget*>();
+    REQUIRE(!lists.isEmpty());
+    CHECK(lists.first()->count() > 0);
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (status->text() == QStringLiteral("Probing ONNX Runtime...") &&
+           std::chrono::steady_clock::now() < deadline) {
+        QCoreApplication::processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(status->text() != QStringLiteral("Probing ONNX Runtime..."));
+    CHECK(status->text().contains(QStringLiteral("ONNX Runtime")));
+}
+
+TEST_CASE("Unsaved changes prompt guards Paste SVG with Cancel and Discard") {
+    MainWindow win;
+    win.new_document();
+    QAction* paste_svg = find_action_by_text(win, QStringLiteral("Paste SVG"));
+    REQUIRE(paste_svg != nullptr);
+    QClipboard* clip = QGuiApplication::clipboard();
+
+    clip->setText(make_svg_doc(120, 90));
+    paste_svg->trigger();
+    CHECK(ichnos::test::approx_equal(win.document().width(), 120.0));
+    CHECK(win.windowTitle().contains(QLatin1Char('*')));
+
+    // Dirty document + Cancel: the current document survives untouched.
+    clip->setText(make_svg_doc(200, 150));
+    schedule_modal_click(QMessageBox::Cancel);
+    paste_svg->trigger();
+    CHECK(ichnos::test::approx_equal(win.document().width(), 120.0));
+    CHECK(win.windowTitle().contains(QLatin1Char('*')));
+
+    // Dirty document + Discard: the clipboard SVG replaces it.
+    schedule_modal_click(QMessageBox::Discard);
+    paste_svg->trigger();
+    CHECK(ichnos::test::approx_equal(win.document().width(), 200.0));
+    CHECK(win.windowTitle().contains(QLatin1Char('*')));
+}
+
+TEST_CASE("Closing a dirty window prompts; Cancel keeps it open, Discard closes") {
+    MainWindow win;
+    win.new_document();
+    win.show();
+    QCoreApplication::processEvents();
+
+    QAction* paste_svg = find_action_by_text(win, QStringLiteral("Paste SVG"));
+    REQUIRE(paste_svg != nullptr);
+    QGuiApplication::clipboard()->setText(make_svg_doc(140, 100));
+    paste_svg->trigger();
+    CHECK(win.windowTitle().contains(QLatin1Char('*')));
+
+    schedule_modal_click(QMessageBox::Cancel);
+    CHECK(!win.close());
+    CHECK(win.isVisible());
+
+    schedule_modal_click(QMessageBox::Discard);
+    CHECK(win.close());
+    CHECK(!win.isVisible());
 }
