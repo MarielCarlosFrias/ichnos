@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Free offline catalog & training:** in-app `Catalog & Training...` dialog (Welcome button, `Help → Catalog & Training...`, `F1`) with self-rendered SVG/PNG previews and one-click **Open in Editor** / **Trace Image**; ships 5 free templates, 6 training files (including a PNG trace exercise and reference result) and bilingual pt-BR/en guides covering how to build a figure and every tool, menu, panel and button. Assets are CC0-1.0 and are bundled in builds, `cmake --install`, the Linux AppImage/`.deb`, Windows zip/installer and macOS `.app`.
 
 ### Fixed
-- **Windows build:** define `NOMINMAX` before `<windows.h>` in the AI runtime loader so `std::min`/`std::max` compile under MSVC, explicitly enable the `RC` language for the GUI icon/version resource, and drop an unused Windows-path variable in file I/O.
+- **Windows build:** define `NOMINMAX` before `<windows.h>` in the AI runtime loader so `std::min`/`std::max` compile under MSVC, explicitly enable the `RC` language for the GUI icon/version resource, drop an unused Windows-path variable in file I/O, and include `<numbers>` in the tools panel (`std::numbers::pi`).
+- **macOS build:** replace floating-point `std::from_chars` (not implemented by libc++) with a portable `ichnos::core::parse_double`/`scan_number_token` helper in path data, SVG attribute lists and CLI argument parsing; grammar and error behaviour are unchanged.
+- **Builds without a working Qt Linguist:** verify at configure time that `lrelease` actually runs and fall back to the checked-in `.qm` files otherwise (some Ubuntu images ship a broken `lrelease`).
 - **Linux release build:** install `libgl1-mesa-dev` on the Ubuntu 22.04 release runner so Qt 6 Gui/OpenGL configures, and upload AppImage/Windows build logs as workflow artifacts on failure.
 - **CI runners:** replace the retired `macos-13`/`macos-14` runner labels with `macos-15-intel` and `macos-15`.
 

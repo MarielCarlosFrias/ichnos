@@ -77,7 +77,24 @@ find_program(QT_LRELEASE_EXECUTABLE
     NAMES lrelease lrelease-qt6 lrelease6 pyside6-lrelease
     PATHS /usr/lib/qt6/bin /usr/lib/qt6/libexec /usr/lib/x86_64-linux-gnu/qt6/bin
 )
+# Some distributions ship an lrelease that cannot locate a Qt installation
+# ("could not find a Qt installation of ''"); verify it actually runs before
+# relying on it, and fall back to the checked-in .qm files otherwise.
+set(ICHNOS_LRELEASE_USABLE OFF)
 if(QT_LRELEASE_EXECUTABLE AND EXISTS "${QT_LRELEASE_EXECUTABLE}")
+    execute_process(
+        COMMAND ${QT_LRELEASE_EXECUTABLE} -version
+        RESULT_VARIABLE ICHNOS_LRELEASE_RC
+        OUTPUT_QUIET
+        ERROR_QUIET
+    )
+    if(ICHNOS_LRELEASE_RC EQUAL 0)
+        set(ICHNOS_LRELEASE_USABLE ON)
+    else()
+        message(STATUS "lrelease at ${QT_LRELEASE_EXECUTABLE} is not usable (exit ${ICHNOS_LRELEASE_RC})")
+    endif()
+endif()
+if(ICHNOS_LRELEASE_USABLE)
     set(I18N_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../resources/i18n)
     set(QM_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/i18n)
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/i18n)

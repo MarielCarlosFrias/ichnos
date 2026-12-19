@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ichnos/core/document.hpp"
+#include "ichnos/core/numeric.hpp"
 #include "ichnos/render/render.hpp"
 #include "ichnos/svg/svg_io.hpp"
 #include "ichnos/trace/analyze.hpp"
@@ -99,6 +100,12 @@ template <typename T>
 [[nodiscard]] bool parse_num(std::string_view sv, T& out) {
     const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
     return ec == std::errc{} && ptr == sv.data() + sv.size();
+}
+
+// libc++ (macOS) has no floating-point std::from_chars; the portable helper
+// keeps CLI number parsing identical on every platform.
+[[nodiscard]] bool parse_num(std::string_view sv, double& out) {
+    return ichnos::core::parse_double(sv, out);
 }
 
 // Emit a double as a JSON number. nan/inf are not valid JSON literals, so they

@@ -8,6 +8,8 @@
 #include <numbers>
 #include <sstream>
 
+#include "ichnos/core/numeric.hpp"
+
 namespace ichnos::core {
 
 namespace {
@@ -80,19 +82,15 @@ public:
         if (pos_ >= data_.size()) {
             return Unexpected(Error{ErrorCode::ParseError, "Unexpected end of path data"});
         }
-        const char* start = data_.data() + pos_;
-        const char* end = data_.data() + data_.size();
-        // std::from_chars does not accept a leading '+', but SVG path numbers do.
-        const char* num_start = start;
-        if (num_start != end && *num_start == '+') {
-            ++num_start;
-        }
+        // Scan the whole numeric token, then parse it with the portable
+        // helper: libc++ (macOS) has no floating-point std::from_chars. The
+        // scanner accepts the leading '+' SVG path numbers use.
+        const std::size_t stop = scan_number_token(data_, pos_);
         double val = 0.0;
-        const auto [ptr, ec] = std::from_chars(num_start, end, val);
-        if (ec != std::errc{} || ptr == num_start || !std::isfinite(val)) {
+        if (stop == pos_ || !parse_double(data_.substr(pos_, stop - pos_), val)) {
             return Unexpected(Error{ErrorCode::ParseError, "Invalid number in path data"});
         }
-        pos_ = static_cast<std::size_t>(ptr - data_.data());
+        pos_ = stop;
         return val;
     }
 

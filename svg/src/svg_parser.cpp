@@ -9,6 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "ichnos/core/numeric.hpp"
+
 namespace ichnos::svg {
 
 namespace {
@@ -159,9 +161,9 @@ namespace {
     while (!sv.empty() && std::isalpha(static_cast<unsigned char>(sv.back())) != 0) {
         sv.remove_suffix(1);
     }
+    // Portable parsing: libc++ (macOS) has no floating-point std::from_chars.
     double val = 0.0;
-    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), val);
-    if (ec != std::errc{} || ptr != sv.data() + sv.size() || !std::isfinite(val)) {
+    if (!core::parse_double(sv, val)) {
         return core::Unexpected(core::Error{core::ErrorCode::ParseError, "Invalid numeric value"});
     }
     return val;
@@ -192,13 +194,18 @@ namespace {
         if (pos >= sv.size()) {
             break;
         }
+        // Scan one token then parse it portably (no floating-point
+        // std::from_chars on libc++/macOS); stop at the first invalid token.
+        const std::size_t stop = core::scan_number_token(sv, pos);
+        if (stop == pos) {
+            break;
+        }
         double v = 0.0;
-        const auto [ptr, ec] = std::from_chars(sv.data() + pos, sv.data() + sv.size(), v);
-        if (ec != std::errc{} || !std::isfinite(v)) {
+        if (!core::parse_double(sv.substr(pos, stop - pos), v)) {
             break;
         }
         vals.push_back(v);
-        pos = static_cast<std::size_t>(ptr - sv.data());
+        pos = stop;
     }
     return vals;
 }

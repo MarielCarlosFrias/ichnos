@@ -15,6 +15,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <variant>
 
 #include "ichnos/ai/ai_engine.hpp"
