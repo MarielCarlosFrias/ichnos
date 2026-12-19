@@ -43,8 +43,24 @@ target_link_libraries(ichnos-gui-lib
         ichnos_compile_options
 )
 
-add_executable(ichnos-gui
-    src/main.cpp
+if(WIN32)
+    # qt_add_executable gives the GUI a Windows subsystem entry point (no
+    # console window) and links Qt6::EntryPoint as needed.
+    qt_add_executable(ichnos-gui
+        src/main.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../resources/ichnos.rc
+    )
+    # rc.exe resolves the icon reference relative to the resources directory.
+    target_include_directories(ichnos-gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../resources)
+else()
+    add_executable(ichnos-gui
+        src/main.cpp
+    )
+endif()
+
+target_compile_definitions(ichnos-gui
+    PRIVATE
+        ICHNOS_VERSION="${PROJECT_VERSION}"
 )
 
 target_link_libraries(ichnos-gui

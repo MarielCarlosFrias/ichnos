@@ -26,6 +26,11 @@ target_link_libraries(ichnos-mcp-lib
         ichnos_compile_options
 )
 
+target_compile_definitions(ichnos-mcp-lib
+    PUBLIC
+        ICHNOS_VERSION="${PROJECT_VERSION}"
+)
+
 add_executable(ichnos-mcp
     src/main.cpp
 )

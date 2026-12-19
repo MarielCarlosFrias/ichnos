@@ -10,6 +10,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Subdirectories (gui) use CMAKE_INSTALL_DATADIR in their install() rules, so
+# the GNUInstallDirs defaults must be defined before add_subdirectory.
+include(GNUInstallDirs)
+
 option(ICHNOS_BUILD_TESTS "Build unit and integration tests" ON)
 option(ICHNOS_BUILD_BENCH "Build reproducible benchmarks" ON)
 option(ICHNOS_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -74,8 +78,7 @@ if(ICHNOS_BUILD_BENCH)
     add_subdirectory(bench)
 endif()
 
-# Installation & Packaging (.deb via CPack)
-include(GNUInstallDirs)
+# Installation & Packaging (.deb via CPack, plus native bundles in packaging/)
 install(TARGETS ichnos-cli ichnos-mcp ichnos-gui
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
@@ -84,6 +87,12 @@ install(FILES resources/ichnos.desktop
 )
 install(FILES resources/icons/ichnos.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+)
+install(FILES resources/packaging/ichnos.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps
+)
+install(FILES LICENSE THIRD_PARTY_LICENSES.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
 install(DIRECTORY resources/examples
     DESTINATION ${CMAKE_INSTALL_DATADIR}/ichnos
@@ -99,8 +108,23 @@ install(DIRECTORY resources/icons
 set(CPACK_PACKAGE_NAME "ichnos")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "100% offline SVG editor, vectorizer, CLI, and MCP server")
-set(CPACK_PACKAGE_CONTACT "Ichnos Contributors <https://github.com/ichnos-svg/ichnos>")
-set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
-set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_PACKAGE_CONTACT "Ichnos Contributors <https://github.com/MarielCarlosFrias/ichnos>")
+set(CPACK_PACKAGE_VENDOR "Ichnos Contributors")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/MarielCarlosFrias/ichnos")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
+
+if(UNIX AND NOT APPLE)
+    set(CPACK_GENERATOR "DEB;TGZ")
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Ichnos Contributors <noreply@ichnos.local>")
+    set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION_SUMMARY}\n Ichnos is a privacy-first, 100% offline SVG editor, raster-to-vector\n tracer, CLI, and MCP server.")
+elseif(WIN32)
+    set(CPACK_GENERATOR "ZIP")
+    set(CPACK_PACKAGE_INSTALL_DIRECTORY "Ichnos")
+elseif(APPLE)
+    set(CPACK_GENERATOR "DragNDrop")
+endif()
 include(CPack)

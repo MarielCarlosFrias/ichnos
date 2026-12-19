@@ -81,8 +81,12 @@ const char* icon_file_name(ToolIcon icon) {
 
 QString icon_search_path(const QString& file) {
     const QString app_dir = QCoreApplication::applicationDirPath();
+    // Build tree, relocatable install (prefix/bin + prefix/share/ichnos),
+    // macOS app bundle (Contents/MacOS + Contents/Resources), then system path.
     const QStringList candidates{
         app_dir + QStringLiteral("/icons/") + file,
+        app_dir + QStringLiteral("/../share/ichnos/icons/") + file,
+        app_dir + QStringLiteral("/../Resources/icons/") + file,
         QStringLiteral("/usr/share/ichnos/icons/") + file,
     };
     for (const QString& candidate : candidates) {

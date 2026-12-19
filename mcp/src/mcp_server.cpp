@@ -1,5 +1,9 @@
 #include "ichnos/mcp/mcp_server.hpp"
 
+#ifndef ICHNOS_VERSION
+#define ICHNOS_VERSION "0.0.0"
+#endif
+
 #include <QBuffer>
 #include <QByteArray>
 #include <QFont>
@@ -419,7 +423,7 @@ std::string McpServer::handle_line(std::string_view line) {
     if (method == "initialize") {
         QJsonObject result;
         result["protocolVersion"] = "2024-11-05";
-        result["serverInfo"] = QJsonObject{{"name", "ichnos-mcp"}, {"version", "1.2.0"}};
+        result["serverInfo"] = QJsonObject{{"name", "ichnos-mcp"}, {"version", ICHNOS_VERSION}};
         result["capabilities"] = QJsonObject{{"tools", QJsonObject{}}};
         resp["result"] = result;
     } else if (method == "ping") {

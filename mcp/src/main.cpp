@@ -5,6 +5,10 @@
 
 #include "ichnos/mcp/mcp_server.hpp"
 
+#ifndef ICHNOS_VERSION
+#define ICHNOS_VERSION "0.0.0"
+#endif
+
 int main(int argc, char* argv[]) {
     if (std::getenv("DISPLAY") == nullptr && std::getenv("WAYLAND_DISPLAY") == nullptr &&
         std::getenv("QT_QPA_PLATFORM") == nullptr) {
@@ -12,7 +16,7 @@ int main(int argc, char* argv[]) {
     }
     QGuiApplication app(argc, argv);
     app.setApplicationName("ichnos-mcp");
-    app.setApplicationVersion("1.2.0");
+    app.setApplicationVersion(ICHNOS_VERSION);
 
     ichnos::mcp::McpServer server;
 
