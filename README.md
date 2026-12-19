@@ -181,8 +181,8 @@ is built by `.github/workflows/release.yml` and published to GitHub Releases wit
 
 To cut a release, push a version tag:
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
 ### Packaging locally

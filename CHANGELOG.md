@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-19
+
+### Added
+- **Cross-platform releases:** GitHub Actions CI (`debug`, `asan-ubsan`, `release` on Linux; build/smoke on Windows and macOS) and a tag-driven release workflow publishing a self-contained Linux `.AppImage`, `.deb`, Windows portable `.zip` + NSIS `setup.exe`, macOS x86_64/arm64 `.dmg`, and `SHA256SUMS.txt`.
+- **Packaging scripts:** `packaging/build_appimage.sh`, `build_windows.ps1` (windeployqt + optional NSIS) and `build_macos.sh` (`.app` + `.dmg`), plus Windows version resource and app icons (`.ico`, `.icns`, `.png`).
+- **Relocatable installs:** icon/i18n lookup also resolves `prefix/share/ichnos` and macOS `Contents/Resources`; `cmake --install` works with `GNUInstallDirs` before subdirectories and installs licenses and the 512 px icon.
+- **MCP filesystem sandbox (opt-in):** set `ICHNOS_MCP_ROOT` to confine `validate`, `export_svg` and `trace_image` paths (symlinks resolved).
+- **Command palette:** fuzzy subsequence fallback when no command contains the query as a substring.
+- **Unsaved-change protection:** prompts before new/open/paste-SVG/trace-apply/close; draft recovery is deferred to window show; modal prompts now have offscreen regression tests.
+- **Async AI runtime probe:** the Manage Models dialog renders its catalog immediately while ONNX Runtime is probed off the UI thread.
+
+### Changed
+- **Undo for continuous edits:** Properties panel opacity/stroke-angle/position spinners coalesce a drag into one undo step; no-op renames no longer push a command.
+- **Themes:** all panels follow `DesignTokens` across all five themes (no hardcoded colours), with the `warning` token and shared contrast-ink selection; Paper/Light muted contrast raised to ≥3:1.
+- **CLI:** `validate`/`render` reject unrelated trace flags; non-finite metrics emit valid JSON; `batch` produces unique output names, reports failures and refuses to overwrite inputs.
+- **MCP:** `auto:true` respects the analysis-suggested trace mode; `group` is atomic and preserves nested subtrees; `edit_object` visibility is undoable; stdin lines are capped at 16 MiB.
+- **SVG:** group `opacity` is no longer inherited and is emitted by the writer for round-trips; negative dimensions are clamped; percentage geometry resolves against the viewport.
+- **GUI:** group/ungroup/boolean/reorder are atomic, copy/duplicate keep subtrees, canvas supports right-click zoom, middle-button pan and viewBox mapping, batch tracing has progress/cancel, and a palette-chip layout-item leak was fixed.
+- **AI:** model import reports `hash_verified` only after a real digest check, probes ONNX Runtime before hashing, and handles UTF-8 paths safely.
+
+### Fixed
+- Command history hardening and subtree-preserving reparenting; RDP simplification is iterative (no stack overflow on 250k-segment paths).
+- Atomic/safe file I/O for SVG and PNG (size limits, non-regular file rejection, unique temp files, input-overwrite guard) and SVG parser/trace robustness fixes against malformed input.
+- Marching-squares saddle convention confirmed with a ground-truth diagonal test; centerline edge visitation no longer quadratic.
+- Renderer OOM guard; trace quantization/determinism/coverage fixes; AI dynamic loading checks.
+
+### Performance
+- Centerline visited-edge lookup uses hashing instead of a linear scan: 256×256 mask 144 ms → 8.4 ms (~17×), scaling linearly to 180 ms at 1024×1024.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added

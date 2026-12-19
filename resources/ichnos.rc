@@ -18,11 +18,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Ichnos Contributors"
             VALUE "FileDescription", "Ichnos - Offline SVG Editor & Vectorizer"
-            VALUE "FileVersion", "1.2.0"
+            VALUE "FileVersion", "1.3.0"
             VALUE "InternalName", "ichnos-gui"
             VALUE "OriginalFilename", "ichnos-gui.exe"
             VALUE "ProductName", "Ichnos"
-            VALUE "ProductVersion", "1.2.0"
+            VALUE "ProductVersion", "1.3.0"
         END
     END
     BLOCK "VarFileInfo"
