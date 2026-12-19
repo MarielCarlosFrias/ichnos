@@ -41,6 +41,9 @@ mkdir -p "${APPDIR}" "${DIST_DIR}"
 # Install binaries + resources into the AppDir using the relocatable layout:
 # usr/bin/ichnos-gui finds usr/share/ichnos/{icons,i18n} via ../share/ichnos.
 cmake --install "${BUILD_DIR}" --prefix "${APPDIR}/usr"
+# linuxdeploy-plugin-qt symlinks the bundled .qm files into usr/translations
+# but does not create that directory itself; do it so the links don't fail.
+mkdir -p "${APPDIR}/usr/translations"
 
 # AppImage metadata: root desktop file + root icon + AppRun.
 cp "${ROOT_DIR}/resources/ichnos.desktop" "${APPDIR}/ichnos.desktop"

@@ -28,11 +28,21 @@ jobs:
           cache: true
       - name: Install build dependencies
         # aqtinstall's Qt links against system glib/dbus/xkb; their dev
-        # packages are needed for the link step (qt6-base-dev normally
-        # pulls them in, but we intentionally build against aqt's Qt here).
+        # packages are needed for the link step, and the XCB/Wayland runtime
+        # libraries are needed by linuxdeploy-plugin-qt to bundle the xcb
+        # platform plugin (qt6-base-dev would pull them in, but we build
+        # against aqt's Qt here).
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libgl1-mesa-dev libglib2.0-dev libdbus-1-dev libxkbcommon-dev libxkbcommon-x11-dev file curl
+          sudo apt-get install -y \
+            cmake ninja-build g++ libgl1-mesa-dev libglib2.0-dev libdbus-1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb-cursor0 libxcb-glx0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 \
+            libxcb-xfixes0 libxcb-xkb1 libxcb-xinerama0 libxcb1 libxcb-render0 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 libwayland-server0 libgbm1 \
+            libgtk-3-0 libmysqlclient21 libpq5 libodbc2 \
+            file curl
       - name: Install AppImage tooling
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
