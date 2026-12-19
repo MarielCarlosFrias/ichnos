@@ -14,6 +14,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # the GNUInstallDirs defaults must be defined before add_subdirectory.
 include(GNUInstallDirs)
 
+if(WIN32)
+    # The GUI target compiles resources/ichnos.rc (icon + version resource).
+    enable_language(RC)
+endif()
+
 option(ICHNOS_BUILD_TESTS "Build unit and integration tests" ON)
 option(ICHNOS_BUILD_BENCH "Build reproducible benchmarks" ON)
 option(ICHNOS_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)

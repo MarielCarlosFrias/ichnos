@@ -21,7 +21,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ qt6-base-dev dpkg-dev file curl
+          sudo apt-get install -y cmake ninja-build g++ qt6-base-dev libgl1-mesa-dev dpkg-dev file curl
       - name: Install AppImage tooling
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
@@ -37,7 +37,16 @@ jobs:
       - name: Build AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: ./packaging/build_appimage.sh
+        run: |
+          set -o pipefail
+          ./packaging/build_appimage.sh 2>&1 | tee build-appimage.log
+      - name: Upload Linux build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release-build-log
+          path: build-appimage.log
+          if-no-files-found: ignore
       - name: Build Debian package
         run: |
           cpack --config build/release/CPackConfig.cmake -G DEB -B build/release/pkg
@@ -64,7 +73,21 @@ jobs:
         run: choco install nsis --no-progress -y
       - name: Build Windows artifacts
         shell: pwsh
-        run: ./packaging/build_windows.ps1
+        run: |
+          try {
+            ./packaging/build_windows.ps1 2>&1 | Tee-Object -FilePath build-windows.log
+          } catch {
+            $_ | Out-String | Tee-Object -FilePath build-windows.log -Append
+            exit 1
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Windows build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-build-log
+          path: build-windows.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
@@ -78,9 +101,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-13
+          - os: macos-15-intel
             arch: x86_64
-          - os: macos-14
+          - os: macos-15
             arch: arm64
     steps:
       - uses: actions/checkout@v4

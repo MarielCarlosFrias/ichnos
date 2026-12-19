@@ -9,6 +9,7 @@
 #include <limits>
 #include <random>
 #include <sstream>
+#include <cstdint>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -266,7 +267,6 @@ core::Expected<SvgParseResult> load_svg_file(const std::filesystem::path& path,
     }
 
     const std::size_t cap = limits.max_file_bytes;
-    const std::size_t read_limit = (cap == std::numeric_limits<std::size_t>::max()) ? cap : cap + 1U;
     std::vector<char> chunk(64U * 1024U);
     std::string data;
 
@@ -315,6 +315,9 @@ core::Expected<SvgParseResult> load_svg_file(const std::filesystem::path& path,
         return core::Unexpected(core::Error{core::ErrorCode::IoError, "Error reading SVG file"});
     }
 #else
+    // Read at most one byte past the cap so oversized files are detected even
+    // when fstat reports a stale size.
+    const std::size_t read_limit = (cap == std::numeric_limits<std::size_t>::max()) ? cap : cap + 1U;
     int flags = O_RDONLY;
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;

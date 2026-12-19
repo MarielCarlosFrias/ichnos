@@ -48,14 +48,24 @@ jobs:
       - name: Configure
         run: cmake --preset release
       - name: Build
-        run: cmake --build --preset release
+        shell: pwsh
+        run: |
+          cmake --build --preset release 2>&1 | Tee-Object -FilePath build-windows.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Windows build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-ci-build-log
+          path: build-windows.log
+          if-no-files-found: ignore
       - name: Smoke test CLI
         shell: pwsh
         run: .\build\release\cli\ichnos-cli.exe --version
 
   macos:
     name: macOS (build)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4

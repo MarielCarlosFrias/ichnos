@@ -15,9 +15,15 @@
 #include <system_error>
 
 #ifdef _WIN32
-#include <windows.h>
+# ifndef NOMINMAX
+#  define NOMINMAX
+# endif
+# ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+# endif
+# include <windows.h>
 #else
-#include <dlfcn.h>
+# include <dlfcn.h>
 #endif
 
 namespace ichnos::ai {
