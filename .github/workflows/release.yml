@@ -32,7 +32,7 @@ jobs:
         # pulls them in, but we intentionally build against aqt's Qt here).
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libgl1-mesa-dev libglib2.0-dev libdbus-1-dev libxkbcommon-dev file curl
+          sudo apt-get install -y cmake ninja-build g++ libgl1-mesa-dev libglib2.0-dev libdbus-1-dev libxkbcommon-dev libxkbcommon-x11-dev file curl
       - name: Install AppImage tooling
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
