@@ -128,3 +128,8 @@ if ($makensis) {
 } else {
     Write-Warning "makensis.exe not found; skipping the NSIS installer (portable zip was built)."
 }
+
+# Keep dist/ limited to distributable artifacts.
+if (Test-Path $stage) {
+    Remove-Item -Recurse -Force $stage
+}

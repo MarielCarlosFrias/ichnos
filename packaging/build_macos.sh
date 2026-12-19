@@ -71,4 +71,6 @@ ln -s /Applications "${STAGE}/Applications"
 DMG="${DIST_DIR}/Ichnos-${VERSION}-macos-${ARCH}.dmg"
 rm -f "${DMG}"
 hdiutil create -volname "Ichnos ${VERSION}" -srcfolder "${STAGE}" -ov -format UDZO "${DMG}"
+# Keep dist/ limited to the DMG (the .app staging copy is not a deliverable).
+rm -rf "${APP}"
 echo "macOS disk image ready: ${DMG}"
