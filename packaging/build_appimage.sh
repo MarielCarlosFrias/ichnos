@@ -2,12 +2,22 @@
 # Builds a self-contained Linux AppImage (Qt runtime, plugins, icons, i18n).
 #
 # Requirements:
-#   - cmake, ninja, g++, Qt 6 development files
+#   - cmake, ninja, g++, Qt 6 development files (>= 6.4; the app uses APIs
+#     introduced there, e.g. QMenu::addAction(text, shortcut, receiver, slot)
+#     and QFormLayout::setRowVisible)
 #   - linuxdeploy + linuxdeploy-plugin-qt (bundles Qt) and appimagetool
 #     (linuxdeploy calls appimagetool automatically)
 # Install them on PATH, or point LINUXDEPLOY / APPIMAGETOOL at extracted binaries.
+# If QT_ROOT_DIR is set (e.g. by jurplel/install-qt-action), its Qt is used for
+# both the CMake configure and the qmake that linuxdeploy-plugin-qt needs.
 # Set SKIP_BUILD=1 to reuse an existing build/release tree.
 set -euo pipefail
+
+# Prefer a QT_ROOT_DIR-provided Qt (aqtinstall / install-qt-action) over any
+# system Qt: CMake honours the CMAKE_PREFIX_PATH environment variable.
+if [[ -n "${QT_ROOT_DIR:-}" && -d "${QT_ROOT_DIR}" ]]; then
+    export CMAKE_PREFIX_PATH="${QT_ROOT_DIR}${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}"
+fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-${ROOT_DIR}/build/release}"
@@ -64,7 +74,8 @@ if [[ -n "${LINUXDEPLOY_BIN}" ]]; then
     # Find a qmake for linuxdeploy-plugin-qt (Qt 6 installs it as qmake6 on
     # several distributions; it is not always on PATH).
     if [[ -z "${QMAKE:-}" ]]; then
-        for candidate in qmake6 qmake /usr/lib/qt6/bin/qmake6 /usr/lib/x86_64-linux-gnu/qt6/bin/qmake6; do
+        for candidate in ${QT_ROOT_DIR:+${QT_ROOT_DIR}/bin/}qmake6 ${QT_ROOT_DIR:+${QT_ROOT_DIR}/bin/}qmake \
+                         qmake6 qmake /usr/lib/qt6/bin/qmake6 /usr/lib/x86_64-linux-gnu/qt6/bin/qmake6; do
             if command -v "${candidate}" >/dev/null 2>&1; then
                 QMAKE="$(command -v "${candidate}")"
                 break

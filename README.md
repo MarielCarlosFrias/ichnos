@@ -134,12 +134,20 @@ sudo apt-get update
 sudo apt-get install -y cmake ninja-build g++ qt6-base-dev qt6-l10n-tools
 ```
 
+The app requires **Qt 6.4 or newer** (it uses `QMenu::addAction(text, shortcut,
+receiver, slot)` and `QFormLayout::setRowVisible`, both introduced in 6.4).
+Ubuntu 22.04's `qt6-base-dev` (Qt 6.2) is too old — build on Ubuntu 24.04+ or
+install Qt from the official installer / [aqtinstall](https://github.com/miurahr/aqtinstall)
+and point CMake at it (`CMAKE_PREFIX_PATH`). The released Linux AppImage is
+built against Qt 6.8.2 on Ubuntu 22.04 and bundles its own Qt runtime.
+
 `qt6-l10n-tools` provides `lrelease`, which recompiles the `resources/i18n/*.ts`
 translation sources into `.qm` at build time. The build works without it (it
-falls back to the checked-in `.qm` files), but install it if you edit the
-translation sources or want the latest strings bundled. On Fedora/RHEL the
-package is `qt6-qttools-devel`; on macOS (Homebrew) `lrelease` ships with
-`qt@6`.
+falls back to the checked-in `.qm` files, and a broken `lrelease` — as shipped
+on some Ubuntu images — is detected and skipped automatically), but install it
+if you edit the translation sources or want the latest strings bundled. On
+Fedora/RHEL the package is `qt6-qttools-devel`; on macOS (Homebrew) `lrelease`
+ships with `qt@6`.
 
 ### Build & Run Tests
 ```bash
